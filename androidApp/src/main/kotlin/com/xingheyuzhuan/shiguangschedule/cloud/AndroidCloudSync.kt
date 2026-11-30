@@ -21,6 +21,7 @@ import com.nevoit.cresto.feature.widget.TodayTodoWidgetRefresh
 import com.xingheyuzhuan.shiguangschedule.BuildConfig
 import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
+import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.sync.WidgetDataSynchronizer
 import kotlinx.coroutines.CancellationException
@@ -73,6 +74,7 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
                 CloudWallpaperFiles(fs, File(root, "media").toOkioPath(), appStorage.filesDir)),
             backup = preMergeBackup::create,
             refresh = {
+                koin.get<AppSettingsRepository>().repairCourseSelectionAfterCloudMerge()
                 koin.get<WidgetDataSynchronizer>().syncNow()
                 TodayTodoWidgetRefresh.request(app, "cloud_sync")
             },
@@ -150,7 +152,7 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
                 .collect { requestSync() }
         }
         scope.launch { style.styleFlow.collect { requestSync() } }
-        scope.launch { koin.get<com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository>()
+        scope.launch { koin.get<AppSettingsRepository>()
             .getAppSettings().collect { requestSync() } }
     }
 

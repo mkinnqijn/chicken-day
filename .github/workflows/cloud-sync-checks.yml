@@ -79,7 +79,7 @@ jobs:
           supabase init
           supabase config convert --to toml
           node supabase/tests/supabase_smoke.mjs configure
-          supabase start
+          supabase start >/dev/null
       - name: Verify RLS, tombstones, device receipts and ownership
         run: psql -v ON_ERROR_STOP=1 postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/sync_protocol.sql
       - name: Verify email, multiple sessions, Storage and Realtime

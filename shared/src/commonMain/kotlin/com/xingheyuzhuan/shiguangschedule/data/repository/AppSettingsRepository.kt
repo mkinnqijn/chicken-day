@@ -77,6 +77,16 @@ class AppSettingsRepository(
         return getAppSettings().first()
     }
 
+    suspend fun repairCourseSelectionAfterCloudMerge() {
+        val selected = dataStore.data.first()[AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID] ?: return
+        if (courseTableDao.getCourseTableById(selected) != null) return
+        dataStore.edit { prefs ->
+            if (prefs[AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID] == selected) {
+                prefs.remove(AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID)
+            }
+        }
+    }
+
     internal suspend fun applyCourseAppearance(appearance: CourseAppearance) {
         dataStore.edit { prefs ->
             prefs[AppSettingsModel.KEY_THEME_MODE] = appearance.themeMode

@@ -76,6 +76,7 @@ internal class IosCloudSync(val todos: IosTodoStore, private val todoWidget: Ios
             CloudWallpaperFiles(fs, root / "media", storage.filesDir)),
         backup = ::backup,
         refresh = {
+            koin.get<AppSettingsRepository>().repairCourseSelectionAfterCloudMerge()
             koin.get<WidgetDataSynchronizer>().syncNow()
             todos.refresh()
             todoWidget.export(todos.todos.value)

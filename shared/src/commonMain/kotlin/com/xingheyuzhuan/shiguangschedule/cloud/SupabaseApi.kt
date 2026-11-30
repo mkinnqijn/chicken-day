@@ -193,6 +193,9 @@ class SupabaseApi(private val config: SupabaseConfig) {
                     if (event["topic"]?.jsonPrimitive?.content != topic) continue
                     when (event["event"]?.jsonPrimitive?.content) {
                         "postgres_changes" -> trySend(Unit)
+                        "system" -> {
+                            if (event["payload"]?.jsonObject?.get("status")?.jsonPrimitive?.content == "ok") trySend(Unit)
+                        }
                         "phx_reply" -> {
                             val status = event["payload"]?.jsonObject?.get("status")?.jsonPrimitive?.content
                             if (status != "ok") error("Cloud notification subscription rejected")
