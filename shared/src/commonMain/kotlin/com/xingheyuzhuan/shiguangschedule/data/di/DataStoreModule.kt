@@ -38,6 +38,7 @@ class DataStoreModule {
         @Named("FilesDir") filesDir: Path
     ): DataStore<Preferences> {
         return PreferenceDataStoreFactory.createWithPath(
+            migrations = listOf(CrestoPaletteMigration),
             produceFile = { filesDir / "datastore" / "app_settings.preferences_pb" }
         )
     }

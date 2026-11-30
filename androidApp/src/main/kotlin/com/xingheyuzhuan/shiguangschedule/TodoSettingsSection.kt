@@ -12,7 +12,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -27,6 +26,8 @@ import com.nevoit.cresto.feature.settings.SettingsActivity
 import com.nevoit.cresto.feature.settings.SettingsDestination
 import com.nevoit.cresto.feature.settings.util.SettingsManager
 import com.nevoit.cresto.feature.widget.TodayTodoWidgetRefresh
+import com.nevoit.cresto.theme.AppColors
+import com.nevoit.cresto.ui.components.glasense.GlasenseSwitch
 
 @Composable
 fun TodoSettingsSection(openOverdueCountMenu: (Rect) -> Unit) {
@@ -86,14 +87,19 @@ fun TodoSettingsSection(openOverdueCountMenu: (Rect) -> Unit) {
             }
         }
     }
-
 }
 
 @Composable
 private fun TodoSettingSwitch(title: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
     ListItem(
         headlineContent = { Text(stringResource(title)) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
+        trailingContent = {
+            GlasenseSwitch(
+                backgroundColor = AppColors.cardBackground,
+                checked = checked,
+                onCheckedChange = onChange
+            )
+        },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
     )
 }

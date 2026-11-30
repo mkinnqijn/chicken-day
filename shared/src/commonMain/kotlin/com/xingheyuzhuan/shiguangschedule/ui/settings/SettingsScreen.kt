@@ -19,7 +19,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -88,7 +87,7 @@ import shiguangschedule.shared.generated.resources.item_show_non_current_week
 import shiguangschedule.shared.generated.resources.item_show_weekends
 import shiguangschedule.shared.generated.resources.item_total_weeks
 import shiguangschedule.shared.generated.resources.more_horiz_24px
-import shiguangschedule.shared.generated.resources.section_title_advanced_features
+import shiguangschedule.shared.generated.resources.theme_settings_title
 import shiguangschedule.shared.generated.resources.nav_settings
 import shiguangschedule.shared.generated.resources.status_current_week_format
 import shiguangschedule.shared.generated.resources.status_not_set
@@ -169,7 +168,13 @@ fun SettingsScreen(
             ) {
                 item { todoSettings() }
                 item {
-                    GeneralSettingsSection(
+                    SettingsLinkCard(
+                        title = stringResource(Res.string.theme_settings_title),
+                        onClick = { onNavigate(Destination.ThemeSettings) }
+                    )
+                }
+                item {
+                    CourseSettingsSection(
                         showNonCurrentWeek = appSettings.showNonCurrentWeekCourses,
                         onShowNonCurrentWeekChanged = { isChecked -> viewModel.onShowNonCurrentWeekChanged(isChecked) },
                         showWeekends = showWeekends,
@@ -182,18 +187,16 @@ fun SettingsScreen(
                         onSemesterTotalWeeksClick = { showTotalWeeksDialog = true },
                         onManualWeekClick = { showManualWeekDialog = true },
                         onFirstDayOfWeekClick = { showFirstDayOfWeekDialog = true },
-                        onQuickActionsClick = { onNavigate(Destination.QuickActions) }
+                        onNavigate = onNavigate
                     )
                 }
                 item {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 4.dp, horizontal = 16.dp),
-                        thickness = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
+                    SettingsLinkCard(
+                        title = stringResource(Res.string.item_more_options),
+                        subtitle = stringResource(Res.string.desc_more_options),
+                        icon = vectorResource(Res.drawable.more_horiz_24px),
+                        onClick = { onNavigate(Destination.MoreOptions) }
                     )
-                }
-                item {
-                    AdvancedSettingsSection(onNavigate = onNavigate)
                 }
             }
 
@@ -249,7 +252,7 @@ fun SettingsScreen(
  * 通用设置卡片
  */
 @Composable
-private fun GeneralSettingsSection(
+private fun CourseSettingsSection(
     showNonCurrentWeek: Boolean,
     onShowNonCurrentWeekChanged: (Boolean) -> Unit,
     showWeekends: Boolean,
@@ -262,7 +265,7 @@ private fun GeneralSettingsSection(
     onSemesterTotalWeeksClick: () -> Unit,
     onManualWeekClick: () -> Unit,
     onFirstDayOfWeekClick: () -> Unit,
-    onQuickActionsClick: () -> Unit
+    onNavigate: (Destination) -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -358,29 +361,7 @@ private fun GeneralSettingsSection(
             SettingItem(
                 title = stringResource(Res.string.item_quick_actions),
                 subtitle = stringResource(Res.string.desc_quick_actions),
-                onClick = onQuickActionsClick
-            )
-        }
-    }
-}
-
-/**
- * 高级功能卡片
- */
-@Composable
-private fun AdvancedSettingsSection(onNavigate: (Destination) -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            modifier = Modifier.padding(SETTING_PADDING),
-            verticalArrangement = Arrangement.spacedBy(ITEM_SPACING)
-        ) {
-            Text(
-                stringResource(Res.string.section_title_advanced_features),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                onClick = { onNavigate(Destination.QuickActions) }
             )
             SettingItem(
                 title = stringResource(Res.string.item_course_conversion),
@@ -417,12 +398,23 @@ private fun AdvancedSettingsSection(onNavigate: (Destination) -> Unit) {
                 subtitle = stringResource(Res.string.desc_holiday_date_records),
                 onClick = { onNavigate(Destination.HolidayDateSettings) }
             )
-            SettingItem(
-                title = stringResource(Res.string.item_more_options),
-                subtitle = stringResource(Res.string.desc_more_options),
-                onClick = { onNavigate(Destination.MoreOptions) },
-                icon = vectorResource(Res.drawable.more_horiz_24px)
-            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsLinkCard(
+    title: String,
+    subtitle: String? = null,
+    icon: ImageVector = vectorResource(Res.drawable.chevron_right_24px),
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Box(Modifier.padding(horizontal = SETTING_PADDING, vertical = 8.dp)) {
+            SettingItem(title = title, subtitle = subtitle, icon = icon, onClick = onClick)
         }
     }
 }
@@ -433,7 +425,7 @@ private fun AdvancedSettingsSection(onNavigate: (Destination) -> Unit) {
 @Composable
 private fun SettingItem(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     icon: ImageVector = vectorResource(Res.drawable.chevron_right_24px),
     onClick: (() -> Unit)? = null,
     trailingContent: @Composable () -> Unit = { Icon(icon, contentDescription = null) }
@@ -448,7 +440,7 @@ private fun SettingItem(
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
         trailingContent()
     }

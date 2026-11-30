@@ -462,7 +462,7 @@
     <string name="theme_follow_system">Follow System</string>
     <string name="theme_light">Light Mode</string>
     <string name="theme_dark">Dark Mode</string>
-    <string name="theme_settings_title">Theme Settings</string>
+    <string name="theme_settings_title">Appearance and accent color</string>
     <string name="theme_mode_label">Theme Mode</string>
     <string name="dynamic_color_title">Dynamic Color (Material You)</string>
     <string name="dynamic_color_desc">Generate color schemes based on system wallpaper (Android 12+ only)</string>

@@ -456,7 +456,7 @@
     <string name="theme_follow_system">跟隨系統</string>
     <string name="theme_light">淺色模式</string>
     <string name="theme_dark">深色模式</string>
-    <string name="theme_settings_title">主題設置</string>
+    <string name="theme_settings_title">外觀與主題色</string>
     <string name="theme_mode_label">主題模式切換</string>
     <string name="dynamic_color_title">動態取色 (Material You)</string>
     <string name="dynamic_color_desc">基於系統桌布自動生成配色方案（僅支持 Android 12+）</string>

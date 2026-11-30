@@ -50,9 +50,7 @@ import shiguangschedule.shared.generated.resources.item_start_screen_settings
 import shiguangschedule.shared.generated.resources.label_version_prefix
 import shiguangschedule.shared.generated.resources.language_24px
 import shiguangschedule.shared.generated.resources.list_alt_24px
-import shiguangschedule.shared.generated.resources.palette_24px
 import shiguangschedule.shared.generated.resources.people_alt_24px
-import shiguangschedule.shared.generated.resources.theme_settings_title
 import shiguangschedule.shared.generated.resources.title_more_options
 
 private const val CONTRIBUTORS_URL = "https://github.com/XingHeYuZhuan/shiguangschedule/graphs/contributors"
@@ -149,13 +147,6 @@ fun MoreOptionsScreen(
                         icon = vectorResource(Res.drawable.language_24px),
                         title = stringResource(Res.string.item_language_settings),
                         onClick = { onNavigate(Destination.LanguageSettings) }
-                    )
-
-                    // 主题设置
-                    SettingListItem(
-                        icon = vectorResource(Res.drawable.palette_24px),
-                        title = stringResource(Res.string.theme_settings_title),
-                        onClick = { onNavigate(Destination.ThemeSettings) }
                     )
 
                     // 启动页面设置
