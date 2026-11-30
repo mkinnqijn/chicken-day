@@ -2,6 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.cloud
 
 import androidx.sqlite.driver.NativeSQLiteDriver
 import androidx.sqlite.execSQL
+import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaNotifications
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.BackupModule
@@ -49,6 +50,8 @@ internal class IosCloudSync(val todos: IosTodoStore, private val todoWidget: Ios
     private val active = MutableStateFlow(true)
     private val pending = Channel<Unit>(Channel.CONFLATED)
     private val lock = Mutex()
+    private val agendaNotifications = IosAgendaNotifications()
+    private val agendaUpdates = Mutex()
     val status = MutableStateFlow<CloudStatus>(CloudStatus.Idle)
     val backupPath = root / "chicken-day-before-cloud.zip"
     val backupAvailable get() = fs.exists(backupPath)
@@ -79,7 +82,7 @@ internal class IosCloudSync(val todos: IosTodoStore, private val todoWidget: Ios
             koin.get<AppSettingsRepository>().repairCourseSelectionAfterCloudMerge()
             koin.get<WidgetDataSynchronizer>().syncNow()
             todos.refresh()
-            todoWidget.export(todos.todos.value)
+            publishAgenda()
         },
         upload = { hash, bytes ->
             val auth = requireNotNull(account)
@@ -96,7 +99,7 @@ internal class IosCloudSync(val todos: IosTodoStore, private val todoWidget: Ios
     init {
         scope.launch {
             todos.refresh()
-            todoWidget.export(todos.todos.value)
+            publishAgenda()
         }
         if (account != null && api != null) start(account, api)
     }
@@ -144,8 +147,14 @@ internal class IosCloudSync(val todos: IosTodoStore, private val todoWidget: Ios
     fun requestSync() { pending.trySend(Unit) }
 
     suspend fun afterTodoEdit() {
-        todoWidget.export(todos.todos.value)
         requestSync()
+        publishAgenda()
+    }
+
+    private suspend fun publishAgenda() = agendaUpdates.withLock {
+        val visible = todos.snapshot.value.visibleTodos()
+        todoWidget.export(visible)
+        agendaNotifications.refresh(visible)
     }
 
     suspend fun syncNow(): Boolean = lock.withLock {

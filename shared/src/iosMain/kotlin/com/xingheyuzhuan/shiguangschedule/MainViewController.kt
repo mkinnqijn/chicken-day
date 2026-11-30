@@ -9,9 +9,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.window.ComposeUIViewController
+import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaScreen
+import com.xingheyuzhuan.shiguangschedule.agenda.IosOverviewActions
 import com.xingheyuzhuan.shiguangschedule.cloud.CloudSettings
 import com.xingheyuzhuan.shiguangschedule.cloud.IosCloudSync
-import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoScreen
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoStore
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoWidgetSnapshot
 import com.xingheyuzhuan.shiguangschedule.cloud.writeAtomically
@@ -57,8 +58,11 @@ fun MainViewController() = run {
             else lightColorScheme(primary = Color(settings.customLightPrimary))
         }
         ShiguangScheduleTheme(scheme, dark) {
-            App(openAgenda = agendaRequested, onAgendaOpened = { openAgenda.value = false }, agenda = { IosTodoScreen(cloud) },
-                overview = { _, back, _ -> IosTodoScreen(cloud, overview = true, onBack = back) },
+            App(openAgenda = agendaRequested, onAgendaOpened = { openAgenda.value = false },
+                agenda = { selection -> IosAgendaScreen(cloud, onSelectionModeChanged = selection) },
+                overview = { course, back, selection ->
+                    IosAgendaScreen(cloud, onSelectionModeChanged = selection, overview = IosOverviewActions(course, back))
+                },
                 todoSettings = {
                     CloudSettings(cloud.account, status, cloud::syncNow, cloud::logout,
                         backupAvailable = { cloud.backupAvailable }, exportBackup = {

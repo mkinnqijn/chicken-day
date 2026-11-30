@@ -2,7 +2,7 @@ name: Cloud sync checks
 
 on:
   push:
-    branches: [codex/supabase-local-first]
+    branches: [codex/supabase-local-first, codex/ios-feature-parity]
   workflow_dispatch:
 
 permissions:
