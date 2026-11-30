@@ -94,33 +94,40 @@ internal val todoSyncTables = listOf(
 )
 
 internal val allSyncTables = courseSyncTables + todoSyncTables
+internal val syncTableOrder = allSyncTables.mapIndexed { index, table -> table.name to index }.toMap()
 
-internal fun normalizeRelations(target: MutableMap<String, JsonObject>, conflicts: MutableMap<String, JsonObject>) {
-    val schemas = allSyncTables.associateBy(SyncTable::name)
-    // Required foreign keys are ordered from parents to children in both schemas.
+internal fun normalizeRelations(
+    target: MutableMap<String, JsonObject>,
+    conflicts: MutableMap<String, JsonObject>,
+    deleted: Set<String>
+): Set<String> {
+    val removedParents = deleted.toMutableSet()
+    val deferred = mutableSetOf<String>()
+    // Batches can arrive separately. Absence alone does not establish a deletion.
     for (table in allSyncTables) {
-        for ((key, body) in target.filterKeys { it.substringBefore('/') == table.name }) {
-            if (table.requiredReferences.any { field ->
-                    "${table.references.getValue(field)}/${body[field]?.jsonPrimitive?.contentOrNull}" !in target
-                }) {
-                target.remove(key)
-                conflicts.getOrPut(key) { JsonObject(mapOf("local" to body,
-                    "reason" to JsonPrimitive("missing_parent"))) }
-            }
-        }
-    }
-    for ((key, body) in target.toMap()) {
-        val table = schemas[key.substringBefore('/')] ?: continue
         val nullable = when (table.name) {
             "time_table_combos" -> listOf("baseTimeTableId")
-            "todo_items" -> listOf("groupId")
+            "todo_items" -> listOf("groupId", "repeatRuleId")
             else -> emptyList()
         }
-        val missing = nullable.filter { field ->
-            val id = body[field]?.jsonPrimitive?.contentOrNull
-            id != null && "${table.references.getValue(field)}/$id" !in target
+        for ((key, body) in target.filterKeys { it.substringBefore('/') == table.name }) {
+            val missing = (table.requiredReferences + nullable).mapNotNull { field ->
+                val id = body[field]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                val parent = "${table.references.getValue(field)}/$id"
+                (field to parent).takeIf { parent !in target }
+            }
+            if (missing.any { (field, parent) -> field in table.requiredReferences && parent in removedParents }) {
+                target.remove(key)
+                removedParents.add(key)
+                conflicts.getOrPut(key) { JsonObject(mapOf("local" to body,
+                    "reason" to JsonPrimitive("missing_parent"))) }
+            } else if (missing.any { (_, parent) -> parent !in removedParents }) {
+                target.remove(key)
+                deferred.add(key)
+            } else if (missing.isNotEmpty()) {
+                target[key] = JsonObject(body + missing.associate { (field, _) -> field to JsonNull })
+            }
         }
-        if (missing.isNotEmpty()) target[key] = JsonObject(body + missing.associateWith { JsonNull })
     }
 
     val groups = target.filterKeys { it.startsWith("todo_groups/") }.toSortedByKey()
@@ -147,6 +154,7 @@ internal fun normalizeRelations(target: MutableMap<String, JsonObject>, conflict
         conflicts.getOrPut(key) { JsonObject(mapOf("local" to todo,
             "reason" to JsonPrimitive("duplicate_occurrence"))) }
     }
+    return deferred
 }
 
 private fun <V> Map<String, V>.toSortedByKey() = entries.sortedBy { it.key }

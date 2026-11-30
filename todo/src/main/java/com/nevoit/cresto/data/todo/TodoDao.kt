@@ -17,6 +17,21 @@ data class TodoGroupCount(
     val count: Int
 )
 
+// Calendar browsing and imports can leave future instances in the database.
+private const val VISIBLE_DAILY_OCCURRENCE = """
+    (todo.isCompleted = 1 OR todo.occurrenceDate IS NULL OR NOT EXISTS (
+        SELECT 1 FROM repeat_rules AS rule
+        WHERE rule.id = todo.repeatRuleId AND rule.seriesId = todo.seriesId
+          AND rule.frequency = 'Daily' AND rule.createNextOnCompletion = 1
+          AND EXISTS (
+            SELECT 1 FROM todo_items AS earlier
+            WHERE earlier.seriesId = todo.seriesId AND earlier.repeatRuleId = rule.id
+              AND earlier.occurrenceDate < todo.occurrenceDate
+              AND earlier.isCompleted = 0 AND earlier.deletedAt IS NULL
+          )
+    ))
+"""
+
 // Data Access Object (DAO) for the todo_items table.
 @Dao
 interface TodoDao {
@@ -106,6 +121,11 @@ interface TodoDao {
     fun getAllTodosWithSubTodos(): Flow<List<TodoItemWithSubTodos>>
 
     @Transaction
+    @Query("SELECT todo.* FROM todo_items AS todo WHERE todo.deletedAt IS NULL AND " +
+        VISIBLE_DAILY_OCCURRENCE + " ORDER BY todo.id DESC")
+    fun getTodosForDisplay(): Flow<List<TodoItemWithSubTodos>>
+
+    @Transaction
     @Query("SELECT * FROM todo_items WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC, id DESC")
     fun getRecentlyDeletedTodosWithSubTodos(): Flow<List<TodoItemWithSubTodos>>
 
@@ -117,13 +137,14 @@ interface TodoDao {
     @Transaction
     @Query(
         """
-        SELECT * FROM todo_items
+        SELECT todo.* FROM todo_items AS todo
         WHERE dueDate IS NOT NULL
           AND dueDate <= :date
           AND COALESCE(endDate, dueDate) >= :date
           AND deletedAt IS NULL
-        ORDER BY startTime IS NOT NULL ASC, startTime ASC, creationDateTime ASC, id ASC
-        """
+          AND
+        """ + VISIBLE_DAILY_OCCURRENCE +
+        " ORDER BY startTime IS NOT NULL ASC, startTime ASC, creationDateTime ASC, id ASC"
     )
     fun getTodosByDate(date: LocalDate): Flow<List<TodoItemWithSubTodos>>
 

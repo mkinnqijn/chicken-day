@@ -58,6 +58,8 @@ class TodoRepository(
 
     val allTodos: Flow<List<TodoItemWithSubTodos>> = todoDao.getAllTodosWithSubTodos()
 
+    val todosForDisplay: Flow<List<TodoItemWithSubTodos>> = todoDao.getTodosForDisplay()
+
     val recentlyDeletedTodos: Flow<List<TodoItemWithSubTodos>> =
         todoDao.getRecentlyDeletedTodosWithSubTodos()
 
@@ -134,7 +136,7 @@ class TodoRepository(
     }
 
     fun getDatesWithTodo(): Flow<List<LocalDate>> {
-        return combine(allTodos, todoDao.getAllRepeatRules()) { todos, rules ->
+        return combine(todosForDisplay, todoDao.getAllRepeatRules()) { todos, rules ->
             val today = LocalDate.now()
             val visibleStart = today.minusYears(1)
             val visibleEnd = today.plusYears(2)
@@ -153,7 +155,7 @@ class TodoRepository(
                                 .thenBy { it.id }
                         )
                     }
-                rules.forEach { rule ->
+                rules.filterNot { it.isCompletionDrivenDaily() }.forEach { rule ->
                     val template = templates[rule.seriesId] ?: return@forEach
                     val spanDays = template.multiDaySpanDays()
                     rule.occurrencesBetween(visibleStart, visibleEnd).forEach { occurrence ->
@@ -166,7 +168,7 @@ class TodoRepository(
 
     private suspend fun ensureRepeatOccurrencesForDate(date: LocalDate) {
         todoDatabase.withTransaction {
-            todoDao.getAllRepeatRulesSnapshot().forEach { rule ->
+            todoDao.getAllRepeatRulesSnapshot().filterNot { it.isCompletionDrivenDaily() }.forEach { rule ->
                 val seriesItems = todoDao.getTodosBySeriesIdSnapshot(rule.seriesId)
                 val templateWithSubTodos = seriesItems
                     .minWithOrNull(
@@ -206,6 +208,8 @@ class TodoRepository(
             }
         }
     }
+
+    private fun RepeatRule.isCompletionDrivenDaily() = frequency == RepeatFrequency.Daily && createNextOnCompletion
 
     private fun TodoItem.multiDaySpanDays(): Long {
         val start = dueDate ?: return 0

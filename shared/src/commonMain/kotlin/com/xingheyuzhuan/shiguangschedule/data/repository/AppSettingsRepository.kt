@@ -103,22 +103,30 @@ class AppSettingsRepository(
      */
     suspend fun insertOrUpdateAppSettings(newSettings: AppSettingsModel) {
         dataStore.edit { prefs ->
+            val defaults = AppSettingsModel()
+            // Changing a device setting must not create unrelated sync records for implicit defaults.
+            fun <T> setWhenConfigured(key: Preferences.Key<T>, value: T, default: T) {
+                if (prefs[key] != null || value != default) prefs[key] = value
+            }
+
             prefs[AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID] = newSettings.currentCourseTableId
             prefs[AppSettingsModel.KEY_REMINDER_ENABLED] = newSettings.reminderEnabled
             prefs[AppSettingsModel.KEY_REMIND_BEFORE_MINUTES] = newSettings.remindBeforeMinutes
-            prefs[AppSettingsModel.KEY_SKIPPED_DATES] = newSettings.skippedDates
-            prefs[AppSettingsModel.KEY_OFFICIAL_SKIPPED_DATES] = newSettings.officialSkippedDates
-            prefs[AppSettingsModel.KEY_MANUAL_SKIPPED_DATES] = newSettings.manualSkippedDates
-            prefs[AppSettingsModel.KEY_EXCLUDED_OFFICIAL_SKIPPED_DATES] = newSettings.excludedOfficialSkippedDates
+            setWhenConfigured(AppSettingsModel.KEY_SKIPPED_DATES, newSettings.skippedDates, defaults.skippedDates)
+            setWhenConfigured(AppSettingsModel.KEY_OFFICIAL_SKIPPED_DATES, newSettings.officialSkippedDates, defaults.officialSkippedDates)
+            setWhenConfigured(AppSettingsModel.KEY_MANUAL_SKIPPED_DATES, newSettings.manualSkippedDates, defaults.manualSkippedDates)
+            setWhenConfigured(AppSettingsModel.KEY_EXCLUDED_OFFICIAL_SKIPPED_DATES,
+                newSettings.excludedOfficialSkippedDates, defaults.excludedOfficialSkippedDates)
             prefs[AppSettingsModel.KEY_AUTO_MODE_ENABLED] = newSettings.autoModeEnabled
             prefs[AppSettingsModel.KEY_AUTO_CONTROL_MODE] = newSettings.autoControlMode.value
             prefs[AppSettingsModel.KEY_COMPAT_WEARABLE_SYNC] = newSettings.compatWearableSync
-            prefs[AppSettingsModel.KEY_SHOW_NON_CURRENT_WEEK_COURSES] = newSettings.showNonCurrentWeekCourses
             prefs[AppSettingsModel.KEY_START_SCREEN] = newSettings.startScreen.value
-            prefs[AppSettingsModel.KEY_THEME_MODE] = newSettings.themeMode.value
-            prefs[AppSettingsModel.KEY_USE_DYNAMIC_COLOR] = newSettings.useDynamicColor
-            prefs[AppSettingsModel.KEY_CUSTOM_LIGHT_PRIMARY] = newSettings.customLightPrimary
-            prefs[AppSettingsModel.KEY_CUSTOM_DARK_PRIMARY] = newSettings.customDarkPrimary
+            setWhenConfigured(AppSettingsModel.KEY_SHOW_NON_CURRENT_WEEK_COURSES,
+                newSettings.showNonCurrentWeekCourses, defaults.showNonCurrentWeekCourses)
+            setWhenConfigured(AppSettingsModel.KEY_THEME_MODE, newSettings.themeMode.value, defaults.themeMode.value)
+            setWhenConfigured(AppSettingsModel.KEY_USE_DYNAMIC_COLOR, newSettings.useDynamicColor, defaults.useDynamicColor)
+            setWhenConfigured(AppSettingsModel.KEY_CUSTOM_LIGHT_PRIMARY, newSettings.customLightPrimary, defaults.customLightPrimary)
+            setWhenConfigured(AppSettingsModel.KEY_CUSTOM_DARK_PRIMARY, newSettings.customDarkPrimary, defaults.customDarkPrimary)
             prefs[AppSettingsModel.KEY_DEVELOPER_MODE_ENABLED] = newSettings.developerModeEnabled
         }
     }

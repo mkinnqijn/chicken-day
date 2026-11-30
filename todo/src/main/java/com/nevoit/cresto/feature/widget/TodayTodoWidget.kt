@@ -76,14 +76,14 @@ object TodayTodoWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repository = GlobalContext.get().get<TodoRepository>()
-        val initialTodos = repository.allTodos.first()
+        val initialTodos = repository.todosForDisplay.first()
         val appWidgetId = (id as? AppWidgetId)?.appWidgetId
         provideContent {
             // The revision makes the date window advance after midnight or a time-zone change.
             val revision = currentState(WidgetRefreshKey)
             val hiddenCompletedTokens = currentState(WidgetHiddenCompletedKey) ?: emptySet()
             val today = remember(revision) { LocalDate.now() }
-            val todos by repository.allTodos.collectAsState(initial = initialTodos)
+            val todos by repository.todosForDisplay.collectAsState(initial = initialTodos)
             val todoItems = todos.map { it.todoItem }
             val now = remember(revision, todos) { LocalDateTime.now() }
             val showOverdue = SettingsManager.isWidgetShowOverdueState.value

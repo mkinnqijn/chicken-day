@@ -37,7 +37,7 @@ object TodayTodoWidgetRefresh {
 
     fun observe(context: Context, database: TodoDatabase) {
         val appContext = context.applicationContext
-        database.invalidationTracker.addObserver(object : InvalidationTracker.Observer("todo_items") {
+        database.invalidationTracker.addObserver(object : InvalidationTracker.Observer("todo_items", "repeat_rules") {
             override fun onInvalidated(tables: Set<String>) {
                 request(appContext, "database_invalidated")
             }
@@ -132,7 +132,7 @@ class TodayTodoWidgetRefreshWorker(context: Context, parameters: WorkerParameter
             TodayTodoWidget.update(applicationContext, id)
         }
         val repository = GlobalContext.get().get<TodoRepository>()
-        val todos = repository.allTodos.first().map { it.todoItem }
+        val todos = repository.todosForDisplay.first().map { it.todoItem }
         val today = LocalDate.now()
         val now = LocalDateTime.now()
         nextWidgetCompletionExpiryDelayMillis(

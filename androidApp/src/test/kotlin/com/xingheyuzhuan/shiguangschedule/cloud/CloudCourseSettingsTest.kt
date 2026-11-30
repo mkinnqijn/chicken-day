@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -93,6 +94,31 @@ class CloudCourseSettingsTest {
             db.courseTableDao().deleteById("deleted")
             settings.repairCourseSelectionAfterCloudMerge()
             assertEquals("retained", settings.getAppSettingsOnce().currentCourseTableId)
+        } finally {
+            scope.cancel()
+            db.close()
+        }
+    }
+
+    @Test
+    fun deviceOnlyChangeDoesNotCreateSyncedDefaultsButAnExplicitResetDoes() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val db = Room.inMemoryDatabaseBuilder<MainAppDatabase>(RuntimeEnvironment.getApplication()) {
+            MainAppDatabaseConstructor.initialize()
+        }.setDriver(AndroidSQLiteDriver()).build()
+        try {
+            val dir = temp.newFolder("preferences").toOkioPath()
+            val prefs = PreferenceDataStoreFactory.createWithPath(scope = scope) { dir / "app.preferences_pb" }
+            val settings = AppSettingsRepository(prefs, db.courseTableDao(), db.courseTableConfigDao())
+            val defaults = settings.getAppSettingsOnce()
+            settings.insertOrUpdateAppSettings(defaults.copy(reminderEnabled = true))
+            assertEquals(null, prefs.data.first()[AppSettingsModel.KEY_CUSTOM_LIGHT_PRIMARY])
+            assertEquals(null, prefs.data.first()[AppSettingsModel.KEY_SHOW_NON_CURRENT_WEEK_COURSES])
+
+            settings.insertOrUpdateAppSettings(defaults.copy(showNonCurrentWeekCourses = true))
+            assertEquals(true, prefs.data.first()[AppSettingsModel.KEY_SHOW_NON_CURRENT_WEEK_COURSES])
+            settings.insertOrUpdateAppSettings(defaults)
+            assertEquals(false, prefs.data.first()[AppSettingsModel.KEY_SHOW_NON_CURRENT_WEEK_COURSES])
         } finally {
             scope.cancel()
             db.close()

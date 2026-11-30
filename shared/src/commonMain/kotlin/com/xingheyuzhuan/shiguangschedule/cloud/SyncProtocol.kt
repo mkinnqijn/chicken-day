@@ -95,7 +95,8 @@ data class SyncPlan(
     val target: Map<String, JsonObject>,
     val batches: List<CloudBatch>,
     val completedBatches: Int = 0,
-    val addedConflicts: Int = 0
+    val addedConflicts: Int = 0,
+    val deferred: Set<String> = emptySet()
 )
 
 internal data class MergeResult(val body: JsonObject?, val conflict: JsonObject? = null)
@@ -155,7 +156,7 @@ class SyncEngine(private val checkpoint: SyncCheckpoint, private val local: Loca
                 return@repeat
             }
             val delta = (plan.target.keys + plan.expected.keys).filter { key ->
-                plan.target[key] != plan.expected[key]
+                key !in plan.deferred && plan.target[key] != plan.expected[key]
             }.associateWith { plan.target[it] }
             if (delta.isNotEmpty()) local.apply(plan.expected, delta)
             val removed = delta.filterValues { it == null }.keys
@@ -163,7 +164,8 @@ class SyncEngine(private val checkpoint: SyncCheckpoint, private val local: Loca
                 val current = local.snapshot()
                 plan.expected.filterKeys { it in removed && it in current }
             } else emptyMap()
-            state = completed.copy(cursor = plan.cursor, known = plan.known, anchor = plan.target + pendingDeleteConflicts,
+            val anchor = plan.target + state.anchor.filterKeys { it in plan.deferred } + pendingDeleteConflicts
+            state = completed.copy(cursor = plan.cursor, known = plan.known, anchor = anchor,
                 pending = null, conflictCount = state.conflictCount + plan.addedConflicts,
                 refreshPending = delta.isNotEmpty())
             checkpoint.write(state)
@@ -214,8 +216,9 @@ class SyncEngine(private val checkpoint: SyncCheckpoint, private val local: Loca
             merge.body?.let { target[key] = it }
             merge.conflict?.let { conflictsByKey[key] = it }
         }
-        normalizeRelations(target, conflictsByKey)
-        val changes = keys.mapNotNull { key ->
+        val deleted = known.filterValues { it.body == null }.keys + (state.anchor.keys - snapshot.keys)
+        val deferred = normalizeRelations(target, conflictsByKey, deleted)
+        val changes = (keys - deferred).mapNotNull { key ->
             val remote = known[key]
             val body = target[key]
             val conflict = conflictsByKey[key]?.takeUnless { it == remote?.conflict && body == remote.body }
@@ -224,9 +227,13 @@ class SyncEngine(private val checkpoint: SyncCheckpoint, private val local: Loca
                 CloudMutation(record.kind, record.id, remote?.version ?: 0, body, conflict)
             } else null
         }
-        return SyncPlan(cursor, known, snapshot, target, changes.chunked(50).map {
+        val ordered = changes.sortedBy { mutation ->
+            val index = syncTableOrder[mutation.kind] ?: syncTableOrder.size
+            if (mutation.body == null) 2 * syncTableOrder.size + 1 - index else index
+        }
+        return SyncPlan(cursor, known, snapshot, target, ordered.chunked(50).map {
             CloudBatch(Uuid.random().toString(), it)
-        }, addedConflicts = conflicts)
+        }, addedConflicts = conflicts, deferred = deferred)
     }
 }
 

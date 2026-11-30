@@ -103,7 +103,7 @@ class TodoViewModel(
     private val repository: TodoRepository,
     private val alarmScheduler: TodoAlarmScheduler
 ) : ViewModel() {
-    val allTodos: StateFlow<List<TodoItemWithSubTodos>> = repository.allTodos.stateIn(
+    val allTodos: StateFlow<List<TodoItemWithSubTodos>> = repository.todosForDisplay.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
@@ -122,8 +122,8 @@ class TodoViewModel(
         initialValue = emptyList()
     )
 
-    val homeGroupTodoCounts: StateFlow<Map<Int?, Int>> = repository.todoGroupCounts
-        .map { counts -> counts.associate { it.groupId to it.count } }
+    val homeGroupTodoCounts: StateFlow<Map<Int?, Int>> = allTodos
+        .map { todos -> todos.groupingBy { it.todoItem.groupId }.eachCount() }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),

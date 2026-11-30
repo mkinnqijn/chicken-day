@@ -2,10 +2,14 @@ package com.xingheyuzhuan.shiguangschedule.cloud
 
 import android.app.Application
 import androidx.sqlite.driver.AndroidSQLiteDriver
+import com.nevoit.cresto.data.todo.RepeatFrequency
+import com.nevoit.cresto.data.todo.RepeatRule
 import com.nevoit.cresto.data.todo.SubTodoItem
 import com.nevoit.cresto.data.todo.TodoDatabase
 import com.nevoit.cresto.data.todo.TodoGroup
 import com.nevoit.cresto.data.todo.TodoItem
+import com.nevoit.cresto.data.todo.TodoRepository
+import com.nevoit.cresto.data.todo.calendar.TodoCalendarSyncManager
 import com.xingheyuzhuan.shiguangschedule.data.db.main.Course
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWeek
@@ -24,6 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.IOException
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.concurrent.Executors
 
@@ -101,6 +106,89 @@ class CloudSyncIntegrationTest {
         } }
     }
 
+    @Test
+    fun partialUploadNeverTurnsAnUnseenParentIntoADeletion() = runBlocking {
+        Device().use { a -> Device().use { b ->
+            a.seed("甲", "legacy-a")
+            val cloud = TestLedger()
+            val snapshot = a.snapshot()
+            val children = snapshot.filterKeys { it.startsWith("course_weeks/") || it.startsWith("todo_items/") }
+            val parents = snapshot - children.keys
+            val writer = "writer"
+
+            // A legacy client can publish a batch of children before the parents commit.
+            assertTrue(cloud.push(writer, children.asFirstBatch("children")))
+            b.engine.sync(cloud)
+            b.engine.sync(cloud)
+            assertEquals(children.size, cloud.changes.size)
+            assertTrue(b.snapshot().isEmpty())
+
+            assertTrue(cloud.push(writer, parents.asFirstBatch("parents")))
+            b.engine.sync(cloud)
+            assertEquals(snapshot, b.snapshot())
+            assertEquals(snapshot.size, cloud.changes.size)
+
+            val normal = TestLedger()
+            a.engine.sync(normal)
+            val sequence = normal.changes.map(CloudChange::kind)
+            assertTrue(sequence.indexOf("courses") < sequence.indexOf("course_weeks"))
+            assertTrue(sequence.indexOf("todo_groups") < sequence.indexOf("todo_items"))
+        } }
+    }
+
+    @Test
+    fun oneSyncCarriesDailySeriesAndCompletionWhileDisplayShowsOnlyTheNextPendingDate() = runBlocking {
+        Device().use { a -> Device().use { b ->
+            val cloud = TestLedger()
+            val today = LocalDate.parse("2026-11-30")
+            val yesterday = today.minusDays(1)
+            val tomorrow = today.plusDays(1)
+            val series = "legacy-daily-series"
+            val rule = RepeatRule("legacy-daily-rule", series, RepeatFrequency.Daily, anchorDate = yesterday)
+            val source = a.todoDb.todoDao()
+            source.insertRepeatRule(rule)
+            for (date in listOf(yesterday, today, tomorrow)) {
+                source.insertTodo(TodoItem(title = "每日事项", dueDate = date,
+                    repeatRuleId = rule.id, seriesId = series, occurrenceDate = date,
+                    isCompleted = date == yesterday, completedDateTime = yesterday.atNoon().takeIf { date == yesterday }))
+            }
+            source.insertTodo(TodoItem(title = "单次事项", dueDate = tomorrow))
+
+            a.engine.sync(cloud)
+            b.engine.sync(cloud)
+            val target = b.todoDb.todoDao()
+            assertEquals(1, target.getAllRepeatRulesSnapshot().size)
+            assertEquals(4, target.getAllTodosSnapshot().size)
+            assertEquals(setOf(today), b.pendingDailyDates())
+            assertEquals(listOf("单次事项"), b.todoRepository.getTodosByDate(tomorrow).first().map { it.todoItem.title })
+            assertTrue(b.todoRepository.getTodosByDate(today.plusDays(2)).first().isEmpty())
+            assertEquals(4, target.getAllTodosSnapshot().size)
+
+            val selected = target.getTodosForDisplay().first().single { it.todoItem.occurrenceDate == today }.todoItem
+            target.markCompletedById(selected.id, today.atNoon())
+            b.engine.sync(cloud)
+            a.engine.sync(cloud)
+            assertEquals(a.snapshot(), b.snapshot())
+            assertEquals(setOf(tomorrow), a.pendingDailyDates())
+            assertTrue(source.getTodosForDisplay().first().single { it.todoItem.occurrenceDate == today }.todoItem.isCompleted)
+
+            val next = source.getTodosForDisplay().first().single { it.todoItem.occurrenceDate == tomorrow }.todoItem
+            source.softDeleteByIds(listOf(next.id), today.atNoon())
+            a.engine.sync(cloud)
+            b.engine.sync(cloud)
+            assertEquals(a.snapshot(), b.snapshot())
+            assertTrue(b.pendingDailyDates().isEmpty())
+            assertEquals(tomorrow, target.getRecentlyDeletedTodosWithSubTodos().first().single().todoItem.occurrenceDate)
+        } }
+    }
+
+    private fun LocalDate.atNoon() = atTime(12, 0)
+
+    private fun Map<String, JsonObject>.asFirstBatch(id: String) = CloudBatch(id, map { (key, body) ->
+        val record = RecordKey.decode(key)
+        CloudMutation(record.kind, record.id, 0, body)
+    })
+
     private class Device : LocalSyncStore, AutoCloseable {
         private val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         private val context = RuntimeEnvironment.getApplication()
@@ -108,6 +196,7 @@ class CloudSyncIntegrationTest {
             MainAppDatabaseConstructor.initialize()
         }.setDriver(AndroidSQLiteDriver()).setQueryCoroutineContext(dispatcher).build()
         val todoDb = androidx.room.Room.inMemoryDatabaseBuilder(context, TodoDatabase::class.java).build()
+        val todoRepository = TodoRepository(todoDb.todoDao(), todoDb, TodoCalendarSyncManager(context))
         private val courses = SqlSyncStore.courses(CourseRoomSql(courseDb))
         private val todos = SqlSyncStore.todos(TodoRoomSql(todoDb))
         private val checkpoint = object : SyncCheckpoint {
@@ -136,6 +225,8 @@ class CloudSyncIntegrationTest {
         }.toSet()
 
         suspend fun todoNames() = todoDb.todoDao().getAllTodosSnapshot().map(TodoItem::title).toSet()
+        suspend fun pendingDailyDates() = todoDb.todoDao().getTodosForDisplay().first()
+            .map { it.todoItem }.filterNot(TodoItem::isCompleted).mapNotNull(TodoItem::occurrenceDate).toSet()
         override suspend fun snapshot() = courses.snapshot() + todos.snapshot()
         override suspend fun backupBeforeFirstMerge() { backups++ }
         override suspend fun refreshAfterMerge() { refreshes++ }
