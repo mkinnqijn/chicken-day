@@ -14,7 +14,7 @@ import kotlin.uuid.Uuid
 
 internal class IosAgendaBackup(private val store: IosTodoStore) {
     suspend fun export(): ByteArray = store.transaction { database ->
-        val values = sections.associate { (name, table) ->
+        val values = sections.entries.associate { (name, table) ->
             val columns = table.columns.joinToString(",") { "`$it`" }
             name to JsonArray(database.query("SELECT $columns FROM `${table.name}` ORDER BY id").map { row ->
                 JsonObject(row.mapValues { (name, value) -> when (value) {

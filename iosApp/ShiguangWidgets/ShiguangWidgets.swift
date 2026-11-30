@@ -14,26 +14,19 @@ struct ShiguangWidgetBundle: WidgetBundle {
     }
 }
 
-private struct TodayTodo: Decodable, Identifiable {
-    let id: Int64
-    let title: String
-    let dueDate: String
-    let endDate: String
-    let startTime: String?
-    let completed: Bool
-}
-
 private struct TodoEntry: TimelineEntry {
     let date: Date
-    let items: [TodayTodo]
+    let sections: [AgendaWidgetSection]
 }
 
 private struct TodoProvider: TimelineProvider {
     func placeholder(in context: Context) -> TodoEntry {
         let now = Date()
-        let key = WidgetDate.dayKey(now, calendar: WidgetDate.calendar())
-        return TodoEntry(date: now, items: [TodayTodo(id: 1, title: "整理课程笔记", dueDate: key,
-                                                      endDate: key, startTime: "14:30", completed: false)])
+        let calendar = WidgetDate.calendar()
+        let key = WidgetDate.dayKey(now, calendar: calendar)
+        let item = AgendaWidgetItem(id: 1, title: "整理课程笔记", dueDate: key, endDate: key,
+                                    startTime: nil, endTime: nil, completed: false, completedAt: nil)
+        return TodoEntry(date: now, sections: AgendaWidgetSection.make(items: [item], at: now, calendar: calendar))
     }
 
     func getSnapshot(in context: Context, completion: @escaping (TodoEntry) -> Void) {
@@ -45,23 +38,18 @@ private struct TodoProvider: TimelineProvider {
         let now = Date()
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
             ?? now.addingTimeInterval(24 * 3600)
-        completion(Timeline(entries: [load(for: now), load(for: tomorrow)], policy: .after(tomorrow.addingTimeInterval(300))))
+        let nextUpdate = min(tomorrow, now.addingTimeInterval(15 * 60))
+        completion(Timeline(entries: [load(for: now), load(for: tomorrow)], policy: .after(nextUpdate)))
     }
 
     private func load(for date: Date) -> TodoEntry {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "ScheduleAppGroup") as? String,
               let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
               let data = try? Data(contentsOf: directory.appendingPathComponent("todo-widget.json")),
-              let todo = try? JSONDecoder().decode([TodayTodo].self, from: data)
-        else { return TodoEntry(date: date, items: []) }
-        let key = WidgetDate.dayKey(date, calendar: WidgetDate.calendar())
-        let items = todo.filter { $0.dueDate <= key && $0.endDate >= key }.sorted { a, b in
-            if a.completed != b.completed { return !a.completed }
-            let aTime = a.startTime ?? ""
-            let bTime = b.startTime ?? ""
-            return aTime == bTime ? a.id < b.id : aTime < bTime
-        }
-        return TodoEntry(date: date, items: items)
+              let todo = try? AgendaWidgetPayload.decode(data)
+        else { return TodoEntry(date: date, sections: []) }
+        return TodoEntry(date: date, sections: AgendaWidgetSection.make(items: todo.items, at: date,
+                         calendar: WidgetDate.calendar(), showOverdue: todo.showOverdue, overdueLimit: todo.overdueLimit))
     }
 }
 
@@ -71,8 +59,8 @@ private struct TodayTodoWidget: Widget {
             TodoWidgetView(entry: entry)
         }
         .configurationDisplayName("今日待办")
-        .description("在主屏幕查看今天的待办和完成状态。")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .description("在主屏幕查看今天、即将到期和已逾期的待办。")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 
@@ -89,19 +77,24 @@ private struct TodoWidgetView: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Text("今日待办").font(.headline)
-            if entry.items.isEmpty { Text("暂无待办").font(.caption).foregroundStyle(.secondary) }
-            ForEach(entry.items.prefix(family == .systemSmall ? 4 : 5)) { item in
-                HStack(spacing: 6) {
-                    Image(systemName: item.completed ? "checkmark.circle.fill" : "circle")
-                    Text(item.title).lineLimit(1).strikethrough(item.completed)
-                    Spacer(minLength: 0)
-                    if family == .systemMedium, let time = item.startTime {
-                        Text(time.prefix(5)).foregroundStyle(.secondary)
+            if entry.sections.isEmpty { Text("暂无待办").font(.caption).foregroundStyle(.secondary) }
+            ForEach(entry.sections.prefix(family == .systemLarge ? 4 : 2)) { section in
+                Text(section.title).font(.caption2).foregroundStyle(section.id.isEmpty ? Color.orange : Color.secondary)
+                ForEach(section.items.prefix(family == .systemLarge ? 4 : 2)) { item in
+                    Link(destination: URL(string: "chickenday://agenda?todo=\(item.id)")!) {
+                        HStack(spacing: 6) {
+                            Image(systemName: item.completed ? "checkmark.circle.fill" : "circle")
+                            Text(item.title).lineLimit(1).strikethrough(item.completed)
+                            Spacer(minLength: 0)
+                            if family != .systemSmall, let time = item.startTime {
+                                Text(time.prefix(5)).foregroundStyle(.secondary)
+                            }
+                        }
+                        .font(.caption)
                     }
                 }
-                .font(.caption)
             }
             Spacer(minLength: 0)
         }

@@ -56,6 +56,19 @@ jobs:
           swiftc iosApp/ShiguangWidgets/WidgetData.swift iosApp/Tests/WidgetSnapshotTests.swift \
             -o "$RUNNER_TEMP/widget-snapshot-tests"
           "$RUNNER_TEMP/widget-snapshot-tests"
+      - name: Package iOS simulator and unsigned device builds
+        if: github.ref_name == 'codex/ios-feature-parity'
+        run: |
+          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
+            -configuration Debug -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/chicken-day-device" CODE_SIGNING_ALLOWED=NO build
+          simulator="$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app"
+          device="$RUNNER_TEMP/chicken-day-device/Build/Products/Debug-iphoneos/ChickenDay.app"
+          test -d "$device/PlugIns/ShiguangWidgets.appex"
+          mkdir -p "$RUNNER_TEMP/chicken-day-payload/Payload"
+          ditto "$device" "$RUNNER_TEMP/chicken-day-payload/Payload/ChickenDay.app"
+          (cd "$RUNNER_TEMP/chicken-day-payload" && zip -qy -r "$RUNNER_TEMP/chicken-day-ios-unsigned.ipa" Payload)
+          ditto -c -k --keepParent "$simulator" "$RUNNER_TEMP/chicken-day-iphonesimulator.zip"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -63,6 +76,8 @@ jobs:
           path: |
             shared/build/test-results/iosSimulatorArm64Test/
             ${{ runner.temp }}/ios-zh-Hans.png
+            ${{ runner.temp }}/chicken-day-ios-unsigned.ipa
+            ${{ runner.temp }}/chicken-day-iphonesimulator.zip
 
   supabase:
     runs-on: ubuntu-latest

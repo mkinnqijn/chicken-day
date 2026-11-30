@@ -35,11 +35,15 @@ Windows 可复用 `CloudTransport`、`SyncEngine`、`LocalSyncStore`、`SyncChec
 4. Android 验收以两套隔离的本地数据和两个邮箱账号进行。先通过注册、邮件验证码、登录、重设密码和单设备退出，再验证两台设备使用同一账号执行首次合并、飞行模式编辑与删除、恢复联网、待办完成、壁纸切换及两个小组件更新。用另一个账号校验数据和文件隔离。最后导出首次同步前的备份并在新设备验证恢复。
 5. Android 实际联调通过后再发布 iOS 接入。iOS 需要包含当前鸡的一日的课程和待办功能，并在 iOS 模拟器和带 App Group 的签名设备上校验 WidgetKit。
 
-iOS 工程在 `iosApp/iosApp.xcodeproj`。构建时在 Xcode Build Settings 或 `xcodebuild` 命令行设置 `CHICKEN_SUPABASE_URL` 和 `CHICKEN_SUPABASE_PUBLISHABLE_KEY`。App 和 WidgetKit 扩展需要同一 App Group `group.com.mkinnqijn.chickenday`。iOS 在前台、从后台恢复以及收到 Realtime 通知时补拉。系统挂起后由下次进入前台补拉。iOS 本地待办支持增删改、完成、子待办勾选和软删除恢复，能保留 Android 同步过来的分组和重复规则数据。Android 专有的待办识别、系统日历和重复规则编辑入口未移植。
+iOS 工程在 `iosApp/iosApp.xcodeproj`。构建时在 Xcode Build Settings 或 `xcodebuild` 命令行设置 `CHICKEN_SUPABASE_URL` 和 `CHICKEN_SUPABASE_PUBLISHABLE_KEY`。App 和 WidgetKit 扩展需要同一 App Group `group.com.mkinnqijn.chickenday`。iOS 在前台、从后台恢复以及收到 Realtime 通知时补拉。系统挂起后由下次进入前台补拉。
+
+iOS 日程使用独立界面和 SQLite 数据库，沿用 Android v32 数据契约。支持分组、搜索、排序、多选、重复规则、子待办、软删除与恢复。完成触发的每日重复只显示下一条未完成实例，已有先前和未来实例仍参与增量同步。总览按选中日期合并课程和待办，课程卡可进入课程编辑。日程的系统日历与通知使用 iOS 权限。图片由 Apple Vision 在本机提取文字，用户确认日期、时间及标题后再保存。
+
+待办小组件读取 App Group 的快照，显示今天与后续到期事项，可选择显示逾期事项。点击待办进入主应用对应条目。小组件的刷新频率由 WidgetKit 调度。
 
 ## 备份与故障回滚
 
-1. Android 和 iOS 在首次写入云端资料或应用云端合并前生成本地 ZIP，备份失败会停止首次同步。设置里的「云端同步 → 导出首次同步前备份」可以导出。ZIP 包含原课程备份 `courses.zip`，以及 `exact/` 下的两个 SQLite 一致性快照、课表偏好、样式和壁纸文件。Android 的包另含原待办备份 `todos.json`。SQLite 快照在导出前执行完整性检查。备份文件含用户资料，应放在受控位置。
+1. Android 和 iOS 在首次写入云端资料或应用云端合并前生成本地 ZIP，备份失败会停止首次同步。设置里的「云端同步 → 导出首次同步前备份」可以导出。ZIP 包含原课程备份 `courses.zip`、待办备份 `todos.json`，以及 `exact/` 下的两个 SQLite 一致性快照、课表偏好、样式和壁纸文件。SQLite 快照在导出前执行完整性检查。备份文件含用户资料，应放在受控位置。
 2. 触发服务故障时，先在管理连接执行 [`pause_sync.sql`](../supabase/rollback/pause_sync.sql) 暂停同步 RPC 与 Realtime。云端记录、日志、墓碑和 Storage 文件仍可用于排查及恢复。若部署前还未使用过本迁移，事务会在 SQL 迁移出错时自动回滚。
 3. 用户端可以退出同步并继续离线使用，或安装关闭云端配置的同签名构建。恢复时先另存当前 ZIP 和待办 JSON。对于新增设备，提取首次同步前备份的 `courses.zip` 和 `todos.json`，分别用原入口导入。在原设备需要精确回退时，由维护者停止进程后在隔离副本验证 `exact/` 数据和版本，再恢复数据库、偏好和壁纸，并移开同步检查点及会话，随后先离线启动核对。保留恢复前的设备副本，恢复期间避免旧云端历史重新应用。
 4. 后端修复后，用隔离项目重跑 SQL 与双设备联调，再按暂停脚本中的说明恢复。需要从某个服务备份时点恢复时，应先保留现有数据库及 Storage，确认客户端游标的重新初始化方案，再恢复写入。

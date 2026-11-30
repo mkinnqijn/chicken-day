@@ -29,6 +29,7 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
     val scope = rememberCoroutineScope()
     var notice by remember { mutableStateOf<String?>(null) }
     var automatic by remember(cloud) { mutableStateOf(cloud.agendaCalendar.automatic) }
+    var widget by remember(cloud) { mutableStateOf(cloud.todoWidget.widgetPreferences()) }
     var busy by remember { mutableStateOf(false) }
     val files = rememberFileManager(FileManagerCallbacks(onFileImported = { bytes, _ ->
         if (bytes != null) scope.launch {
@@ -60,6 +61,26 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
                     } else notice = "请在系统设置中允许访问日历。"
                 }
             })
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("小组件显示逾期待办", Modifier.weight(1f))
+            Switch(widget.showOverdue, { enabled ->
+                widget = widget.copy(showOverdue = enabled)
+                cloud.todoWidget.setWidgetPreferences(widget)
+                scope.launch { cloud.todoWidget.export(cloud.todos.snapshot.value.visibleTodos()) }
+            })
+        }
+        if (widget.showOverdue) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("逾期条数 ${widget.overdueLimit}", Modifier.weight(1f))
+            for (step in listOf(-1, 1)) TextButton(
+                enabled = widget.overdueLimit + step in 1..8,
+                onClick = {
+                    widget = widget.copy(overdueLimit = widget.overdueLimit + step)
+                    cloud.todoWidget.setWidgetPreferences(widget)
+                    scope.launch { cloud.todoWidget.export(cloud.todos.snapshot.value.visibleTodos()) }
+                }
+            ) { Text(if (step < 0) "减少" else "增加") }
         }
         Row {
             TextButton(enabled = !busy, onClick = { files.importFile(listOf("json")) }) { Text("导入待办备份") }

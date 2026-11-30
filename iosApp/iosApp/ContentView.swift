@@ -15,9 +15,11 @@ struct ContentView: View {
         ComposeView()
             .ignoresSafeArea()
             .onOpenURL { url in
-                if url.scheme == "chickenday", url.host == "agenda" {
-                    MainViewControllerKt.openTodayTodoPage()
-                }
+                guard url.scheme == "chickenday", url.host == "agenda" else { return }
+                let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first(where: { $0.name == "todo" })?.value
+                if let value, let id = Int64(value), id > 0 { MainViewControllerKt.openTodayTodoItem(id: id) }
+                else { MainViewControllerKt.openTodayTodoPage() }
             }
     }
 }

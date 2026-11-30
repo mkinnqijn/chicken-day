@@ -37,8 +37,17 @@ private val dayCloud by lazy {
 }
 
 private val openAgenda = MutableStateFlow(false)
+private val agendaTodoToOpen = MutableStateFlow<Long?>(null)
 
-fun openTodayTodoPage() { openAgenda.value = true }
+fun openTodayTodoPage() {
+    agendaTodoToOpen.value = null
+    openAgenda.value = true
+}
+
+fun openTodayTodoItem(id: Long) {
+    agendaTodoToOpen.value = id.takeIf { it > 0 }
+    openAgenda.value = true
+}
 
 fun MainViewController() = run {
     initKoin()
@@ -49,6 +58,7 @@ fun MainViewController() = run {
         val settings by remember { repository.getAppSettings() }.collectAsState(AppSettingsModel())
         val status by cloud.status.collectAsState()
         val agendaRequested by openAgenda.collectAsState()
+        val requestedTodo by agendaTodoToOpen.collectAsState()
         val dark = when (settings.themeMode) {
             AppThemeMode.FOLLOW_SYSTEM -> isSystemInDarkTheme()
             AppThemeMode.LIGHT -> false
@@ -60,7 +70,10 @@ fun MainViewController() = run {
         }
         ShiguangScheduleTheme(scheme, dark) {
             App(openAgenda = agendaRequested, onAgendaOpened = { openAgenda.value = false },
-                agenda = { selection -> IosAgendaScreen(cloud, onSelectionModeChanged = selection) },
+                agenda = { selection ->
+                    IosAgendaScreen(cloud, onSelectionModeChanged = selection, requestedTodoId = requestedTodo,
+                        onRequestedTodoOpened = { agendaTodoToOpen.value = null })
+                },
                 overview = { course, back, selection ->
                     IosAgendaScreen(cloud, onSelectionModeChanged = selection, overview = IosOverviewActions(course, back))
                 },

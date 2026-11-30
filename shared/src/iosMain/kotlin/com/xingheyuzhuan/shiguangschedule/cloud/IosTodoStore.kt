@@ -191,6 +191,61 @@ internal class IosTodoStore(private val path: String) : SyncSql {
         refresh()
     }
 
+    suspend fun moveGroup(id: Long, step: Int) {
+        transaction { sql ->
+            val ids = sql.query("SELECT id FROM todo_groups ORDER BY sortOrder, name, id")
+                .map { it["id"] as Long }.toMutableList()
+            val from = ids.indexOf(id)
+            val target = from + step
+            if (from !in ids.indices || target !in ids.indices) return@transaction
+            ids.add(target, ids.removeAt(from))
+            ids.forEachIndexed { index, group ->
+                sql.execute("UPDATE todo_groups SET sortOrder=? WHERE id=?", listOf(index.toLong(), group))
+            }
+        }
+        refresh()
+    }
+
+    suspend fun duplicate(ids: List<Long>) {
+        transaction { sql ->
+            for (source in ids.distinct()) {
+                val item = sql.liveTodo(source) ?: continue
+                sql.execute("""INSERT INTO todo_items (title, dueDate, endDate, startTime, endTime, location, notes,
+                    groupId, flag, reminderMode, reminderOffsetMinutes, reminderDayOffset, reminderTime,
+                    reminderPersistent, reminderStrong, creationDateTime, isCompleted)
+                    SELECT title, dueDate, endDate, startTime, endTime, location, notes, groupId, flag, reminderMode,
+                    reminderOffsetMinutes, reminderDayOffset, reminderTime, reminderPersistent, reminderStrong, ?, 0
+                    FROM todo_items WHERE id=?""", listOf(now(), item["id"]))
+                val id = sql.query("SELECT last_insert_rowid() AS id").single()["id"]
+                sql.execute("""INSERT INTO sub_todo_items (parentId, description, isCompleted)
+                    SELECT ?, description, isCompleted FROM sub_todo_items WHERE parentId=? ORDER BY id""", listOf(id, source))
+            }
+        }
+        refresh()
+    }
+
+    suspend fun merge(ids: List<Long>, title: String) {
+        require(title.isNotBlank())
+        transaction { sql ->
+            val tasks = ids.distinct().mapNotNull { sql.liveTodo(it) }
+            if (tasks.size < 2) return@transaction
+            val due = tasks.mapNotNull { it["dueDate"] as? String }.maxOrNull()
+            sql.execute("""INSERT INTO todo_items (title, dueDate, creationDateTime, isCompleted, flag, notes, location,
+                reminderPersistent, reminderStrong) VALUES (?, ?, ?, 0, 0, '', '', 0, 0)""", listOf(title.trim(), due, now()))
+            val id = sql.query("SELECT last_insert_rowid() AS id").single()["id"]
+            val deletedAt = now()
+            for (row in tasks) {
+                val from = row["id"] as Long
+                sql.execute("INSERT INTO sub_todo_items (parentId, description, isCompleted) VALUES (?, ?, ?)",
+                    listOf(id, row["title"], row["isCompleted"]))
+                sql.execute("""INSERT INTO sub_todo_items (parentId, description, isCompleted)
+                    SELECT ?, description, isCompleted FROM sub_todo_items WHERE parentId=? ORDER BY id""", listOf(id, from))
+                sql.execute("UPDATE todo_items SET deletedAt=? WHERE id=?", listOf(deletedAt, from))
+            }
+        }
+        refresh()
+    }
+
     suspend fun completeChild(id: Long, completed: Boolean) {
         transaction { it.execute("UPDATE sub_todo_items SET isCompleted = ? WHERE id = ?",
             listOf(if (completed) 1L else 0L, id)) }
@@ -201,6 +256,16 @@ internal class IosTodoStore(private val path: String) : SyncSql {
         transaction {
             if (hard) it.execute("DELETE FROM todo_items WHERE id = ? AND deletedAt IS NOT NULL", listOf(id))
             else it.execute("UPDATE todo_items SET deletedAt = ? WHERE id = ? AND deletedAt IS NULL", listOf(now(), id))
+        }
+        refresh()
+    }
+
+    suspend fun deleteSeries(id: Long) {
+        transaction { sql ->
+            val row = sql.liveTodo(id) ?: return@transaction
+            val series = row["seriesId"] ?: return@transaction
+            sql.execute("UPDATE todo_items SET deletedAt=? WHERE seriesId=? AND deletedAt IS NULL", listOf(now(), series))
+            sql.execute("DELETE FROM repeat_rules WHERE id=? AND seriesId=?", listOf(row["repeatRuleId"], series))
         }
         refresh()
     }

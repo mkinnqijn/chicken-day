@@ -73,7 +73,9 @@ internal data class IosOverviewActions(val onCourse: (String) -> Unit, val onBac
 internal fun IosAgendaScreen(
     cloud: IosCloudSync,
     onSelectionModeChanged: (Boolean) -> Unit,
-    overview: IosOverviewActions? = null
+    overview: IosOverviewActions? = null,
+    requestedTodoId: Long? = null,
+    onRequestedTodoOpened: () -> Unit = {}
 ) {
     val store = cloud.todos
     val data by store.snapshot.collectAsState()
@@ -93,6 +95,7 @@ internal fun IosAgendaScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var inputText by remember { mutableStateOf<String?>(null) }
+    var mergeTitle by remember { mutableStateOf<String?>(null) }
     val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
     val photoPicker = rememberFileManager(FileManagerCallbacks(onImagePicked = { image ->
         if (image != null) scope.launch {
@@ -114,6 +117,15 @@ internal fun IosAgendaScreen(
     DisposableEffect(Unit) { onDispose { notifySelection(false) } }
     LaunchedEffect(data.groups) {
         if (groupId != null && data.groups.none { it.id == groupId }) groupId = null
+    }
+    LaunchedEffect(requestedTodoId, data.todos) {
+        val item = data.todos.firstOrNull { it.id == requestedTodoId && !it.deleted }
+        if (item != null) {
+            showTrash = false
+            selected = null
+            editRequest = AgendaEdit(item, item.draft)
+            onRequestedTodoOpened()
+        }
     }
 
     suspend fun changeAndRefresh(update: suspend () -> Unit) {
@@ -283,6 +295,11 @@ internal fun IosAgendaScreen(
                     TextButton(enabled = selectedRows.any { it.dueDate != null }, onClick = {
                         sendCalendar(selectedRows)
                     }) { Text("系统日历") }
+                    TextButton(enabled = selectedRows.isNotEmpty(), onClick = {
+                        change { store.duplicate(selectedRows.map(IosTodo::id)) }
+                        selected = null
+                    }) { Text("复制") }
+                    TextButton(enabled = selectedRows.size > 1, onClick = { mergeTitle = "" }) { Text("合并") }
                 }
                 TextButton(enabled = selectedRows.isNotEmpty(), onClick = { askingDelete = selectedRows }) {
                     Text(if (showTrash) "彻底删除" else "删除")
@@ -341,11 +358,35 @@ internal fun IosAgendaScreen(
             }) { Text("生成待办") }
         }, dismissButton = { TextButton({ inputText = null }) { Text("取消") } })
     }
+    mergeTitle?.let { title ->
+        AlertDialog(onDismissRequest = { mergeTitle = null }, title = { Text("合并为子待办") }, text = {
+            Column {
+                OutlinedTextField(title, { mergeTitle = it }, label = { Text("新待办标题") }, singleLine = true)
+                Text("原待办会移到最近删除，仍可恢复。")
+            }
+        }, confirmButton = {
+            TextButton(enabled = title.isNotBlank() && selectedRows.size > 1, onClick = {
+                change { store.merge(selectedRows.map(IosTodo::id), title) }
+                mergeTitle = null
+                selected = null
+            }) { Text("合并") }
+        }, dismissButton = { TextButton({ mergeTitle = null }) { Text("取消") } })
+    }
     if (askingDelete.isNotEmpty()) {
         val rows = askingDelete
+        val repeating = rows.singleOrNull()?.takeIf { !it.deleted && it.seriesId != null }
         AlertDialog(onDismissRequest = { askingDelete = emptyList() },
             title = { Text(if (rows.all(IosTodo::deleted)) "彻底删除待办" else "删除待办") },
-            text = { Text(if (rows.size == 1) rows.single().title else "删除已选择的 ${rows.size} 项待办？") },
+            text = {
+                Column {
+                    Text(if (rows.size == 1) rows.single().title else "删除已选择的 ${rows.size} 项待办？")
+                    if (repeating != null) TextButton({
+                        askingDelete = emptyList()
+                        selected = null
+                        change { store.deleteSeries(repeating.id) }
+                    }) { Text("删除整个重复系列") }
+                }
+            },
             confirmButton = { TextButton({
                 askingDelete = emptyList()
                 selected = null
@@ -354,7 +395,8 @@ internal fun IosAgendaScreen(
     }
     if (editingGroups) AgendaGroupEditor(data.groups, { editingGroups = false },
         { group, name -> change { store.saveGroup(group?.id, name, group?.color ?: 0L) } },
-        { id -> change { store.deleteGroup(id) } })
+        { id -> change { store.deleteGroup(id) } },
+        { id, step -> change { store.moveGroup(id, step) } })
 }
 
 @Composable
@@ -461,16 +503,19 @@ private fun AgendaCalendar(selected: LocalDate, today: LocalDate, todos: List<Io
 
 @Composable
 private fun AgendaGroupEditor(groups: List<IosAgendaGroup>, dismiss: () -> Unit,
-                              save: (IosAgendaGroup?, String) -> Unit, delete: (Long) -> Unit) {
+                              save: (IosAgendaGroup?, String) -> Unit, delete: (Long) -> Unit,
+                              move: (Long, Int) -> Unit) {
     var group by remember { mutableStateOf<IosAgendaGroup?>(null) }
     var name by remember { mutableStateOf("") }
     AlertDialog(onDismissRequest = dismiss, title = { Text("管理分组") }, text = {
         Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
-            for (entry in groups) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            for ((index, entry) in groups.withIndex()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({
                     group = entry
                     name = entry.name
                 }, Modifier.weight(1f)) { Text(entry.name) }
+                TextButton(enabled = index > 0, onClick = { move(entry.id, -1) }) { Text("上移") }
+                TextButton(enabled = index + 1 < groups.size, onClick = { move(entry.id, 1) }) { Text("下移") }
                 TextButton({ delete(entry.id) }) { Text("删除") }
             }
             OutlinedTextField(name, { name = it }, label = { Text(if (group == null) "新分组名称" else "修改名称") },

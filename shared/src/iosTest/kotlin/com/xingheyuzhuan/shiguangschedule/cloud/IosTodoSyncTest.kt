@@ -79,4 +79,31 @@ class IosTodoSyncTest {
             FileSystem.SYSTEM.deleteRecursively(dir)
         }
     }
+
+    @Test
+    fun agendaBackupRestoresRelationshipsAndRepeatedImportSkipsDuplicates() = runBlocking {
+        val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "chicken-backup-${Uuid.random()}"
+        FileSystem.SYSTEM.createDirectories(dir)
+        try {
+            val source = IosTodoStore((dir / "a.sqlite").toString())
+            val target = IosTodoStore((dir / "b.sqlite").toString())
+            val date = LocalDate.parse("2026-11-29")
+            source.saveGroup(null, "个人")
+            val id = source.save(null, IosTodoDraft("练琴", date.toString(), notes = "练习第一段",
+                groupId = source.snapshot.value.groups.single().id,
+                rule = AgendaRecurrence(AgendaFrequency.Daily, date)), mapOf(null to listOf("指法")))
+            source.complete(id, true)
+            val file = IosAgendaBackup(source).export()
+            val restore = IosAgendaBackup(target)
+            assertEquals(2, restore.restore(file))
+            assertEquals(0, restore.restore(file))
+            val rows = target.snapshot.value.todos
+            assertTrue(rows.all { it.notes == "练习第一段" && it.group == "个人" })
+            assertTrue(rows.all { it.children.single().description == "指法" })
+            target.complete(rows.single(IosTodo::completed).id, false)
+            assertEquals(1, target.snapshot.value.todos.size)
+        } finally {
+            FileSystem.SYSTEM.deleteRecursively(dir)
+        }
+    }
 }

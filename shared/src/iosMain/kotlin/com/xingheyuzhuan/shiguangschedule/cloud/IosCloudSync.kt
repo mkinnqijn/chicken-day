@@ -39,7 +39,7 @@ import platform.Foundation.NSNotificationCenter
 import platform.UIKit.UIApplicationDidBecomeActiveNotification
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 
-internal class IosCloudSync(val todos: IosTodoStore, private val todoWidget: IosTodoWidgetSnapshot) {
+internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidgetSnapshot) {
     private val koin = KoinPlatform.getKoin()
     private val fs = FileSystem.SYSTEM
     private val storage = koin.get<AppStorage>()

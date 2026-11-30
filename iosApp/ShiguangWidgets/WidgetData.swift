@@ -1,5 +1,70 @@
 import Foundation
 
+struct AgendaWidgetItem: Decodable, Identifiable {
+    let id: Int64
+    let title: String
+    let dueDate: String
+    let endDate: String
+    let startTime: String?
+    let endTime: String?
+    let completed: Bool
+    let completedAt: String?
+}
+
+struct AgendaWidgetPayload: Decodable {
+    let items: [AgendaWidgetItem]
+    let showOverdue: Bool
+    let overdueLimit: Int
+
+    static func decode(_ data: Data) throws -> Self {
+        let decoder = JSONDecoder()
+        if let payload = try? decoder.decode(Self.self, from: data) { return payload }
+        return Self(items: try decoder.decode([AgendaWidgetItem].self, from: data), showOverdue: false, overdueLimit: 2)
+    }
+}
+
+struct AgendaWidgetSection: Identifiable {
+    let id: String
+    let title: String
+    let items: [AgendaWidgetItem]
+
+    static func make(items: [AgendaWidgetItem], at date: Date, calendar: Calendar,
+                     showOverdue: Bool = false, overdueLimit: Int = 2) -> [Self] {
+        let today = WidgetDate.dayKey(date, calendar: calendar)
+        let clock = WidgetDate.secondsSinceMidnight(date, calendar: calendar)
+        var groups: [String: [AgendaWidgetItem]] = [:]
+        for item in items {
+            if item.completed {
+                guard let timestamp = item.completedAt, timestamp.count >= 16,
+                      let day = WidgetDate.parseDay(String(timestamp.prefix(10)), calendar: calendar),
+                      let completion = WidgetDate.courseTime(on: day, time: String(timestamp.dropFirst(11).prefix(8)),
+                                                             calendar: calendar, repeatedTimePolicy: .first),
+                      (0..<180).contains(date.timeIntervalSince(completion)) else { continue }
+            }
+            let deadline = (item.endTime ?? item.startTime).flatMap(WidgetDate.secondsSinceMidnight)
+            let isOverdue = item.endDate < today || (item.endDate == today && deadline.map { $0 <= clock } == true)
+            if isOverdue && !showOverdue { continue }
+            let key = isOverdue ? "" : max(item.dueDate, today)
+            groups[key, default: []].append(item)
+        }
+        return groups.keys.sorted().map { key in
+            let title: String
+            if key.isEmpty { title = "已逾期" }
+            else if key == today { title = "今天" }
+            else { title = String(key.suffix(5)) }
+            let sorted = groups[key, default: []].sorted { a, b in
+                if a.completed != b.completed { return !a.completed }
+                if key.isEmpty && a.endDate != b.endDate { return a.endDate > b.endDate }
+                let aTime = a.startTime ?? ""
+                let bTime = b.startTime ?? ""
+                return aTime == bTime ? a.id < b.id : aTime < bTime
+            }
+            return Self(id: key, title: title,
+                        items: key.isEmpty ? Array(sorted.prefix(max(1, min(8, overdueLimit)))) : sorted)
+        }
+    }
+}
+
 struct CourseSnapshot: Codable, Equatable, Identifiable {
     let id: String
     let name: String

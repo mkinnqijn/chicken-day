@@ -14,7 +14,33 @@ struct WidgetSnapshotTests {
         testWeekAndTimeZone(snapshot, utc: utc, tokyo: tokyo, newYork: newYork)
         testTransitions(snapshot, calendar: utc)
         try testSnapshotRefresh(snapshot)
-        print("6 WidgetSnapshot test groups passed")
+        try testAgendaWidget(calendar: utc)
+        print("7 WidgetSnapshot test groups passed")
+    }
+
+    static func testAgendaWidget(calendar: Calendar) throws {
+        let json = """
+        {"showOverdue":true,"overdueLimit":1,"items":[
+          {"id":1,"title":"Yesterday","dueDate":"2026-11-29","endDate":"2026-11-29","completed":false},
+          {"id":2,"title":"Due earlier","dueDate":"2026-11-30","endDate":"2026-11-30","endTime":"08:30","completed":false},
+          {"id":3,"title":"Spanning","dueDate":"2026-11-29","endDate":"2026-12-02","completed":false},
+          {"id":4,"title":"Tomorrow","dueDate":"2026-12-01","endDate":"2026-12-01","completed":false},
+          {"id":5,"title":"Recently done","dueDate":"2026-11-30","endDate":"2026-11-30","completed":true,"completedAt":"2026-11-30T08:58"},
+          {"id":6,"title":"Earlier completion","dueDate":"2026-11-30","endDate":"2026-11-30","completed":true,"completedAt":"2026-11-30T08:00"}
+        ]}
+        """
+        let payload = try AgendaWidgetPayload.decode(Data(json.utf8))
+        let now = date("2026-11-30T09:00:00Z")
+        let sections = AgendaWidgetSection.make(items: payload.items, at: now, calendar: calendar,
+                                                showOverdue: payload.showOverdue, overdueLimit: payload.overdueLimit)
+        expect(sections.map(\.id) == ["", "2026-11-30", "2026-12-01"], "Agenda sections cover overdue, today and upcoming")
+        expect(sections.map { $0.items.map(\.id) } == [[2], [3, 5], [4]], "Agenda rows honor completion and overdue limits")
+        let hidden = AgendaWidgetSection.make(items: payload.items, at: now, calendar: calendar)
+        expect(hidden.flatMap(\.items).map(\.id) == [3, 5, 4], "Overdue items are hidden by default")
+        let legacy = try AgendaWidgetPayload.decode(Data("""
+        [{"id":8,"title":"Prior snapshot","dueDate":"2026-11-30","endDate":"2026-11-30","completed":false}]
+        """.utf8))
+        expect(legacy.items.first?.id == 8 && !legacy.showOverdue, "Existing installed snapshots remain readable")
     }
 
     static func testNamesAndWireFormat(_ snapshot: ScheduleSnapshot) throws {
