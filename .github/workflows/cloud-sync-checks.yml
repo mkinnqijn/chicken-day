@@ -43,9 +43,10 @@ jobs:
           uuid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for tag, ds in json.load(sys.stdin)["devices"].items() if "iOS-" in tag for d in ds if d["name"].startswith("iPhone")))')
           xcrun simctl boot "$uuid"
           xcrun simctl bootstatus "$uuid" -b
+          xcrun simctl spawn "$uuid" defaults write NSGlobalDomain AppleLanguages -array zh-Hans
+          xcrun simctl spawn "$uuid" defaults write NSGlobalDomain AppleLocale -string zh_CN
           xcrun simctl install "$uuid" "$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app"
-          xcrun simctl launch "$uuid" com.mkinnqijn.chickenday -AppleLanguages '([zh-Hans])' -AppleLocale zh_CN
-          xcrun simctl openurl "$uuid" chickenday://agenda
+          xcrun simctl launch "$uuid" com.mkinnqijn.chickenday -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
           sleep 5
           xcrun simctl spawn "$uuid" launchctl list | grep 'UIKitApplication:com.mkinnqijn.chickenday' | awk '$1 ~ /^[0-9]+$/ { app_running = 1 } END { exit !app_running }'
           xcrun simctl io "$uuid" screenshot "$RUNNER_TEMP/ios-zh-Hans.png"
