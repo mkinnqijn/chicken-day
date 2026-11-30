@@ -103,6 +103,8 @@ class StyleSettingsRepository(
 
     internal suspend fun applyCourseStyle(style: ScheduleGridStyleProto) = updateStyle { style }
 
+    internal suspend fun updateCloudStyle(transform: (ScheduleGridStyleProto) -> ScheduleGridStyleProto) = updateStyle(transform)
+
     /**
      * 将还原的字节数组与本地壁纸路径合并后写入 DataStore。
      */

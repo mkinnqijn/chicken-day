@@ -16,6 +16,17 @@ val persistentAndroidUserHome = System.getenv("ANDROID_USER_HOME")
     ?: System.getenv("HOME")?.let { "$it/.android" }
     ?: "${System.getProperty("user.home")}/.android"
 
+fun cloudBuildValue(name: String): String = (providers.gradleProperty(name).orNull
+    ?: providers.environmentVariable(name).orNull.orEmpty()).let { value ->
+    require(value.none { it.isWhitespace() || it == '"' || it == '\\' }) { "Invalid $name" }
+    "\"$value\""
+}
+
+val cloudPublicKey = cloudBuildValue("CHICKEN_SUPABASE_PUBLISHABLE_KEY")
+require(cloudPublicKey == "\"\"" || cloudPublicKey.startsWith("\"sb_publishable_")) {
+    "Use a Supabase publishable key"
+}
+
 android {
     namespace = "com.xingheyuzhuan.shiguangschedule"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -28,6 +39,8 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "CHICKEN_SUPABASE_URL", cloudBuildValue("CHICKEN_SUPABASE_URL"))
+        buildConfigField("String", "CHICKEN_SUPABASE_PUBLISHABLE_KEY", cloudPublicKey)
     }
 
     signingConfigs {
@@ -101,6 +114,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(crestoLibs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.room3.runtime)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.okio)
+    implementation(crestoLibs.androidx.room.runtime)
+    implementation(crestoLibs.androidx.room.ktx)
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)

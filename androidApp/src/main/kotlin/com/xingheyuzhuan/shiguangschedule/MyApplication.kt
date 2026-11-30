@@ -5,6 +5,7 @@ import androidx.work.Configuration
 import com.nevoit.cresto.data.todo.TodoModule
 import com.nevoit.cresto.initializeTodoSettings
 import com.nevoit.cresto.startTodoServices
+import com.xingheyuzhuan.shiguangschedule.cloud.AndroidCloudSync
 import org.koin.core.context.GlobalContext
 import com.xingheyuzhuan.shiguangschedule.data.di.SharedModule
 import org.koin.android.ext.koin.androidContext
@@ -26,6 +27,9 @@ class ScheduleAppConfig
 
 class MyApplication : Application(), Configuration.Provider {
 
+    internal var cloudSync: AndroidCloudSync? = null
+        private set
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().build()
 
@@ -39,5 +43,6 @@ class MyApplication : Application(), Configuration.Provider {
             workManagerFactory()
         }
         startTodoServices(this, GlobalContext.get().get())
+        cloudSync = AndroidCloudSync.create(this)?.also(AndroidCloudSync::start)
     }
 }

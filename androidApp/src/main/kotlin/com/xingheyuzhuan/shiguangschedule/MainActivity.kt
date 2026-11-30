@@ -16,6 +16,7 @@ import com.nevoit.cresto.feature.settings.OverdueWidgetCountMenuHost
 import com.nevoit.cresto.feature.recognition.RecognitionEvents
 import com.nevoit.cresto.feature.widget.EXTRA_WIDGET_ADD_TODO
 import com.nevoit.cresto.feature.widget.TodayTodoWidgetRefresh
+import com.xingheyuzhuan.shiguangschedule.cloud.AndroidCloudSettings
 
 class MainActivity : AppCompatActivity() {
     private var openAgenda by mutableStateOf(false)
@@ -57,7 +58,10 @@ class MainActivity : AppCompatActivity() {
                                 OverviewCalendar(viewModel, onBack, onOpenCourse)
                             }
                         },
-                        todoSettings = { TodoSettingsSection(openOverdueCountMenu) },
+                        todoSettings = {
+                            AndroidCloudSettings((application as MyApplication).cloudSync)
+                            TodoSettingsSection(openOverdueCountMenu)
+                        },
                         settingsSwitch = { checked, onChange -> SettingsToggle(checked, onChange) }
                     )
                 }

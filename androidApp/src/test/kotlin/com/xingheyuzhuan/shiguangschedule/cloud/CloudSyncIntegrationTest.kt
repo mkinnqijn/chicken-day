@@ -1,0 +1,180 @@
+package com.xingheyuzhuan.shiguangschedule.cloud
+
+import android.app.Application
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import com.nevoit.cresto.data.todo.SubTodoItem
+import com.nevoit.cresto.data.todo.TodoDatabase
+import com.nevoit.cresto.data.todo.TodoGroup
+import com.nevoit.cresto.data.todo.TodoItem
+import com.xingheyuzhuan.shiguangschedule.data.db.main.Course
+import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
+import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWeek
+import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
+import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabaseConstructor
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.IOException
+import java.time.LocalDateTime
+import java.util.concurrent.Executors
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class CloudSyncIntegrationTest {
+    @Test
+    fun firstMergeRetainsBothLibrariesAndSyncsOfflineEditsAndTombstones() = runBlocking {
+        Device().use { a -> Device().use { b ->
+            val cloud = TestLedger()
+            a.seed("甲", "legacy-a")
+            b.seed("乙", "legacy-b")
+            a.engine.sync(cloud)
+            b.engine.sync(cloud)
+            a.engine.sync(cloud)
+
+            assertEquals(a.snapshot(), b.snapshot())
+            assertEquals(setOf("甲课程", "乙课程"), a.courseNames())
+            assertEquals(setOf("甲任务", "乙任务"), b.todoNames())
+            assertEquals(1, a.backups)
+            assertEquals(1, b.backups)
+            assertTrue(a.refreshes > 0 && b.refreshes > 0)
+            val aTodo = a.todoDb.todoDao().getAllTodosSnapshot().first { it.title == "甲任务" }
+            val bTodo = b.todoDb.todoDao().getAllTodosSnapshot().first { it.title == "甲任务" }
+            assertNotEquals(aTodo.id, bTodo.id)
+            assertEquals("甲子任务", b.todoDb.todoDao().getAllSubTodosSnapshot().first { it.parentId == bTodo.id }.description)
+
+            // The two devices make different edits without seeing the other's latest version.
+            a.todoDb.todoDao().markCompletedById(aTodo.id, LocalDateTime.parse("2026-11-30T12:00:00"))
+            b.todoDb.todoDao().updateTodo(bTodo.copy(notes = "乙设备离线编辑"))
+            a.engine.sync(cloud)
+            b.engine.sync(cloud)
+            a.engine.sync(cloud)
+            val merged = a.todoDb.todoDao().getAllTodosSnapshot().first { it.title == "甲任务" }
+            assertTrue(merged.isCompleted)
+            assertEquals("乙设备离线编辑", merged.notes)
+            assertEquals(a.snapshot(), b.snapshot())
+
+            a.courseDb.courseTableDao().deleteById("legacy-a")
+            b.todoDb.todoDao().hardDeleteById(bTodo.id)
+            a.engine.sync(cloud)
+            b.engine.sync(cloud)
+            a.engine.sync(cloud)
+            assertEquals(setOf("乙课程"), b.courseNames())
+            assertEquals(setOf("乙任务"), a.todoNames())
+            assertEquals(a.snapshot(), b.snapshot())
+            assertTrue(cloud.changes.any { it.kind == "courses" && it.body == null })
+            assertTrue(cloud.changes.any { it.kind == "sub_todo_items" && it.body == null })
+        } }
+    }
+
+    @Test
+    fun retryAfterLostAcknowledgementUsesSameBatchAndArchivesSameFieldConflicts() = runBlocking {
+        Device().use { a -> Device().use { b ->
+            a.seed("甲", "legacy-a")
+            val cloud = TestLedger().apply { loseNextAck = true }
+            val failed = runCatching { a.engine.sync(cloud) }.exceptionOrNull()
+            assertTrue(failed is IOException)
+            val changesAfterCommit = cloud.changes.size
+            a.engine.sync(cloud)
+            assertEquals(changesAfterCommit, cloud.changes.size)
+            assertEquals(1, a.backups)
+            b.engine.sync(cloud)
+
+            val aItem = a.todoDb.todoDao().getAllTodosSnapshot().single()
+            val bItem = b.todoDb.todoDao().getAllTodosSnapshot().single()
+            a.todoDb.todoDao().updateTodo(aItem.copy(notes = "一个版本"))
+            b.todoDb.todoDao().updateTodo(bItem.copy(notes = "另一个版本"))
+            a.engine.sync(cloud)
+            b.engine.sync(cloud)
+            a.engine.sync(cloud)
+            assertEquals(a.snapshot(), b.snapshot())
+            val history = cloud.changes.single { it.conflict != null }.conflict.toString()
+            assertTrue(history.contains("一个版本") && history.contains("另一个版本"))
+        } }
+    }
+
+    private class Device : LocalSyncStore, AutoCloseable {
+        private val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        private val context = RuntimeEnvironment.getApplication()
+        val courseDb = androidx.room3.Room.inMemoryDatabaseBuilder<MainAppDatabase>(context) {
+            MainAppDatabaseConstructor.initialize()
+        }.setDriver(AndroidSQLiteDriver()).setQueryCoroutineContext(dispatcher).build()
+        val todoDb = androidx.room.Room.inMemoryDatabaseBuilder(context, TodoDatabase::class.java).build()
+        private val courses = SqlSyncStore.courses(CourseRoomSql(courseDb))
+        private val todos = SqlSyncStore.todos(TodoRoomSql(todoDb))
+        private val checkpoint = object : SyncCheckpoint {
+            private var state = SyncState()
+            override suspend fun read() = state
+            override suspend fun write(state: SyncState) { this.state = state }
+        }
+        val engine = SyncEngine(checkpoint, this)
+        var backups = 0
+        var refreshes = 0
+
+        suspend fun seed(label: String, oldTableId: String) {
+            courseDb.courseTableDao().insert(CourseTable(oldTableId, "${label}课表", 5))
+            val courseId = "$oldTableId-course"
+            courseDb.courseDao().insertAll(listOf(Course(courseId, oldTableId, "${label}课程", "教师", "教室",
+                1, 1, 2, false, null, null, 4, widgetShortName = "${label}短名")))
+            courseDb.courseWeekDao().insertAll(listOf(CourseWeek(courseId, 1)))
+            val dao = todoDb.todoDao()
+            val group = dao.insertTodoGroup(TodoGroup(name = "${label}分组", color = 4, sortOrder = 0)).toInt()
+            val item = dao.insertTodo(TodoItem(title = "${label}任务", groupId = group)).toInt()
+            dao.insertSubTodo(SubTodoItem(parentId = item, description = "${label}子任务"))
+        }
+
+        suspend fun courseNames(): Set<String> = courseDb.courseTableDao().getAllCourseTables().first().flatMap {
+            courseDb.courseDao().getCoursesWithWeeksByTableId(it.id).first().map { row -> row.course.name }
+        }.toSet()
+
+        suspend fun todoNames() = todoDb.todoDao().getAllTodosSnapshot().map(TodoItem::title).toSet()
+        override suspend fun snapshot() = courses.snapshot() + todos.snapshot()
+        override suspend fun backupBeforeFirstMerge() { backups++ }
+        override suspend fun refreshAfterMerge() { refreshes++ }
+
+        override suspend fun apply(expected: Map<String, JsonObject>, changes: Map<String, JsonObject?>) {
+            courses.apply(expected, changes)
+            todos.apply(expected, changes)
+        }
+
+        override fun close() {
+            todoDb.close()
+            courseDb.close()
+            dispatcher.close()
+        }
+    }
+
+    private class TestLedger : CloudTransport {
+        val changes = mutableListOf<CloudChange>()
+        private val current = mutableMapOf<String, CloudChange>()
+        private val receipts = mutableSetOf<Pair<String, String>>()
+        var loseNextAck = false
+
+        override suspend fun pull(after: Long, limit: Int) = changes.filter { it.cursor > after }.take(limit)
+
+        override suspend fun push(deviceId: String, batch: CloudBatch): Boolean {
+            if (deviceId to batch.id in receipts) return true
+            if (batch.changes.any { (current[RecordKey(it.kind, it.id).encoded]?.version ?: 0) != it.baseVersion }) return false
+            for (mutation in batch.changes) {
+                val change = CloudChange(changes.size + 1L, mutation.kind, mutation.id, mutation.baseVersion + 1,
+                    mutation.body, mutation.conflict)
+                changes += change
+                current[change.key] = change
+            }
+            receipts += deviceId to batch.id
+            if (loseNextAck) {
+                loseNextAck = false
+                throw IOException("response lost after server commit")
+            }
+            return true
+        }
+    }
+}

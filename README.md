@@ -18,6 +18,8 @@ APK 生成于 `androidApp/build/outputs/apk/debug/`。当前工程使用独立�
 - 在原 Cresto 导出待办备份，在鸡的一日的设置中选择「待办备份与恢复」。文字和图片识别的 API 设置可在同一设置页重新配置。
 - 切换应用后，在 Android 桌面的小组件选择器中添加鸡的一日的课表和待办小组件。
 
+云端同步的构建配置、协议、迁移及回滚步骤见[云端同步文档](docs/cloud-sync.md)。
+
 ## 来源与许可
 
 - 课程表采用 [shiguangschedule personal-android](https://github.com/mkinnqijn/shiguangschedule/tree/personal-android)，基线提交为 `20b44dc970ec1e913c277b94d7fd4bc71b80c5b0`。[项目原作者及贡献者](https://github.com/XingHeYuZhuan/shiguangschedule/graphs/contributors)

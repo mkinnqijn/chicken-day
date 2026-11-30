@@ -1,0 +1,41 @@
+package com.xingheyuzhuan.shiguangschedule.cloud
+
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun AndroidCloudSettings(cloud: AndroidCloudSync?) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val backup = cloud?.preMergeBackup?.archive
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null || backup == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    requireNotNull(context.contentResolver.openOutputStream(uri)).use { output ->
+                        backup.inputStream().use { it.copyTo(output) }
+                    }
+                }
+                "已导出首次同步前备份"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                "备份导出失败"
+            }
+            Toast.makeText(context, result, Toast.LENGTH_SHORT).show()
+        }
+    }
+    CloudSettings(cloud?.account, cloud?.status?.collectAsState()?.value ?: CloudStatus.Idle,
+        syncNow = { cloud?.syncNow() ?: false }, logout = { cloud?.logout() },
+        backupAvailable = { backup?.isFile == true }, exportBackup = { export.launch("chicken-day-before-cloud.zip") })
+}
