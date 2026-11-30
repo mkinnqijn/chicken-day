@@ -44,8 +44,9 @@
     <string name="text_no_course">無課程</string>
     <string name="widget_course_remaining_count">剩餘 %1$d 節</string>
 
-    <string name="agenda_home_title">日程首頁</string>
+    <string name="agenda_home_title">日程</string>
     <string name="agenda_empty">今天沒有安排</string>
     <string name="todo_recognition_settings">文字與圖片辨識</string>
     <string name="todo_data_settings">待辦備份與還原</string>
+    <string name="todo_settings_title">日程設定</string>
 </resources>

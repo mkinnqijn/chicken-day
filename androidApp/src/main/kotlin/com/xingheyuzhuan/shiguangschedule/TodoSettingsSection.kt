@@ -7,36 +7,30 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nevoit.cresto.R as TodoRes
 import com.nevoit.cresto.data.todo.calendar.TodoCalendarSyncManager
+import com.nevoit.cresto.feature.settings.OverdueWidgetCountSetting
 import com.nevoit.cresto.feature.settings.SettingsActivity
 import com.nevoit.cresto.feature.settings.SettingsDestination
 import com.nevoit.cresto.feature.settings.util.SettingsManager
 import com.nevoit.cresto.feature.widget.TodayTodoWidgetRefresh
 
 @Composable
-fun TodoSettingsSection() {
+fun TodoSettingsSection(openOverdueCountMenu: (Rect) -> Unit) {
     val context = LocalContext.current
-    var showOverdueLimit by rememberSaveable { mutableStateOf(false) }
     val calendarPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
@@ -53,7 +47,7 @@ fun TodoSettingsSection() {
     ) {
         Column(Modifier.padding(8.dp)) {
             Text(
-                text = stringResource(TodoRes.string.todos),
+                text = stringResource(R.string.todo_settings_title),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
@@ -83,13 +77,7 @@ fun TodoSettingsSection() {
                 SettingsManager.isWidgetShowOverdue = it
                 TodayTodoWidgetRefresh.request(context.applicationContext, "widget_overdue_setting")
             }
-            if (SettingsManager.isWidgetShowOverdueState.value) {
-                TodoSettingLink(
-                    title = TodoRes.string.widget_overdue_todo_count,
-                    supporting = SettingsManager.widgetOverdueLimitState.intValue.toString(),
-                    onClick = { showOverdueLimit = true }
-                )
-            }
+            OverdueWidgetCountSetting(onOpenMenu = openOverdueCountMenu)
             TodoSettingLink(R.string.todo_recognition_settings) {
                 context.startActivity(SettingsActivity.createIntent(context, SettingsDestination.AI))
             }
@@ -99,38 +87,6 @@ fun TodoSettingsSection() {
         }
     }
 
-    if (showOverdueLimit) {
-        AlertDialog(
-            onDismissRequest = { showOverdueLimit = false },
-            title = { Text(stringResource(TodoRes.string.widget_overdue_todo_count)) },
-            text = {
-                Column {
-                    for (limit in SettingsManager.WIDGET_OVERDUE_MIN_ITEMS..SettingsManager.WIDGET_OVERDUE_MAX_ITEMS) {
-                        ListItem(
-                            headlineContent = { Text(limit.toString()) },
-                            trailingContent = {
-                                RadioButton(
-                                    selected = limit == SettingsManager.widgetOverdueLimitState.intValue,
-                                    onClick = null
-                                )
-                            },
-                            modifier = Modifier.clickable {
-                                SettingsManager.widgetOverdueLimit = limit
-                                TodayTodoWidgetRefresh.request(context.applicationContext, "widget_overdue_limit")
-                                showOverdueLimit = false
-                            },
-                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showOverdueLimit = false }) {
-                    Text(stringResource(android.R.string.cancel))
-                }
-            }
-        )
-    }
 }
 
 @Composable
@@ -143,10 +99,9 @@ private fun TodoSettingSwitch(title: Int, checked: Boolean, onChange: (Boolean) 
 }
 
 @Composable
-private fun TodoSettingLink(title: Int, supporting: String? = null, onClick: () -> Unit) {
+private fun TodoSettingLink(title: Int, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(stringResource(title)) },
-        supportingContent = supporting?.let { { Text(it) } },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.clickable(onClick = onClick)
     )

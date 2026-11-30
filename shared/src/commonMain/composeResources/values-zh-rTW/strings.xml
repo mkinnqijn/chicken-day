@@ -26,9 +26,9 @@
     <!-- 主介面及今日課表 -->
     <string name="action_reset">重置</string>
     <string name="floating_course_hint">已掛起，左右滑周點擊空白處放下</string>
-    <string name="nav_today_schedule">日程首頁</string>
-    <string name="nav_course_schedule">課程表頁</string>
-    <string name="nav_settings">設定頁</string>
+    <string name="nav_today_schedule">日程</string>
+    <string name="nav_course_schedule">課程表</string>
+    <string name="nav_settings">設定</string>
     <string name="text_no_courses_today">今天沒有課程</string>
     <string name="title_vacation_until_start">假期中（距離開學還有%1$s天）</string>
     <string name="title_semester_not_set">請設定開學日期</string>
@@ -543,5 +543,5 @@
     <string name="action_apply_to_all_schemes">套用到所有方案</string>
     <string name="label_widget_short_name">課程簡稱</string>
     <string name="hint_widget_short_name">選填，僅用於窄版小工具；留空顯示正式名稱。同名課程的各上課方案共用。</string>
-    <string name="nav_day_plan">一日安排頁</string>
+    <string name="nav_day_plan">總覽</string>
 </resources>

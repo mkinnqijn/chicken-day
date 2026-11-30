@@ -402,7 +402,7 @@
     <string name="rename">Rename</string>
     <string name="recently_deleted_tip">Deleted todos will remain in “Recently Deleted” for 30 days before being permanently deleted automatically.</string>
     <string name="due_time">Due Time</string>
-    <string name="day_plan">Day Plan</string>
+    <string name="day_plan">Overview</string>
     <string name="day_plan_calendar">Calendar</string>
     <string name="recognition_failed">Recognition failed</string>
     <string name="share_to_chicken_day">Share to 鸡的一日</string>

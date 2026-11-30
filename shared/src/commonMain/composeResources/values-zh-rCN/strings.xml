@@ -29,9 +29,9 @@
     <string name="error_name_cannot_be_empty">名称不能为空</string>
 
     <!-- 主界面及今日课表 -->
-    <string name="nav_today_schedule">日程首页</string>
-    <string name="nav_course_schedule">课程表页</string>
-    <string name="nav_settings">设置页</string>
+    <string name="nav_today_schedule">日程</string>
+    <string name="nav_course_schedule">课程表</string>
+    <string name="nav_settings">设置</string>
     <string name="text_no_courses_today">今天没有课程</string>
     <string name="title_vacation_until_start">假期中（距离开学还有%1$s天）</string>
     <string name="title_semester_not_set">请设置开学日期</string>
@@ -548,5 +548,5 @@
 
     <string name="label_widget_short_name">课程简称</string>
     <string name="hint_widget_short_name">可选，仅用于窄版小组件；留空显示正式名称。同名课程的各上课方案共用。</string>
-    <string name="nav_day_plan">一日安排页</string>
+    <string name="nav_day_plan">总览</string>
 </resources>

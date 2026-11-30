@@ -7,17 +7,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import com.nevoit.cresto.util.NotificationPermissionCompat
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nevoit.cresto.EXTRA_OPEN_TODO
 import com.nevoit.cresto.feature.main.MainScreen
+import com.nevoit.cresto.feature.settings.OverdueWidgetCountMenuHost
 import com.nevoit.cresto.feature.recognition.RecognitionEvents
 import com.nevoit.cresto.feature.widget.EXTRA_WIDGET_ADD_TODO
 import com.nevoit.cresto.feature.widget.TodayTodoWidgetRefresh
-import com.nevoit.cresto.theme.GlasenseTheme
-import com.xingheyuzhuan.shiguangschedule.ui.theme.LocalIsDarkTheme
 
 class MainActivity : AppCompatActivity() {
     private var openDayPlan by mutableStateOf(false)
@@ -38,31 +36,29 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContent {
-            App(
-                openDayPlan = openDayPlan,
-                onDayPlanOpened = {
-                    openDayPlan = false
-                    intent.removeExtra(EXTRA_OPEN_TODO)
-                },
-                agenda = { onOpenCourse -> AgendaScreen(onOpenCourse) },
-                dayPlan = { onNavHideFractionChanged ->
-                    GlasenseTheme(
-                        darkThemeOverride = LocalIsDarkTheme.current,
-                        primaryOverride = MaterialTheme.colorScheme.primary,
-                        pageBackgroundOverride = MaterialTheme.colorScheme.surface
-                    ) {
-                        MainScreen(
-                            widgetAddRequested = widgetAddRequested,
-                            recognitionError = recognitionError,
-                            onLaunchRequestHandled = ::clearTodoRequest,
-                            onSelectionModeChanged = { selecting ->
-                                onNavHideFractionChanged(if (selecting) 1f else 0f)
-                            }
-                        )
-                    }
-                },
-                todoSettings = { TodoSettingsSection() }
-            )
+            ChickenDayTheme {
+                OverdueWidgetCountMenuHost { openOverdueCountMenu ->
+                    App(
+                        openDayPlan = openDayPlan,
+                        onDayPlanOpened = {
+                            openDayPlan = false
+                            intent.removeExtra(EXTRA_OPEN_TODO)
+                        },
+                        agenda = { onOpenCourse -> AgendaScreen(onOpenCourse) },
+                        dayPlan = { onNavHideFractionChanged ->
+                            MainScreen(
+                                widgetAddRequested = widgetAddRequested,
+                                recognitionError = recognitionError,
+                                onLaunchRequestHandled = ::clearTodoRequest,
+                                onSelectionModeChanged = { selecting ->
+                                    onNavHideFractionChanged(if (selecting) 1f else 0f)
+                                }
+                            )
+                        },
+                        todoSettings = { TodoSettingsSection(openOverdueCountMenu) }
+                    )
+                }
+            }
         }
     }
 

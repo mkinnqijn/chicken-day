@@ -28,7 +28,7 @@
     <string name="action_reset">Reset</string>
     <string name="floating_course_hint">Suspended. Swipe weeks and tap a blank space to drop.</string>
     <string name="nav_today_schedule">Agenda</string>
-    <string name="nav_course_schedule">Course Schedule</string>
+    <string name="nav_course_schedule">Courses</string>
     <string name="nav_settings">Settings</string>
     <string name="text_no_courses_today">No courses today</string>
     <string name="title_vacation_until_start">Vacation (%1$s days left)</string>
@@ -545,5 +545,5 @@
     <string name="action_apply_to_all_schemes">Apply to all schemes</string>
     <string name="label_widget_short_name">Course short name</string>
     <string name="hint_widget_short_name">Optional, for narrow widgets only. Leave blank to use the full name. Shared by all sessions edited here.</string>
-    <string name="nav_day_plan">Day Plan</string>
+    <string name="nav_day_plan">Overview</string>
 </resources>

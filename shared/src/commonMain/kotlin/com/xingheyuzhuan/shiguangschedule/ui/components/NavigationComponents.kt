@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,8 +61,7 @@ import shiguangschedule.shared.generated.resources.nav_settings
 import shiguangschedule.shared.generated.resources.nav_day_plan
 import shiguangschedule.shared.generated.resources.list_alt_24px
 import shiguangschedule.shared.generated.resources.nav_today_schedule
-import shiguangschedule.shared.generated.resources.view_agenda_24px
-import shiguangschedule.shared.generated.resources.view_agenda_filled_24px
+import shiguangschedule.shared.generated.resources.cresto_agenda
 import shiguangschedule.shared.generated.resources.view_week_24px
 import shiguangschedule.shared.generated.resources.view_week_filled_24px
 
@@ -94,8 +92,7 @@ fun AdaptiveNavigationScaffold(
     val planLabel = stringResource(Res.string.nav_day_plan)
     val settingsLabel = stringResource(Res.string.nav_settings)
 
-    val todaySelectedIcon = vectorResource(Res.drawable.view_agenda_filled_24px)
-    val todayUnselectedIcon = vectorResource(Res.drawable.view_agenda_24px)
+    val todayIcon = vectorResource(Res.drawable.cresto_agenda)
     val courseSelectedIcon = vectorResource(Res.drawable.view_week_filled_24px)
     val courseUnselectedIcon = vectorResource(Res.drawable.view_week_24px)
     val planIcon = vectorResource(Res.drawable.list_alt_24px)
@@ -104,7 +101,7 @@ fun AdaptiveNavigationScaffold(
 
     val navItems = remember(
         todayLabel, courseLabel, planLabel, settingsLabel,
-        todaySelectedIcon, todayUnselectedIcon,
+        todayIcon,
         courseSelectedIcon, courseUnselectedIcon,
         planIcon, settingsSelectedIcon, settingsUnselectedIcon
     ) {
@@ -112,8 +109,8 @@ fun AdaptiveNavigationScaffold(
             NavItemData(
                 label = todayLabel,
                 destination = Destination.TodaySchedule,
-                selectedIcon = todaySelectedIcon,
-                unselectedIcon = todayUnselectedIcon
+                selectedIcon = todayIcon,
+                unselectedIcon = todayIcon
             ),
             NavItemData(
                 label = courseLabel,
@@ -166,9 +163,9 @@ fun AdaptiveNavigationScaffold(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = if (isTransparent) Color.Transparent else NavigationBarDefaults.containerColor,
+                    color = if (isTransparent) Color.Transparent else MaterialTheme.colorScheme.surface,
                     shadowElevation = 0.dp,
-                    tonalElevation = 3.dp
+                    tonalElevation = 0.dp
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

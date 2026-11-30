@@ -94,6 +94,7 @@ dependencies {
     testImplementation(libs.androidx.datastore.preferences)
     implementation(project(":shared"))
     implementation(project(":todo"))
+    implementation(project(":glasense-ui"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity.compose)

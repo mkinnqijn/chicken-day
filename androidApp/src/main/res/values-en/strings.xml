@@ -47,4 +47,5 @@
     <string name="agenda_empty">Nothing planned today</string>
     <string name="todo_recognition_settings">Text and image recognition</string>
     <string name="todo_data_settings">Todo backup and restore</string>
+    <string name="todo_settings_title">Agenda settings</string>
 </resources>

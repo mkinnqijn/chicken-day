@@ -117,7 +117,7 @@ data class AppSettingsModel(
     val themeMode: AppThemeMode = AppThemeMode.FOLLOW_SYSTEM,
 
     /** 是否开启动态取色 (Material You) */
-    val useDynamicColor: Boolean = true,
+    val useDynamicColor: Boolean = false,
 
     /** 自定义浅色主题主色 */
     val customLightPrimary: Long = DefaultThemeColor.toArgb().toLong(),

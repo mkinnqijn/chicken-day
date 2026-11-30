@@ -89,7 +89,7 @@ import shiguangschedule.shared.generated.resources.item_show_weekends
 import shiguangschedule.shared.generated.resources.item_total_weeks
 import shiguangschedule.shared.generated.resources.more_horiz_24px
 import shiguangschedule.shared.generated.resources.section_title_advanced_features
-import shiguangschedule.shared.generated.resources.section_title_general_settings
+import shiguangschedule.shared.generated.resources.nav_settings
 import shiguangschedule.shared.generated.resources.status_current_week_format
 import shiguangschedule.shared.generated.resources.status_not_set
 import shiguangschedule.shared.generated.resources.status_set_start_date_first
@@ -120,11 +120,11 @@ fun SettingsScreen(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(stringResource(Res.string.title_schedule_settings)) },
+                title = { Text(stringResource(Res.string.nav_settings)) },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.background
                 )
             )
         }
@@ -167,6 +167,7 @@ fun SettingsScreen(
                     bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
                 )
             ) {
+                item { todoSettings() }
                 item {
                     GeneralSettingsSection(
                         showNonCurrentWeek = appSettings.showNonCurrentWeekCourses,
@@ -194,7 +195,6 @@ fun SettingsScreen(
                 item {
                     AdvancedSettingsSection(onNavigate = onNavigate)
                 }
-                item { todoSettings() }
             }
 
             if (showDatePickerModal) {
@@ -273,7 +273,7 @@ private fun GeneralSettingsSection(
             verticalArrangement = Arrangement.spacedBy(ITEM_SPACING)
         ) {
             Text(
-                stringResource(Res.string.section_title_general_settings),
+                stringResource(Res.string.title_schedule_settings),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )

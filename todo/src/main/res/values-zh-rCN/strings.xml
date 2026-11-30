@@ -384,7 +384,7 @@
     <string name="rename">重命名</string>
     <string name="recently_deleted_tip">已删除的待办将在 “最近删除” 中保留 30 天，之后自动永久删除。</string>
     <string name="due_time">截止时间</string>
-    <string name="day_plan">一日安排页</string>
+    <string name="day_plan">总览</string>
     <string name="day_plan_calendar">待办日历</string>
     <string name="recognition_failed">识别失败</string>
     <string name="share_to_chicken_day">分享到鸡的一日</string>

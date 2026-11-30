@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -80,7 +82,16 @@ fun AgendaScreen(onOpenCourse: (String) -> Unit) {
     val todoRepository: TodoRepository = koinInject()
     val context = LocalContext.current
 
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.agenda_home_title)) }) }) { insets ->
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.agenda_home_title)) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        }
+    ) { insets ->
         val state = courseState as? TodayUiState.Success
         if (state == null) {
             Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.Center) {
@@ -170,7 +181,11 @@ private fun AgendaTodoRow(item: AgendaItem.Todo, onOpen: () -> Unit, onChecked: 
             modifier = Modifier.width(77.dp).padding(top = 4.dp, end = 12.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.End
         )
-        Card(onClick = onOpen, modifier = Modifier.weight(1f)) {
+        Card(
+            onClick = onOpen,
+            modifier = Modifier.weight(1f),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically

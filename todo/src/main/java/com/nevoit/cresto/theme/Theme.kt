@@ -2,18 +2,20 @@ package com.nevoit.cresto.theme
 
 import android.app.Activity
 import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nevoit.cresto.feature.settings.util.SettingsManager
-import com.nevoit.cresto.feature.settings.util.SettingsViewModel
 import com.nevoit.glasense.theme.GlasenseColors
 import com.nevoit.glasense.theme.GlasenseDarkPalette
 import com.nevoit.glasense.theme.GlasenseLightPalette
@@ -24,6 +26,8 @@ import com.nevoit.glasense.theme.GlasenseTheme
 import com.nevoit.glasense.theme.tokens.Blue500
 import com.nevoit.glasense.theme.utility.purify
 import com.nevoit.glasense.theme.utility.umamify
+import kotlinx.coroutines.flow.Flow
+import org.koin.compose.koinInject
 
 val AppColors: GlasenseColors
     @Composable
@@ -111,49 +115,36 @@ internal fun resolveAppColors(
     )
 }
 
+data class AppAppearance(
+    val darkTheme: Boolean? = null,
+    val dynamicColor: Boolean = false,
+    val lightAccent: Color = Blue500,
+    val darkAccent: Color = Blue500
+)
+
+fun interface AppAppearanceSource {
+    fun observe(): Flow<AppAppearance>
+}
+
 @Composable
-fun GlasenseTheme(
-    settingsViewModel: SettingsViewModel = viewModel(),
-    darkThemeOverride: Boolean? = null,
-    primaryOverride: Color? = null,
-    pageBackgroundOverride: Color? = null,
-    content: @Composable () -> Unit
-) {
-    val colorMode = settingsViewModel.colorMode.intValue
-    val dynamicColor = settingsViewModel.isUseDynamicColor.value
-    val customPrimaryEnabled = settingsViewModel.isCustomPrimaryColorEnabled.value
-    val themePrimaryColorArgb = settingsViewModel.themePrimaryColor.intValue
-    val liquidGlass = settingsViewModel.isLiquidGlass.value
-
-    val systemInDark = isSystemInDarkTheme()
-
-    val useDarkTheme = darkThemeOverride ?: when (colorMode) {
-        0 -> false
-        1 -> true
-        else -> systemInDark
-    }
-
+fun GlasenseTheme(content: @Composable () -> Unit) {
+    val source: AppAppearanceSource = koinInject()
+    val appearance by remember(source) { source.observe() }
+        .collectAsStateWithLifecycle(initialValue = AppAppearance())
+    val dynamicColor = appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val liquidGlass = SettingsManager.isLiquidGlassState.value
+    val useDarkTheme = appearance.darkTheme ?: isSystemInDarkTheme()
+    val accent = if (useDarkTheme) appearance.darkAccent else appearance.lightAccent
     val context = LocalContext.current
-    val glasenseColors = remember(
-        context,
-        useDarkTheme,
-        dynamicColor,
-        customPrimaryEnabled,
-        themePrimaryColorArgb
-    ) {
+    val appColors = remember(context, useDarkTheme, dynamicColor, accent) {
         resolveAppColors(
             context = context,
             isDark = useDarkTheme,
             dynamicColor = dynamicColor,
-            customPrimaryEnabled = customPrimaryEnabled,
-            themePrimaryColorArgb = themePrimaryColorArgb
+            customPrimaryEnabled = accent != Blue500,
+            themePrimaryColorArgb = accent.toArgb()
         )
     }
-
-    val appColors = glasenseColors.copy(
-        primary = primaryOverride ?: glasenseColors.primary,
-        pageBackground = pageBackgroundOverride ?: glasenseColors.pageBackground
-    )
 
     val glasenseSpecs = if (liquidGlass || dynamicColor) {
         GlasenseSpecsVariant
@@ -179,6 +170,7 @@ fun GlasenseTheme(
             val windowInsetsController = WindowCompat.getInsetsController(window, view)
 
             windowInsetsController.isAppearanceLightStatusBars = !useDarkTheme
+            windowInsetsController.isAppearanceLightNavigationBars = !useDarkTheme
         }
     }
 

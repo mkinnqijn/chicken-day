@@ -7,6 +7,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +50,6 @@ import com.xingheyuzhuan.shiguangschedule.ui.settings.themesettings.ThemeSetting
 import com.xingheyuzhuan.shiguangschedule.ui.settings.time.ComboScheduleEditScreen
 import com.xingheyuzhuan.shiguangschedule.ui.settings.time.SingleScheduleEditScreen
 import com.xingheyuzhuan.shiguangschedule.ui.settings.time.TimeScheduleManagementScreen
-import com.xingheyuzhuan.shiguangschedule.ui.theme.ShiguangScheduleTheme
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
@@ -64,17 +64,15 @@ fun App(
     val state by viewModel.uiState.collectAsState()
 
     if (state.isReady) {
-        ShiguangScheduleTheme(settings = state.appSettings) {
-            val startDest = remember(state.appSettings.startScreen) {
-                when (state.appSettings.startScreen) {
-                    StartScreen.COURSE_SCHEDULE -> Destination.CourseSchedule
-                    StartScreen.TODAY_SCHEDULE -> Destination.TodaySchedule
-                }
+        val startDest = remember(state.appSettings.startScreen) {
+            when (state.appSettings.startScreen) {
+                StartScreen.COURSE_SCHEDULE -> Destination.CourseSchedule
+                StartScreen.TODAY_SCHEDULE -> Destination.TodaySchedule
             }
-            AppNavigation(startDest, openDayPlan, onDayPlanOpened, agenda, dayPlan, todoSettings)
         }
+        AppNavigation(startDest, openDayPlan, onDayPlanOpened, agenda, dayPlan, todoSettings)
     } else {
-        Surface(modifier = Modifier.fillMaxSize()) {}
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
     }
 }
 
@@ -172,7 +170,7 @@ private fun AppNavigation(
                     put(ShiguangNavMetadata.IsMainScreenKey, destination.isMainScreen)
                 }
             ) {
-                Surface(modifier = Modifier.fillMaxSize()) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     ScreenContent(
                         targetDest = destination,
                         onNavigate = onNavigate,
