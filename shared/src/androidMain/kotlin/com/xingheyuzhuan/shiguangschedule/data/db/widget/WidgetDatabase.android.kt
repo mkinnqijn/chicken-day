@@ -4,7 +4,14 @@ import android.content.Context
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
+import kotlinx.coroutines.asCoroutineDispatcher
 import org.koin.mp.KoinPlatform
+import java.util.concurrent.Executors
+
+// Room 3's invalidation tracker uses a thread-owned lock during a suspendable transaction.
+private val widgetDatabaseDispatcher = Executors.newSingleThreadExecutor { task ->
+    Thread(task, "CourseWidgetDatabase")
+}.asCoroutineDispatcher()
 
 actual fun createWidgetDatabase(appStorage: AppStorage): WidgetDatabase {
     val context = KoinPlatform.getKoin().get<Context>()
@@ -17,5 +24,6 @@ actual fun createWidgetDatabase(appStorage: AppStorage): WidgetDatabase {
         .addMigrations(WIDGET_MIGRATION_3_4)
         .fallbackToDestructiveMigration(true)
         .setDriver(AndroidSQLiteDriver())
+        .setQueryCoroutineContext(widgetDatabaseDispatcher)
         .build()
 }
