@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: cloud-checks-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   apple:
@@ -38,12 +38,6 @@ jobs:
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/chicken-day" CODE_SIGNING_ALLOWED=NO build
           test -d "$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app/PlugIns/ShiguangWidgets.appex"
-      - name: Run Kotlin and Swift widget tests
-        run: |
-          bash gradlew :shared:iosSimulatorArm64Test --no-parallel --max-workers=2 --console=plain
-          swiftc iosApp/ShiguangWidgets/WidgetData.swift iosApp/Tests/WidgetSnapshotTests.swift \
-            -o "$RUNNER_TEMP/widget-snapshot-tests"
-          "$RUNNER_TEMP/widget-snapshot-tests"
       - name: Launch the Chinese iOS simulator build
         run: |
           uuid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for tag, ds in json.load(sys.stdin)["devices"].items() if "iOS-" in tag for d in ds if d["name"].startswith("iPhone")))')
@@ -55,6 +49,12 @@ jobs:
           sleep 5
           xcrun simctl spawn "$uuid" launchctl list | grep 'UIKitApplication:com.mkinnqijn.chickenday' | awk '$1 ~ /^[0-9]+$/ { app_running = 1 } END { exit !app_running }'
           xcrun simctl io "$uuid" screenshot "$RUNNER_TEMP/ios-zh-Hans.png"
+      - name: Run Kotlin and Swift widget tests
+        run: |
+          bash gradlew :shared:iosSimulatorArm64Test --no-parallel --max-workers=2 --console=plain
+          swiftc iosApp/ShiguangWidgets/WidgetData.swift iosApp/Tests/WidgetSnapshotTests.swift \
+            -o "$RUNNER_TEMP/widget-snapshot-tests"
+          "$RUNNER_TEMP/widget-snapshot-tests"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

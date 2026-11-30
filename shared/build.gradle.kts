@@ -19,6 +19,9 @@ kotlin {
             baseName = "Shared"
             isStatic = true
         }
+        target.binaries.configureEach {
+            linkerOpts("-lsqlite3")
+        }
     }
 
     android {
