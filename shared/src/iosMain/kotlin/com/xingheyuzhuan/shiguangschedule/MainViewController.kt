@@ -14,6 +14,7 @@ import com.xingheyuzhuan.shiguangschedule.cloud.IosCloudSync
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoScreen
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoStore
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoWidgetSnapshot
+import com.xingheyuzhuan.shiguangschedule.cloud.writeAtomically
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
 import com.xingheyuzhuan.shiguangschedule.data.model.AppSettingsModel
 import com.xingheyuzhuan.shiguangschedule.data.model.AppThemeMode
@@ -21,6 +22,11 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.ui.components.platformShareFile
 import com.xingheyuzhuan.shiguangschedule.ui.theme.ShiguangScheduleTheme
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
+import okio.FileSystem
+import okio.SYSTEM
 import org.koin.mp.KoinPlatform
 
 private val dayCloud by lazy {
@@ -35,6 +41,7 @@ fun openTodayTodoPage() { openAgenda.value = true }
 fun MainViewController() = run {
     initKoin()
     val repository = KoinPlatform.getKoin().get<AppSettingsRepository>()
+    val storage = KoinPlatform.getKoin().get<AppStorage>()
     val cloud = dayCloud
     ComposeUIViewController {
         val settings by remember { repository.getAppSettings() }.collectAsState(AppSettingsModel())
@@ -56,6 +63,10 @@ fun MainViewController() = run {
                     CloudSettings(cloud.account, status, cloud::syncNow, cloud::logout,
                         backupAvailable = { cloud.backupAvailable }, exportBackup = {
                             platformShareFile(cloud.backupPath.toString(), "application/zip")
+                        }, exportConflicts = { bytes ->
+                            val file = storage.cacheDir / "chicken-day-sync-conflicts.json"
+                            withContext(Dispatchers.IO) { FileSystem.SYSTEM.writeAtomically(file, bytes) }
+                            platformShareFile(file.toString(), "application/json")
                         })
                 }, settingsSwitch = { checked, toggle -> Switch(checked, toggle) })
         }

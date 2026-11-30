@@ -98,6 +98,19 @@ class CloudAccount(private val api: SupabaseApi, private val vault: CloudSession
         }
     }
 
+    suspend fun conflictHistory(): ByteArray {
+        val uid = mutableSession.value?.user?.id ?: throw CloudHttpError(401)
+        val cloud = transport(uid)
+        val conflicts = mutableListOf<CloudChange>()
+        var cursor = 0L
+        do {
+            val page = cloud.pull(cursor, 250)
+            conflicts.addAll(page.filter { it.conflict != null })
+            page.lastOrNull()?.let { cursor = it.cursor }
+        } while (page.size == 250)
+        return syncJson.encodeToString(conflicts).encodeToByteArray()
+    }
+
     private suspend fun adopt(newSession: CloudSession) {
         if (!binding.bind(newSession.user.id)) {
             revoke(newSession)

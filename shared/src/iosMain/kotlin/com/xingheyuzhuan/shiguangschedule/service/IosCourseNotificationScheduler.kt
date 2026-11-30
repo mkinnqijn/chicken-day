@@ -107,13 +107,13 @@ internal class IosCourseNotificationScheduler(
         for (reminder in upcoming) {
             val course = reminder.course
             val content = UNMutableNotificationContent().apply {
-                title = formatCourseNameForDisplay(course.name).ifBlank { alertTitle }
-                subtitle = alertTitle
-                body = listOfNotNull(
+                setTitle(formatCourseNameForDisplay(course.name).ifBlank { alertTitle })
+                setSubtitle(alertTitle)
+                setBody(listOfNotNull(
                     course.position.takeIf(String::isNotBlank)?.let { "$positionLabel: $it" },
                     course.teacher.takeIf(String::isNotBlank)?.let { "$teacherLabel: $it" }
-                ).joinToString("\n")
-                sound = UNNotificationSound.defaultSound()
+                ).joinToString("\n"))
+                setSound(UNNotificationSound.defaultSound())
             }
             val trigger = UNCalendarNotificationTrigger.triggerWithDateMatchingComponents(
                 reminder.fireAt.toLocalDateTime(timeZone).toDateComponents(), repeats = false

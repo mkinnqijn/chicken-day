@@ -1,5 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule
 
+import com.xingheyuzhuan.shiguangschedule.data.di.DatabaseModule
+import com.xingheyuzhuan.shiguangschedule.data.di.DataStoreModule
 import com.xingheyuzhuan.shiguangschedule.data.di.SharedModule
 import com.xingheyuzhuan.shiguangschedule.service.IOS_WIDGET_CACHE_DAYS
 import org.koin.core.annotation.ComponentScan
@@ -11,6 +13,8 @@ import org.koin.plugin.module.dsl.startKoin
 import platform.Foundation.NSBundle
 
 @Module(includes = [
+    DatabaseModule::class,
+    DataStoreModule::class,
     SharedModule::class
 ])
 @ComponentScan("com.xingheyuzhuan.shiguangschedule")

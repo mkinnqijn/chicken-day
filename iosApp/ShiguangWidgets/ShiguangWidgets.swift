@@ -227,6 +227,10 @@ enum WidgetLayout: String {
 private struct ScheduleWidget: Widget {
     let layout: WidgetLayout
 
+    init() { self.init(layout: .today) }
+
+    init(layout: WidgetLayout) { self.layout = layout }
+
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: layout.rawValue, provider: ScheduleProvider()) { entry in
             ScheduleWidgetView(entry: entry, layout: layout)

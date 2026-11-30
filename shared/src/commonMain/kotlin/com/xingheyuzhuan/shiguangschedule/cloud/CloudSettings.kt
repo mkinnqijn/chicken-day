@@ -44,7 +44,8 @@ fun CloudSettings(
     syncNow: suspend () -> Boolean,
     logout: suspend () -> Unit,
     backupAvailable: () -> Boolean = { false },
-    exportBackup: () -> Unit = {}
+    exportBackup: () -> Unit = {},
+    exportConflicts: suspend (ByteArray) -> Unit = {}
 ) {
     var open by remember { mutableStateOf(false) }
     ListItem(headlineContent = { Text("云端同步") }, modifier = Modifier.clickable { open = true })
@@ -116,6 +117,11 @@ fun CloudSettings(
                 }
                 TextButton(onClick = { perform { logout(); change(AccountForm.Login) } }, enabled = !busy) {
                     Text("退出此设备")
+                }
+                if (status is CloudStatus.Synced && status.conflicts > 0) {
+                    TextButton(enabled = !busy, onClick = {
+                        perform { exportConflicts(account.conflictHistory()) }
+                    }) { Text("导出冲突原始版本") }
                 }
             } else {
                 if (form == AccountForm.Login) Text("首次同步会备份本机数据，并合并本机与账号中的数据。")

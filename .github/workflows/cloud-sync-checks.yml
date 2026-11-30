@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: cloud-checks-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   apple:
@@ -23,6 +23,12 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Install the Android SDK for Gradle project configuration
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platforms;android-37.0 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: 'false'
       - name: Compile the simulator app and widgets
         run: |
           xcodebuild -version
@@ -63,12 +69,18 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: latest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Create a disposable Supabase stack and apply migrations
         run: |
           supabase init
+          node supabase/tests/supabase_smoke.mjs configure
           supabase start
       - name: Verify RLS, tombstones, device receipts and ownership
         run: psql -v ON_ERROR_STOP=1 postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/tests/sync_protocol.sql
+      - name: Verify email, multiple sessions, Storage and Realtime
+        run: node supabase/tests/supabase_smoke.mjs
       - name: Stop the test stack
         if: always()
         run: supabase stop

@@ -3,7 +3,7 @@ package com.xingheyuzhuan.shiguangschedule.ui.components
 import com.xingheyuzhuan.shiguangschedule.tool.currentViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSURL
-import platform.UIKit.UIActivityViewController
+import platform.UIKit.*
 
 actual val isShareDialogSupported: Boolean = true
 
@@ -14,7 +14,7 @@ actual fun platformShareFile(filePath: String, mimeType: String) {
         activityItems = listOf(NSURL.fileURLWithPath(filePath)),
         applicationActivities = null
     )
-    activityViewController.popoverPresentationController?.apply {
+    activityViewController.popoverPresentationController()?.apply {
         sourceView = presenter.view
         presenter.view?.bounds?.let { sourceRect = it }
     }
