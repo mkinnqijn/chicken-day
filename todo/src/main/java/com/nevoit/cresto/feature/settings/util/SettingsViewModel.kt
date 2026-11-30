@@ -1,0 +1,88 @@
+package com.nevoit.cresto.feature.settings.util
+
+import androidx.lifecycle.ViewModel
+
+class SettingsViewModel : ViewModel() {
+
+    val colorMode = SettingsManager.colorModeState
+    val isCustomPrimaryColorEnabled = SettingsManager.isCustomPrimaryColorEnabledState
+    val isUseDynamicColor = SettingsManager.isUseDynamicColorState
+    val isLiteMode = SettingsManager.isLiteModeState
+    val isLiquidGlass = SettingsManager.isLiquidGlassState
+    val themePrimaryColor = SettingsManager.themePrimaryColorState
+    val isDueTodayMarker = SettingsManager.isDueTodayMarkerState
+    val isOverdueMarker = SettingsManager.isOverdueMarkerState
+    val isCompletionSoundEnabled = SettingsManager.isCompletionSoundEnabledState
+    val isEasterEggEnabled = SettingsManager.isEasterEggState
+    val isSuperGraphicUltraModernGirlEnabled = SettingsManager.isSuperGraphicUltraModernGirlState
+    val hasReturnedToTodayByTitle = SettingsManager.hasReturnedToTodayByTitleState
+    val isAutoAddToSystemCalendar = SettingsManager.isAutoAddToSystemCalendarState
+    val isWidgetShowOverdue = SettingsManager.isWidgetShowOverdueState
+    val widgetOverdueLimit = SettingsManager.widgetOverdueLimitState
+
+    fun onCustomPrimaryColorChanged(isEnabled: Boolean) {
+        SettingsManager.isCustomPrimaryColorEnabled = isEnabled
+    }
+
+    fun onUseDynamicColorChanged(isEnabled: Boolean) {
+        SettingsManager.isUseDynamicColor = isEnabled
+        if (isEnabled) {
+            SettingsManager.isCustomPrimaryColorEnabled = false
+        }
+    }
+
+    fun onLiteModeChanged(isEnabled: Boolean) {
+        SettingsManager.isLiteMode = isEnabled
+    }
+
+    fun onLiquidGlassChanged(isEnabled: Boolean) {
+        SettingsManager.isLiquidGlass = isEnabled
+    }
+
+    fun colorMode(mode: Int) {
+        SettingsManager.colorMode = mode
+    }
+
+    fun onThemePrimaryColorChanged(colorArgb: Int) {
+        SettingsManager.themePrimaryColor = colorArgb
+    }
+
+    fun onDueTodayMarkerChanged(isEnabled: Boolean) {
+        SettingsManager.isDueTodayMarker = isEnabled
+    }
+
+    fun onOverdueMarkerChanged(isEnabled: Boolean) {
+        SettingsManager.isOverdueMarker = isEnabled
+    }
+
+    fun onCompletionSoundChanged(isEnabled: Boolean) {
+        SettingsManager.isCompletionSoundEnabled = isEnabled
+    }
+
+    fun unlockEasterEgg() {
+        SettingsManager.isEasterEggEnabled = true
+    }
+
+    fun onSuperGraphicUltraModernGirlChanged(isEnabled: Boolean) {
+        SettingsManager.isSuperGraphicUltraModernGirlEnabled = isEnabled
+    }
+
+    fun setHasReturnedToTodayByTitle(value: Boolean) {
+        SettingsManager.hasReturnedToTodayByTitle = value
+    }
+
+
+    fun onAutoAddToSystemCalendarChanged(isEnabled: Boolean) {
+        SettingsManager.isAutoAddToSystemCalendar = isEnabled
+    }
+
+
+    fun onWidgetShowOverdueChanged(isEnabled: Boolean) {
+        SettingsManager.isWidgetShowOverdue = isEnabled
+    }
+
+    fun onWidgetOverdueLimitChanged(limit: Int) {
+        SettingsManager.widgetOverdueLimit = limit
+    }
+
+}
