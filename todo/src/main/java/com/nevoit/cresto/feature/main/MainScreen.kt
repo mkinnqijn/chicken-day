@@ -1,7 +1,6 @@
 package com.nevoit.cresto.feature.main
 
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
@@ -64,7 +63,6 @@ import com.nevoit.cresto.data.todo.TodoItem
 import com.nevoit.cresto.data.todo.TodoViewModel
 import com.nevoit.cresto.data.todo.calendar.TodoCalendarSyncManager
 import com.nevoit.cresto.feature.bottomsheet.BottomSheet
-import com.nevoit.cresto.feature.calendar.CalendarScreen
 import com.nevoit.cresto.feature.calendar.toToastMessage
 import com.nevoit.cresto.feature.home.HomeScreen
 import com.nevoit.cresto.feature.group.GroupBottomSheet
@@ -103,12 +101,13 @@ fun MainScreen(
     widgetAddRequested: Boolean = false,
     recognitionError: String? = null,
     onLaunchRequestHandled: () -> Unit = {},
-    onSelectionModeChanged: (Boolean) -> Unit = {}
+    onSelectionModeChanged: (Boolean) -> Unit = {},
+    calendarContent: (@Composable (TodoViewModel) -> Unit)? = null
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
 
-    DisposableEffect(lifecycleOwner) {
+    if (calendarContent == null) DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> RecognitionEvents.setMainUiOpen(true)
@@ -131,7 +130,6 @@ fun MainScreen(
     }
 
     val surfaceColor = AppColors.pageBackground
-    var showCalendar by rememberSaveable { mutableStateOf(false) }
     val settingsViewModel: SettingsViewModel = viewModel()
 
     val liquidGlass by settingsViewModel.isLiquidGlass
@@ -169,8 +167,6 @@ fun MainScreen(
         dialogState = dialogState.copy(isVisible = false)
     }
 
-    val pendingAiTodos by RecognitionEvents.pendingTodos.collectAsState()
-
     val errorOkText = stringResource(R.string.ok)
     val errorTitleText = stringResource(R.string.recognition_failed)
     fun showRecognitionError(errorMessage: String) {
@@ -181,7 +177,7 @@ fun MainScreen(
         )
     }
 
-    LaunchedEffect(Unit) {
+    if (calendarContent == null) LaunchedEffect(Unit) {
         RecognitionEvents.errors.collect { showRecognitionError(it) }
     }
 
@@ -190,7 +186,6 @@ fun MainScreen(
     val viewModel: TodoViewModel = koinViewModel()
     LaunchedEffect(widgetAddRequested, recognitionError) {
         if (widgetAddRequested) {
-            showCalendar = false
             viewModel.showBottomSheet(date = LocalDate.now())
         }
         recognitionError?.let(::showRecognitionError)
@@ -330,10 +325,6 @@ fun MainScreen(
     val flagMenu = rememberFlagMenuItems(onFlagSelected = viewModel::flagSelectedItems)
     var flagButtonBounds by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
-    BackHandler(enabled = showCalendar) {
-        showCalendar = false
-    }
-
     val superBackdrop = rememberLayerBackdrop {
         drawRect(
             color = surfaceColor,
@@ -384,14 +375,13 @@ fun MainScreen(
                     .fillMaxSize()
                     .layerBackdrop(backdrop)
             ) {
-                if (showCalendar) {
-                    CalendarScreen(onBack = { showCalendar = false })
+                if (calendarContent != null) {
+                    calendarContent(viewModel)
                 } else {
                     HomeScreen(
                         showMenu = showMenu,
                         viewModel = viewModel,
-                        onOpenGroupBottomSheet = { isGroupBottomSheetVisible = true },
-                        onOpenCalendar = { showCalendar = true }
+                        onOpenGroupBottomSheet = { isGroupBottomSheetVisible = true }
                     )
                 }
             }
@@ -692,14 +682,17 @@ fun MainScreen(
             onDismiss = { dismissDialog() }
         )
 
-        pendingAiTodos?.let { pendingTodos ->
-            AiTodoReviewContainer(
-                backdrop = superBackdrop,
-                pendingTodos = pendingTodos,
-                onDismiss = { RecognitionEvents.clearPendingTodos() }
-            ) { items ->
-                viewModel.insertAiGeneratedTodos(items)
-                RecognitionEvents.clearPendingTodos()
+        if (calendarContent == null) {
+            val pendingAiTodos by RecognitionEvents.pendingTodos.collectAsState()
+            pendingAiTodos?.let { pendingTodos ->
+                AiTodoReviewContainer(
+                    backdrop = superBackdrop,
+                    pendingTodos = pendingTodos,
+                    onDismiss = { RecognitionEvents.clearPendingTodos() }
+                ) { items ->
+                    viewModel.insertAiGeneratedTodos(items)
+                    RecognitionEvents.clearPendingTodos()
+                }
             }
         }
     }

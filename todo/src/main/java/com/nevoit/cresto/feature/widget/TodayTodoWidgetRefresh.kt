@@ -6,8 +6,8 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.AppWidgetId
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.room.InvalidationTracker
 import androidx.work.CoroutineWorker
@@ -16,6 +16,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.nevoit.cresto.BuildConfig
 import com.nevoit.cresto.data.todo.TodoDatabase
 import java.time.ZonedDateTime
 import java.time.LocalDate
@@ -118,18 +119,13 @@ object TodayTodoWidgetRefresh {
 class TodayTodoWidgetRefreshWorker(context: Context, parameters: WorkerParameters) :
     CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = try {
-        val triggerSource = inputData.getString(TodayTodoWidgetRefresh.INPUT_TRIGGER_SOURCE)
-            ?: "worker_unspecified"
+        if (BuildConfig.DEBUG) {
+            val trigger = inputData.getString(TodayTodoWidgetRefresh.INPUT_TRIGGER_SOURCE)
+            Log.d("CrestoWidgetLayout", "data refresh source=$trigger")
+        }
         val ids = GlanceAppWidgetManager(applicationContext)
             .getGlanceIds(TodayTodoWidget::class.java)
         ids.forEach { id ->
-            (id as? AppWidgetId)?.appWidgetId?.let { appWidgetId ->
-                TodayTodoWidgetLayoutState.recordTrigger(
-                    applicationContext,
-                    appWidgetId,
-                    triggerSource
-                )
-            }
             updateAppWidgetState(applicationContext, id) { state ->
                 state[WidgetRefreshKey] = (state[WidgetRefreshKey] ?: 0L) + 1L
             }

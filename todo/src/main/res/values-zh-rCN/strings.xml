@@ -266,6 +266,7 @@
     <string name="select_end_date">选择结束日期</string>
     <string name="calendar_view">日历视图</string>
     <string name="no_task_this_day">这一天无任务</string>
+    <string name="calendar_empty">这一天没有安排</string>
     <string name="take_a_break">放松一下吧</string>
     <string name="quick_return_to_today">点击此处可快速返回今日</string>
     <string name="notes">备注</string>
@@ -384,8 +385,6 @@
     <string name="rename">重命名</string>
     <string name="recently_deleted_tip">已删除的待办将在 “最近删除” 中保留 30 天，之后自动永久删除。</string>
     <string name="due_time">截止时间</string>
-    <string name="day_plan">总览</string>
-    <string name="day_plan_calendar">待办日历</string>
     <string name="recognition_failed">识别失败</string>
     <string name="share_to_chicken_day">分享到鸡的一日</string>
 </resources>

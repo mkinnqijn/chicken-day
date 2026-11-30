@@ -22,7 +22,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
@@ -107,6 +106,7 @@ private val ITEM_SPACING = 16.dp
 @Composable
 fun SettingsScreen(
     todoSettings: @Composable () -> Unit,
+    settingsSwitch: @Composable (Boolean, (Boolean) -> Unit) -> Unit,
     onNavigate: (Destination) -> Unit,
     onBack: () -> Unit,
     viewModel: SettingsViewModel = koinViewModel()
@@ -175,6 +175,7 @@ fun SettingsScreen(
                 }
                 item {
                     CourseSettingsSection(
+                        settingsSwitch = settingsSwitch,
                         showNonCurrentWeek = appSettings.showNonCurrentWeekCourses,
                         onShowNonCurrentWeekChanged = { isChecked -> viewModel.onShowNonCurrentWeekChanged(isChecked) },
                         showWeekends = showWeekends,
@@ -253,6 +254,7 @@ fun SettingsScreen(
  */
 @Composable
 private fun CourseSettingsSection(
+    settingsSwitch: @Composable (Boolean, (Boolean) -> Unit) -> Unit,
     showNonCurrentWeek: Boolean,
     onShowNonCurrentWeekChanged: (Boolean) -> Unit,
     showWeekends: Boolean,
@@ -285,14 +287,14 @@ private fun CourseSettingsSection(
                 title = stringResource(Res.string.item_show_non_current_week),
                 subtitle = stringResource(Res.string.desc_show_non_current_week)
             ) {
-                Switch(checked = showNonCurrentWeek, onCheckedChange = onShowNonCurrentWeekChanged)
+                settingsSwitch(showNonCurrentWeek, onShowNonCurrentWeekChanged)
             }
 
             SettingItem(
                 title = stringResource(Res.string.item_show_weekends),
                 subtitle = stringResource(Res.string.desc_show_weekends)
             ) {
-                Switch(checked = showWeekends, onCheckedChange = onShowWeekendsChanged)
+                settingsSwitch(showWeekends, onShowWeekendsChanged)
             }
 
             SettingItem(

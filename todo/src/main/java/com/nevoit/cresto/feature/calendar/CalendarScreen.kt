@@ -12,6 +12,9 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,7 +80,9 @@ import com.kyant.backdrop.effects.runtimeShaderEffect
 import com.kyant.shapes.Capsule
 import com.nevoit.cresto.R
 import com.nevoit.cresto.data.todo.EXTRA_TODO_ID
+import com.nevoit.cresto.data.todo.TodoItemWithSubTodos
 import com.nevoit.cresto.data.todo.TodoViewModel
+import com.nevoit.cresto.data.todo.semanticEndDate
 import com.nevoit.cresto.feature.detail.DetailActivity
 import com.nevoit.cresto.feature.home.TodoListItemRow
 import com.nevoit.cresto.feature.settings.util.SettingsViewModel
@@ -104,14 +110,42 @@ import com.nevoit.glasense.theme.GlasenseTheme
 import com.nevoit.glasense.theme.tokens.Springs
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
 
+data class CalendarCourse(
+    val id: String,
+    val startTime: LocalTime?,
+    val content: @Composable () -> Unit
+)
+
+private sealed interface CalendarRow {
+    val key: String
+    val time: LocalTime?
+
+    data class Course(val entry: CalendarCourse) : CalendarRow {
+        override val key = "course:${entry.id}"
+        override val time = entry.startTime
+    }
+
+    data class Todo(val entry: TodoItemWithSubTodos, val date: LocalDate) : CalendarRow {
+        override val key = "todo:${entry.todoItem.id}"
+        override val time = entry.todoItem.run {
+            startTime.takeIf { dueDate == date } ?: endTime.takeIf { semanticEndDate() == date }
+        }
+    }
+}
+
 @Composable
-fun CalendarScreen(onBack: () -> Unit) {
+fun CalendarScreen(
+    onBack: () -> Unit,
+    viewModel: TodoViewModel,
+    coursesForDate: @Composable (LocalDate) -> List<CalendarCourse>?
+) {
     val lazyListState = rememberLazyListState()
 
     val localDateSaver = Saver<LocalDate, String>(
@@ -132,14 +166,20 @@ fun CalendarScreen(onBack: () -> Unit) {
         )
     }
 
-    val viewModel: TodoViewModel = viewModel()
     val settingsViewModel: SettingsViewModel = viewModel()
 
     val datesWithTodo by viewModel.datesWithTodo.collectAsStateWithLifecycle()
 
-    val todosForSelectedDate by remember(selectedDate) {
-        viewModel.getTodosByDate(selectedDate)
-    }.collectAsStateWithLifecycle(initialValue = null)
+    val todosForSelectedDate by key(selectedDate) {
+        remember(viewModel, selectedDate) { viewModel.getTodosByDate(selectedDate) }
+            .collectAsStateWithLifecycle(initialValue = null)
+    }
+    val coursesForSelectedDate = coursesForDate(selectedDate)
+    val rows = remember(selectedDate, todosForSelectedDate, coursesForSelectedDate) {
+        val todos = todosForSelectedDate.orEmpty().map { CalendarRow.Todo(it, selectedDate) }
+        val courses = coursesForSelectedDate.orEmpty().map { CalendarRow.Course(it) }
+        (todos + courses).sortedWith(compareBy { it.time })
+    }
 
     val isOverdueMarkerEnabled by settingsViewModel.isOverdueMarker
 
@@ -283,7 +323,7 @@ fun CalendarScreen(onBack: () -> Unit) {
             tabPadding = true,
             topPadding = { with(density) { headerHeightPx.toDp() } }
         ) {
-            if (todosForSelectedDate != null && todosForSelectedDate!!.isEmpty()) {
+            if (todosForSelectedDate != null && coursesForSelectedDate != null && rows.isEmpty()) {
                 item {
                     Box(
                         modifier = Modifier
@@ -304,54 +344,47 @@ fun CalendarScreen(onBack: () -> Unit) {
                                 colorFilter = ColorFilter.tint(AppColors.primary)
                             )
                             Text(
-                                text = stringResource(id = R.string.no_task_this_day),
+                                text = stringResource(id = R.string.calendar_empty),
                                 color = AppColors.content,
                                 modifier = Modifier.padding(top = 4.dp),
                                 fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = stringResource(id = R.string.take_a_break),
-                                color = AppColors.contentVariant.copy(.4f),
-                                modifier = Modifier.padding(top = 4.dp),
-                                style = GlasenseTheme.type.subHeadline
                             )
                         }
 
                     }
                 }
-            } else if (todosForSelectedDate != null) {
-                val todos = todosForSelectedDate!!
-                itemsIndexed(
-                    items = todos,
-                    key = { _, item -> item.todoItem.id }
-                ) { index, item ->
-                    TodoListItemRow(
-                        item = item,
-                        showDate = false,
-                        isDueTodayMarkerEnabled = false,
-                        isOverdueMarkerEnabled = isOverdueMarkerEnabled,
-                        onCheckedChange = { isChecked ->
-                            viewModel.update(item.todoItem.copy(isCompleted = isChecked))
-                        },
-                        isSelected = item.todoItem.id in selectedItemIds,
-                        isSelectionModeActive = isSelectionModeActive,
-                        overlayInteractionSource = interactionSource,
-                        swipeListState = swipeListState,
-                        onEnterSelection = { viewModel.enterSelectionMode(item.todoItem.id) },
-                        onToggleSelection = { viewModel.toggleSelection(item.todoItem.id) },
-                        onOpenDetail = {
-                            val intent = Intent(context, DetailActivity::class.java).apply {
-                                putExtra(EXTRA_TODO_ID, item.todoItem.id)
-                            }
-                            launcher.launch(intent)
-                        },
-                        onDelete = { viewModel.delete(item.todoItem) },
-                        onCheckboxTapPosition = { }
-                    )
-                    if (index != todos.lastIndex) {
-                        VGap()
+            }
+            itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
+                when (row) {
+                    is CalendarRow.Course -> row.entry.content()
+                    is CalendarRow.Todo -> {
+                        val item = row.entry
+                        TodoListItemRow(
+                            item = item,
+                            showDate = row.time != null,
+                            isDueTodayMarkerEnabled = false,
+                            isOverdueMarkerEnabled = isOverdueMarkerEnabled,
+                            onCheckedChange = { isChecked ->
+                                viewModel.update(item.todoItem.copy(isCompleted = isChecked))
+                            },
+                            isSelected = item.todoItem.id in selectedItemIds,
+                            isSelectionModeActive = isSelectionModeActive,
+                            overlayInteractionSource = interactionSource,
+                            swipeListState = swipeListState,
+                            onEnterSelection = { viewModel.enterSelectionMode(item.todoItem.id) },
+                            onToggleSelection = { viewModel.toggleSelection(item.todoItem.id) },
+                            onOpenDetail = {
+                                val intent = Intent(context, DetailActivity::class.java).apply {
+                                    putExtra(EXTRA_TODO_ID, item.todoItem.id)
+                                }
+                                launcher.launch(intent)
+                            },
+                            onDelete = { viewModel.delete(item.todoItem) },
+                            onCheckboxTapPosition = { }
+                        )
                     }
                 }
+                if (index != rows.lastIndex) VGap()
             }
         }
         CustomAnimatedVisibility(
@@ -420,6 +453,13 @@ return mix(content.eval(coord) * blurAlpha, tint * tintAlpha, tintIntensity);
             WeekDaysIndicator()
             Spacer(Modifier.height(4.dp))
             MonthlyPagerCalendar(
+                modifier = Modifier.draggable(
+                    orientation = Orientation.Vertical,
+                    state = rememberDraggableState { delta ->
+                        calendarOffsetPx = (calendarOffsetPx + delta)
+                            .coerceIn(-metrics.maxCollapseOffsetPx, 0f)
+                    }
+                ),
                 selectedDate = selectedDate,
                 datesWithTodo = datesWithTodo,
                 onDateSelected = {

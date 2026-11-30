@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -54,11 +55,12 @@ import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun App(
-    openDayPlan: Boolean,
-    onDayPlanOpened: () -> Unit,
-    agenda: @Composable ((String) -> Unit) -> Unit,
-    dayPlan: @Composable ((Float) -> Unit) -> Unit,
-    todoSettings: @Composable () -> Unit
+    openAgenda: Boolean,
+    onAgendaOpened: () -> Unit,
+    agenda: @Composable (onSelectionModeChanged: (Boolean) -> Unit) -> Unit,
+    overview: @Composable (onOpenCourse: (String) -> Unit, onBack: () -> Unit, onSelectionModeChanged: (Boolean) -> Unit) -> Unit,
+    todoSettings: @Composable () -> Unit,
+    settingsSwitch: @Composable (Boolean, (Boolean) -> Unit) -> Unit
 ) {
     val viewModel: SettingsViewModel = koinViewModel()
     val state by viewModel.uiState.collectAsState()
@@ -70,7 +72,7 @@ fun App(
                 StartScreen.TODAY_SCHEDULE -> Destination.TodaySchedule
             }
         }
-        AppNavigation(startDest, openDayPlan, onDayPlanOpened, agenda, dayPlan, todoSettings)
+        AppNavigation(startDest, openAgenda, onAgendaOpened, agenda, overview, todoSettings, settingsSwitch)
     } else {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
     }
@@ -79,11 +81,12 @@ fun App(
 @Composable
 private fun AppNavigation(
     startDestination: Destination,
-    openDayPlan: Boolean,
-    onDayPlanOpened: () -> Unit,
-    agenda: @Composable ((String) -> Unit) -> Unit,
-    dayPlan: @Composable ((Float) -> Unit) -> Unit,
-    todoSettings: @Composable () -> Unit
+    openAgenda: Boolean,
+    onAgendaOpened: () -> Unit,
+    agenda: @Composable (onSelectionModeChanged: (Boolean) -> Unit) -> Unit,
+    overview: @Composable (onOpenCourse: (String) -> Unit, onBack: () -> Unit, onSelectionModeChanged: (Boolean) -> Unit) -> Unit,
+    todoSettings: @Composable () -> Unit,
+    settingsSwitch: @Composable (Boolean, (Boolean) -> Unit) -> Unit
 ) {
     val mainScreenViewModelStoreOwner = LocalViewModelStoreOwner.current
         ?: error("Main screen ViewModelStoreOwner is unavailable")
@@ -95,7 +98,8 @@ private fun AppNavigation(
     val currentDestination = backStack.lastOrNull() as? Destination ?: startDestination
 
     var courseNavHideFraction by remember { mutableFloatStateOf(0f) }
-    var planNavHideFraction by remember { mutableFloatStateOf(0f) }
+    var agendaSelecting by remember { mutableStateOf(false) }
+    var overviewSelecting by remember { mutableStateOf(false) }
 
     val onNavigate: (Destination) -> Unit = remember(backStack) {
         { dest ->
@@ -112,10 +116,10 @@ private fun AppNavigation(
         }
     }
 
-    LaunchedEffect(openDayPlan) {
-        if (openDayPlan) {
-            onNavigate(Destination.DayPlan)
-            onDayPlanOpened()
+    LaunchedEffect(openAgenda) {
+        if (openAgenda) {
+            onNavigate(Destination.TodaySchedule)
+            onAgendaOpened()
         }
     }
 
@@ -136,7 +140,8 @@ private fun AppNavigation(
         navHideFractionProvider = {
             when (currentDestination) {
                 Destination.CourseSchedule -> courseNavHideFraction
-                Destination.DayPlan -> planNavHideFraction
+                Destination.TodaySchedule -> if (agendaSelecting) 1f else 0f
+                Destination.DayPlan -> if (overviewSelecting) 1f else 0f
                 else -> 0f
             }
         }
@@ -177,9 +182,16 @@ private fun AppNavigation(
                         onBack = onBack,
                         mainScreenViewModelStoreOwner = mainScreenViewModelStoreOwner,
                         onNavHideFractionChanged = { courseNavHideFraction = it },
-                        agenda = agenda,
-                        dayPlan = { dayPlan { planNavHideFraction = it } },
-                        todoSettings = todoSettings
+                        agenda = { agenda { agendaSelecting = it } },
+                        overview = {
+                            overview(
+                                { onNavigate(Destination.AddEditCourse(it)) },
+                                { onNavigate(Destination.TodaySchedule) },
+                                { overviewSelecting = it }
+                            )
+                        },
+                        todoSettings = todoSettings,
+                        settingsSwitch = settingsSwitch
                     )
                 }
             }
@@ -194,9 +206,10 @@ private fun ScreenContent(
     onBack: () -> Unit,
     mainScreenViewModelStoreOwner: ViewModelStoreOwner,
     onNavHideFractionChanged: (Float) -> Unit,
-    agenda: @Composable ((String) -> Unit) -> Unit,
-    dayPlan: @Composable () -> Unit,
-    todoSettings: @Composable () -> Unit
+    agenda: @Composable () -> Unit,
+    overview: @Composable () -> Unit,
+    todoSettings: @Composable () -> Unit,
+    settingsSwitch: @Composable (Boolean, (Boolean) -> Unit) -> Unit
 ) {
     when (targetDest) {
         Destination.CourseSchedule -> WeeklyScheduleScreen(
@@ -209,10 +222,11 @@ private fun ScreenContent(
             onNavigate = onNavigate,
             onBack = onBack,
             todoSettings = todoSettings,
+            settingsSwitch = settingsSwitch,
             viewModel = koinViewModel(viewModelStoreOwner = mainScreenViewModelStoreOwner)
         )
-        Destination.TodaySchedule -> agenda { onNavigate(Destination.AddEditCourse(it)) }
-        Destination.DayPlan -> dayPlan()
+        Destination.TodaySchedule -> agenda()
+        Destination.DayPlan -> overview()
         Destination.ManageCourseTables -> ManageCourseTablesScreen(onBack)
         Destination.CourseTableConversion -> CourseTableConversionScreen(onNavigate, onBack)
         Destination.NotificationSettings -> NotificationSettingsScreen(onBack)

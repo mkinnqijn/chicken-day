@@ -43,8 +43,6 @@
     <string name="status_current_week_format">Week %1$d</string>
     <string name="text_no_course">No courses</string>
     <string name="widget_course_remaining_count">%1$d left</string>
-    <string name="agenda_home_title">Agenda</string>
-    <string name="agenda_empty">Nothing planned today</string>
     <string name="todo_recognition_settings">Text and image recognition</string>
     <string name="todo_data_settings">Todo backup and restore</string>
     <string name="todo_settings_title">Agenda settings</string>

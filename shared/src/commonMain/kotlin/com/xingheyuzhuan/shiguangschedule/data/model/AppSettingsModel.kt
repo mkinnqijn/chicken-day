@@ -38,7 +38,7 @@ enum class StartScreen(val value: String, val labelRes: StringResource) {
     /** 周课表 */
     COURSE_SCHEDULE("COURSE_SCHEDULE", Res.string.nav_course_schedule),
 
-    /** 今日课表 */
+    /** 日程 */
     TODAY_SCHEDULE("TODAY_SCHEDULE", Res.string.nav_today_schedule);
 
     companion object {

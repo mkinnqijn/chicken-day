@@ -282,6 +282,7 @@
     <string name="select_end_date">Select end date</string>
     <string name="calendar_view">Calendar View</string>
     <string name="no_task_this_day">No task this day</string>
+    <string name="calendar_empty">Nothing planned for this day</string>
     <string name="take_a_break">Take a break</string>
     <string name="quick_return_to_today">Tap here to quickly return to today</string>
     <string name="notes">Notes</string>
@@ -402,8 +403,6 @@
     <string name="rename">Rename</string>
     <string name="recently_deleted_tip">Deleted todos will remain in “Recently Deleted” for 30 days before being permanently deleted automatically.</string>
     <string name="due_time">Due Time</string>
-    <string name="day_plan">Overview</string>
-    <string name="day_plan_calendar">Calendar</string>
     <string name="recognition_failed">Recognition failed</string>
     <string name="share_to_chicken_day">Share to 鸡的一日</string>
 </resources>

@@ -92,12 +92,10 @@ import kotlinx.coroutines.launch
 fun BoxScope.HomeTopAppBar(
     menuController: (anchorBounds: Rect, items: List<GlasenseMenuItem>) -> Unit,
     menuItems: List<GlasenseMenuItem>,
-    title: String,
-    isTitleVisible: Boolean,
+    hasScrolled: Boolean,
     backdrop: Backdrop,
     viewModel: TodoViewModel,
-    newTodoGroupId: Int?,
-    onOpenCalendar: () -> Unit
+    newTodoGroupId: Int?
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -134,15 +132,9 @@ fun BoxScope.HomeTopAppBar(
             isComposed = false
         }
     }
-    val resolvedTitle = if (isTitleVisible) {
-        if (isSelectionModeActive) stringResource(
-            R.string.selected_todos,
-            lastNonZeroSelected
-        ) else title
-    } else if (isComposed) stringResource(
-        R.string.selected_todos,
-        lastNonZeroSelected
-    ) else title
+    val resolvedTitle = if (isComposed) {
+        stringResource(R.string.selected_todos, lastNonZeroSelected)
+    } else ""
 
     val darkTheme = isAppInDarkTheme()
 
@@ -160,7 +152,7 @@ fun BoxScope.HomeTopAppBar(
     )
 
     val alphaAni by animateFloatAsState(
-        targetValue = if (isTitleVisible) 1f else 0f,
+        targetValue = if (hasScrolled) 1f else 0f,
         animationSpec = tween(300)
     )
 
@@ -198,7 +190,7 @@ fun BoxScope.HomeTopAppBar(
         title = resolvedTitle,
         textStyle = TextStyle(fontFeatureSettings = "tnum"),
         statusBarHeight = statusBarHeight,
-        isVisible = if (isSelectionModeActive) true else isTitleVisible,
+        isVisible = isSelectionModeActive,
         backdrop = backdrop,
         surfaceColor = AppColors.pageBackground
     ) {
@@ -298,20 +290,6 @@ fun BoxScope.HomeTopAppBar(
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_sort),
                                 contentDescription = stringResource(R.string.sort),
-                                modifier = Modifier.width(32.dp),
-                                tint = AppColors.primary
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .height(48.dp)
-                                .width(48.dp)
-                                .clickable(onClick = onOpenCalendar),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_calendar),
-                                contentDescription = stringResource(R.string.day_plan_calendar),
                                 modifier = Modifier.width(32.dp),
                                 tint = AppColors.primary
                             )

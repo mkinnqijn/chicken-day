@@ -307,6 +307,6 @@ fun GlasenseSwitch(
             )
         }
     } else {
-        Switch(enabled = enabled, checked = checked, onCheckedChange = onCheckedChange)
+        Switch(enabled = enabled, checked = checked, colors = colors, onCheckedChange = onCheckedChange)
     }
 }

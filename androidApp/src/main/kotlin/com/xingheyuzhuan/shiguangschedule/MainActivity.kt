@@ -18,7 +18,7 @@ import com.nevoit.cresto.feature.widget.EXTRA_WIDGET_ADD_TODO
 import com.nevoit.cresto.feature.widget.TodayTodoWidgetRefresh
 
 class MainActivity : AppCompatActivity() {
-    private var openDayPlan by mutableStateOf(false)
+    private var openAgenda by mutableStateOf(false)
     private var widgetAddRequested by mutableStateOf(false)
     private var recognitionError by mutableStateOf<String?>(null)
 
@@ -39,23 +39,26 @@ class MainActivity : AppCompatActivity() {
             ChickenDayTheme {
                 OverdueWidgetCountMenuHost { openOverdueCountMenu ->
                     App(
-                        openDayPlan = openDayPlan,
-                        onDayPlanOpened = {
-                            openDayPlan = false
+                        openAgenda = openAgenda,
+                        onAgendaOpened = {
+                            openAgenda = false
                             intent.removeExtra(EXTRA_OPEN_TODO)
                         },
-                        agenda = { onOpenCourse -> AgendaScreen(onOpenCourse) },
-                        dayPlan = { onNavHideFractionChanged ->
+                        agenda = { onSelectionModeChanged ->
                             MainScreen(
                                 widgetAddRequested = widgetAddRequested,
                                 recognitionError = recognitionError,
                                 onLaunchRequestHandled = ::clearTodoRequest,
-                                onSelectionModeChanged = { selecting ->
-                                    onNavHideFractionChanged(if (selecting) 1f else 0f)
-                                }
+                                onSelectionModeChanged = onSelectionModeChanged
                             )
                         },
-                        todoSettings = { TodoSettingsSection(openOverdueCountMenu) }
+                        overview = { onOpenCourse, onBack, onSelectionModeChanged ->
+                            MainScreen(onSelectionModeChanged = onSelectionModeChanged) { viewModel ->
+                                OverviewCalendar(viewModel, onBack, onOpenCourse)
+                            }
+                        },
+                        todoSettings = { TodoSettingsSection(openOverdueCountMenu) },
+                        settingsSwitch = { checked, onChange -> SettingsToggle(checked, onChange) }
                     )
                 }
             }
@@ -74,7 +77,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readTodoIntent(intent: Intent) {
-        openDayPlan = intent.getBooleanExtra(EXTRA_OPEN_TODO, false)
+        openAgenda = intent.getBooleanExtra(EXTRA_OPEN_TODO, false)
         widgetAddRequested = intent.getBooleanExtra(EXTRA_WIDGET_ADD_TODO, false)
         recognitionError = intent.getStringExtra(RecognitionEvents.EXTRA_ERROR_MESSAGE)
     }

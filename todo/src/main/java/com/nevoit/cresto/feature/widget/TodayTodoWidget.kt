@@ -3,6 +3,7 @@ package com.nevoit.cresto.feature.widget
 import android.content.Context
 import android.content.Intent
 import android.appwidget.AppWidgetManager
+import android.os.Build
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -20,6 +21,7 @@ import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.AppWidgetId
+import androidx.glance.appwidget.LocalAppWidgetOptions
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity as actionStartWidgetActivity
 import androidx.glance.appwidget.action.actionRunCallback
@@ -76,20 +78,6 @@ object TodayTodoWidget : GlanceAppWidget() {
         val repository = GlobalContext.get().get<TodoRepository>()
         val initialTodos = repository.allTodos.first()
         val appWidgetId = (id as? AppWidgetId)?.appWidgetId
-        val liveOptions = appWidgetId?.let { widgetId ->
-            AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId).toLauncherOptions()
-        }
-        val stableOptions = appWidgetId?.let { widgetId ->
-            TodayTodoWidgetLayoutState.readOptions(context, widgetId) ?: liveOptions?.also {
-                TodayTodoWidgetLayoutState.recordCurrentOptions(
-                    context = context,
-                    appWidgetId = widgetId,
-                    triggerSource = "provide_glance_fallback"
-                )
-            }
-        }
-        val triggerSource = appWidgetId?.let { TodayTodoWidgetLayoutState.readTrigger(context, it) }
-            ?: "non_app_widget_id"
         provideContent {
             // The revision makes the date window advance after midnight or a time-zone change.
             val revision = currentState(WidgetRefreshKey)
@@ -120,10 +108,7 @@ object TodayTodoWidget : GlanceAppWidget() {
                 context = context,
                 today = today,
                 sections = sections,
-                appWidgetId = appWidgetId,
-                triggerSource = triggerSource,
-                liveOptions = liveOptions,
-                stableOptions = stableOptions
+                appWidgetId = appWidgetId
             )
         }
     }
@@ -151,10 +136,7 @@ private fun rememberTodayTodoWidgetColors(context: Context): TodayTodoWidgetColo
             themePrimaryColorArgb = themePrimaryColorArgb
         )
         TodayTodoWidgetColors(
-            background = DayNightColorProvider(
-                day = lightColors.background,
-                night = darkColors.background
-            ),
+            background = ColorProvider(R.color.chicken_day_widget_background),
             content = DayNightColorProvider(
                 day = lightColors.content,
                 night = darkColors.content
@@ -196,19 +178,21 @@ private fun TodayTodoWidgetContent(
     context: Context,
     today: LocalDate,
     sections: List<WidgetTodoSection>,
-    appWidgetId: Int?,
-    triggerSource: String,
-    liveOptions: WidgetLauncherOptions?,
-    stableOptions: WidgetLauncherOptions?
+    appWidgetId: Int?
 ) {
     val colors = rememberTodayTodoWidgetColors(context)
-    val localHeight = LocalSize.current.height
-    val localWidth = LocalSize.current.width
+    // Glance replaces these composition locals as soon as the launcher resizes this instance.
+    val size = LocalSize.current
+    val options = LocalAppWidgetOptions.current
+    val legacyOptions = options.toLauncherOptions().takeUnless {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            options.containsKey(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+    }
     val orientation = context.resources.configuration.orientation
-    val widgetHeight = stableOptions?.heightForOrientation(orientation)
-        ?.takeIf { it > 0 }?.dp ?: localHeight
-    val widgetWidth = stableOptions?.widthForOrientation(orientation)
-        ?.takeIf { it > 0 }?.dp ?: localWidth
+    val widgetHeight = legacyOptions?.heightForOrientation(orientation)
+        ?.takeIf { it > 0 }?.dp ?: size.height
+    val widgetWidth = legacyOptions?.widthForOrientation(orientation)
+        ?.takeIf { it > 0 }?.dp ?: size.width
     val expanded = widgetHeight >= 320.dp
     val spacious = widgetHeight >= 180.dp
     val topChromeHeight = when {
@@ -220,9 +204,7 @@ private fun TodayTodoWidgetContent(
     if (BuildConfig.DEBUG) {
         Log.d(
             WIDGET_LAYOUT_LOG_TAG,
-            "render appWidgetId=$appWidgetId source=$triggerSource " +
-                "launcher=${liveOptions.logValue()} stable=${stableOptions.logValue()} " +
-                "local=${localWidth.value}x${localHeight.value}dp " +
+            "render appWidgetId=$appWidgetId local=$size " +
                 "chosen=${widgetWidth.value}x${widgetHeight.value}dp " +
                 "availableHeight=$availableHeightDp"
         )
@@ -257,7 +239,7 @@ private fun TodayTodoWidgetContent(
             if (BuildConfig.DEBUG) {
                 Log.d(
                     WIDGET_LAYOUT_LOG_TAG,
-                    "section appWidgetId=$appWidgetId source=$triggerSource " +
+                        "section appWidgetId=$appWidgetId " +
                         "date=${trace.date} overdue=${trace.isOverdue} " +
                         "available=${trace.availableHeightDp} consumed=${trace.consumedHeightDp} " +
                         "remainingBefore=${trace.remainingHeightDp} " +
@@ -358,10 +340,6 @@ private fun TodayTodoWidgetContent(
         }
     }
 }
-
-private fun WidgetLauncherOptions?.logValue(): String = this?.let {
-    "min=${it.minWidthDp}x${it.minHeightDp},max=${it.maxWidthDp}x${it.maxHeightDp}"
-} ?: "none"
 
 @Composable
 private fun WidgetDateHeader(

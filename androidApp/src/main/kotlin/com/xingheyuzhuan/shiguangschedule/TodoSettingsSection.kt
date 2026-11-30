@@ -94,13 +94,20 @@ private fun TodoSettingSwitch(title: Int, checked: Boolean, onChange: (Boolean) 
     ListItem(
         headlineContent = { Text(stringResource(title)) },
         trailingContent = {
-            GlasenseSwitch(
-                backgroundColor = AppColors.cardBackground,
-                checked = checked,
-                onCheckedChange = onChange
-            )
+            SettingsToggle(checked, onChange)
         },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
+    )
+}
+
+@Composable
+internal fun SettingsToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = AppColors
+    GlasenseSwitch(
+        backgroundColor = MaterialTheme.colorScheme.surface,
+        checked = checked,
+        colors = colors.copy(activeTrack = MaterialTheme.colorScheme.primary),
+        onCheckedChange = onChange
     )
 }
 

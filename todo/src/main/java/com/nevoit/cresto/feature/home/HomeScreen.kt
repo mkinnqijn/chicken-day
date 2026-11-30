@@ -11,12 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -60,10 +57,9 @@ import com.nevoit.cresto.theme.AppColors
 import com.nevoit.cresto.ui.components.glasense.FolderChipButton
 import com.nevoit.cresto.ui.components.glasense.GlasenseChipGroup
 import com.nevoit.cresto.ui.components.glasense.GlasenseMenuItem
-import com.nevoit.cresto.ui.components.glasense.GlasensePageHeader
 import com.nevoit.cresto.ui.components.glasense.SwipeableListState
-import com.nevoit.cresto.ui.components.glasense.isScrolledPast
 import com.nevoit.cresto.ui.components.glasense.rememberSwipeableListState
+import com.nevoit.cresto.ui.components.glasense.isScrolledPast
 import com.nevoit.cresto.ui.components.packed.PageContent
 import com.nevoit.glasense.component.paddingItem
 import com.nevoit.glasense.core.component.HGap
@@ -79,8 +75,7 @@ import kotlin.time.Duration.Companion.seconds
 fun BoxScope.HomeScreen(
     showMenu: (anchorBounds: Rect, items: List<GlasenseMenuItem>) -> Unit,
     viewModel: TodoViewModel,
-    onOpenGroupBottomSheet: () -> Unit,
-    onOpenCalendar: () -> Unit
+    onOpenGroupBottomSheet: () -> Unit
 ) {
     val settingsViewModel: SettingsViewModel = viewModel()
     val scope = rememberCoroutineScope()
@@ -100,11 +95,11 @@ fun BoxScope.HomeScreen(
     val isSelectionModeActive by viewModel.isSelectionModeActive.collectAsState()
     val isSearchBoxOpen by viewModel.isSearchBoxOpen.collectAsState()
 
-    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     // val colorMode = if (MaterialTheme.colorScheme.background == Color.White) true else false
 
     val lazyListState = rememberLazyListState()
+    val hasScrolled by lazyListState.isScrolledPast(if (isSearchBoxOpen) 0.dp else 60.dp)
 
     val swipeListState = rememberSwipeableListState()
     LaunchedEffect(lazyListState.isScrollInProgress) {
@@ -118,7 +113,6 @@ fun BoxScope.HomeScreen(
         }
     }
 
-    val isSmallTitleVisible by lazyListState.isScrolledPast(if (isSearchBoxOpen) 0.dp else statusBarHeight + 24.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val menuItemsSort = rememberSortMenuItems()
 
@@ -134,7 +128,6 @@ fun BoxScope.HomeScreen(
         SortOrder.entries.getOrElse(sortOrderOrdinal) { SortOrder.DESCENDING }
     }
     val allFilterTitle = stringResource(R.string.all)
-    val allTodosTitle = stringResource(R.string.day_plan)
     val ungroupedTodosTitle = stringResource(R.string.ungrouped_todos)
     val homeGroupNames = remember(homeGroups) { homeGroups.associate { it.id to it.name } }
     val homeGroupFilters = remember(homeGroups) {
@@ -235,24 +228,13 @@ fun BoxScope.HomeScreen(
         tabPadding = true,
         horizontalPadding = false
     ) {
-        if (isSearchBoxOpen) {
-            item(key = "top_padding") {
-                Box(
-                    modifier = Modifier
-                        .animateItem(placementSpec = Springs.crisp())
-                        .statusBarsPadding()
-                        .height(48.dp + 12.dp + 48.dp + 12.dp)
-                )
-            }
-        } else {
-            item(key = "title") {
-                GlasensePageHeader(
-                    modifier = Modifier
-                        .animateItem(placementSpec = Springs.crisp())
-                        .padding(horizontal = 12.dp),
-                    title = allTodosTitle
-                )
-            }
+        item(key = "top_padding") {
+            Box(
+                modifier = Modifier
+                    .animateItem(placementSpec = Springs.crisp())
+                    .statusBarsPadding()
+                    .height(if (isSearchBoxOpen) 120.dp else 60.dp)
+            )
         }
 
         item(key = "chips") {
@@ -431,12 +413,10 @@ fun BoxScope.HomeScreen(
     HomeTopAppBar(
         menuController = showMenu,
         menuItems = menuItemsSort,
-        title = allTodosTitle,
-        isTitleVisible = isSmallTitleVisible,
+        hasScrolled = hasScrolled,
         backdrop = backdrop,
         viewModel = viewModel,
-        newTodoGroupId = newTodoGroupId,
-        onOpenCalendar = onOpenCalendar
+        newTodoGroupId = newTodoGroupId
     )
 }
 

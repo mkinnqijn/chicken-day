@@ -48,8 +48,6 @@
     <string name="status_current_week_format">第 %1$d 周</string>
     <string name="text_no_course">无课程</string>
 
-    <string name="agenda_home_title">日程</string>
-    <string name="agenda_empty">今天没有安排</string>
     <string name="todo_recognition_settings">文字与图片识别</string>
     <string name="todo_data_settings">待办备份与恢复</string>
     <string name="todo_settings_title">日程设置</string>

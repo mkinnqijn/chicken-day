@@ -22,6 +22,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.kyant.shapes.Capsule
+import com.nevoit.glasense.theme.GlasenseColors
 import com.nevoit.glasense.theme.local.LocalColors
 import androidx.compose.animation.Animatable as ColorAnimatable
 import androidx.compose.animation.core.Animatable as FloatAnimatable
@@ -31,6 +32,7 @@ fun Switch(
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     checked: Boolean,
+    colors: GlasenseColors = LocalColors.current,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Switch(
@@ -38,7 +40,8 @@ fun Switch(
         interactionSource = interactionSource,
         checked = checked,
         onCheckedChange = onCheckedChange,
-        disabledAlpha = 0.5f
+        disabledAlpha = 0.5f,
+        colors = colors
     )
 }
 
@@ -48,10 +51,10 @@ internal fun Switch(
     interactionSource: MutableInteractionSource,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    disabledAlpha: Float
+    disabledAlpha: Float,
+    colors: GlasenseColors = LocalColors.current
 ) {
     val haptic = LocalHapticFeedback.current
-    val colors = LocalColors.current
     val currentOnCheckedChange = rememberUpdatedState(onCheckedChange)
 
     val targetTrackColor = when {
