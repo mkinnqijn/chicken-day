@@ -7,8 +7,9 @@ import { setTimeout as wait } from 'node:timers/promises';
 if (process.argv[2] === 'configure') {
   const config = 'supabase/config.toml';
   const before = await readFile(config, 'utf8');
-  const configured = before.replace(/(\[auth\.email\]\s[\s\S]*?^enable_confirmations\s*=\s*)false/m, '$1true');
-  assert.notEqual(configured, before, 'Unexpected default Supabase email configuration');
+  const confirmationSetting = /(\[auth\.email\]\s[\s\S]*?^enable_confirmations\s*=\s*)(true|false)/m;
+  assert.match(before, confirmationSetting, 'Unexpected default Supabase email configuration');
+  const configured = before.replace(confirmationSetting, '$1true');
   await writeFile(config, configured + `
 [auth.email.template.confirmation]
 subject = "Chicken Day registration"
@@ -47,7 +48,7 @@ async function mailCode(email, subject) {
     const res = await fetch(`${mailbox}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`);
     if (res.ok) {
       const search = await res.json();
-      const message = search.messages.find(item => item.Subject === subject);
+      const message = search.messages?.find(item => item.Subject === subject);
       if (message) {
         const source = await fetch(`${mailbox}/api/v1/message/${message.ID}`).then(result => result.json());
         const code = `${source.Text} ${source.HTML}`.match(/CO-DE:\s*(\d{6,10})/)?.[1];

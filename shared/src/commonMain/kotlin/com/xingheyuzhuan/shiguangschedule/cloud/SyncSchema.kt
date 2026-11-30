@@ -104,8 +104,8 @@ internal fun normalizeRelations(target: MutableMap<String, JsonObject>, conflict
                     "${table.references.getValue(field)}/${body[field]?.jsonPrimitive?.contentOrNull}" !in target
                 }) {
                 target.remove(key)
-                conflicts.putIfAbsent(key, JsonObject(mapOf("local" to body,
-                    "reason" to JsonPrimitive("missing_parent"))))
+                conflicts.getOrPut(key) { JsonObject(mapOf("local" to body,
+                    "reason" to JsonPrimitive("missing_parent"))) }
             }
         }
     }
@@ -133,8 +133,8 @@ internal fun normalizeRelations(target: MutableMap<String, JsonObject>, conflict
         var candidate = "$name ($suffix)"
         while (!usedNames.add(candidate)) candidate += " *"
         target[key] = JsonObject(group + ("name" to JsonPrimitive(candidate)))
-        conflicts.putIfAbsent(key, JsonObject(mapOf("local" to group,
-            "reason" to JsonPrimitive("duplicate_group_name"))))
+        conflicts.getOrPut(key) { JsonObject(mapOf("local" to group,
+            "reason" to JsonPrimitive("duplicate_group_name"))) }
     }
 
     val occurrences = mutableSetOf<Pair<String, String>>()
@@ -144,8 +144,8 @@ internal fun normalizeRelations(target: MutableMap<String, JsonObject>, conflict
         if (occurrences.add(series to date)) continue
         val repeatingFields = listOf("seriesId", "occurrenceDate", "repeatRuleId", "generatedFromTodoId")
         target[key] = JsonObject(todo + repeatingFields.associateWith { JsonNull })
-        conflicts.putIfAbsent(key, JsonObject(mapOf("local" to todo,
-            "reason" to JsonPrimitive("duplicate_occurrence"))))
+        conflicts.getOrPut(key) { JsonObject(mapOf("local" to todo,
+            "reason" to JsonPrimitive("duplicate_occurrence"))) }
     }
 }
 
