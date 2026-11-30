@@ -168,16 +168,7 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
                 restore()
                 val uid = account.session.value?.user?.id ?: return@withLock true
                 status.value = CloudStatus.Working
-                val cloud = object : CloudTransport {
-                    override suspend fun pull(after: Long, limit: Int) = account.authorized(uid) { token ->
-                        api.transport { token }.pull(after, limit)
-                    }
-
-                    override suspend fun push(deviceId: String, batch: CloudBatch) = account.authorized(uid) { token ->
-                        api.transport { token }.push(deviceId, batch)
-                    }
-                }
-                status.value = CloudStatus.Synced(engine.sync(cloud))
+                status.value = CloudStatus.Synced(engine.sync(account.transport(uid)))
                 true
             } catch (e: CancellationException) {
                 status.value = CloudStatus.Idle

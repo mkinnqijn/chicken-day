@@ -88,6 +88,16 @@ class CloudAccount(private val api: SupabaseApi, private val vault: CloudSession
         }
     }
 
+    fun transport(userId: String): CloudTransport = object : CloudTransport {
+        override suspend fun pull(after: Long, limit: Int) = authorized(userId) { token ->
+            api.transport { token }.pull(after, limit)
+        }
+
+        override suspend fun push(deviceId: String, batch: CloudBatch) = authorized(userId) { token ->
+            api.transport { token }.push(deviceId, batch)
+        }
+    }
+
     private suspend fun adopt(newSession: CloudSession) {
         if (!binding.bind(newSession.user.id)) {
             revoke(newSession)

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CADisableMinimumFrameDurationOnPhone</key>
+    <true/>
+    <key>CFBundleDisplayName</key>
+    <string>鸡的一日</string>
+    <key>ScheduleAppGroup</key>
+    <string>$(SCHEDULE_APP_GROUP)</string>
+    <key>ChickenSupabaseUrl</key>
+    <string>$(CHICKEN_SUPABASE_URL)</string>
+    <key>ChickenSupabasePublishableKey</key>
+    <string>$(CHICKEN_SUPABASE_PUBLISHABLE_KEY)</string>
+    <key>CFBundleLocalizations</key>
+    <array><string>zh-Hans</string><string>zh-Hant</string><string>en</string></array>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLSchemes</key>
+            <array><string>chickenday</string></array>
+        </dict>
+    </array>
+    <key>NSCalendarsUsageDescription</key>
+    <string>将你选择的课程同步到系统日历。</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>同步课程时，课程表需要查找并更新此前写入的日历课程。</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>在你使用 WebDAV 备份或恢复时连接局域网服务器。</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+</dict>
+</plist>

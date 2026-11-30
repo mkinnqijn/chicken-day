@@ -1,0 +1,232 @@
+import Foundation
+
+struct CourseSnapshot: Codable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let formattedName: String?
+    let widgetShortName: String?
+    let teacher: String
+    let position: String
+    let startTime: String
+    let endTime: String
+    let isSkipped: Bool
+    let date: String
+    let colorIndex: Int
+
+    var fullDisplayName: String {
+        if let value = formattedName, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return value
+        }
+        return name.replacingOccurrences(of: "（", with: "(").replacingOccurrences(of: "）", with: ")")
+    }
+
+    var narrowDisplayName: String {
+        let shortName = widgetShortName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return shortName.isEmpty ? fullDisplayName : shortName
+    }
+
+    var locationText: String { position.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var teacherText: String { teacher.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var timeRange: String {
+        [startTime, endTime]
+            .map { String($0.prefix(5)).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "–")
+    }
+}
+
+struct CourseColorSnapshot: Codable, Equatable {
+    let lightArgb: String
+    let darkArgb: String
+}
+
+struct ScheduleSnapshot: Codable, Equatable {
+    let semesterStartDate: String?
+    let semesterTotalWeeks: Int
+    let firstDayOfWeek: Int
+    let dataThroughDate: String
+    let courses: [CourseSnapshot]
+    let colors: [CourseColorSnapshot]
+
+    static let filename = "schedule-widget.json"
+
+    static func load(from url: URL) throws -> ScheduleSnapshot {
+        try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+    }
+
+    func week(on date: Date, calendar: Calendar) -> Int? {
+        guard semesterTotalWeeks > 0, (1...7).contains(firstDayOfWeek),
+              let semesterStartDate, let start = WidgetDate.parseDay(semesterStartDate, calendar: calendar),
+              let weekStart = startOfWeek(containing: start, calendar: calendar),
+              let displayedWeek = startOfWeek(containing: date, calendar: calendar),
+              let days = calendar.dateComponents([.day], from: weekStart, to: displayedWeek).day,
+              days >= 0 else { return nil }
+
+        let weekNumber = days / 7 + 1
+        return weekNumber <= semesterTotalWeeks ? weekNumber : nil
+    }
+
+    func day(at date: Date, calendar: Calendar) -> ScheduleDay {
+        guard let semesterStartDate,
+              WidgetDate.parseDay(semesterStartDate, calendar: calendar) != nil,
+              semesterTotalWeeks > 0,
+              (1...7).contains(firstDayOfWeek) else { return .unconfigured }
+        guard let week = week(on: date, calendar: calendar) else { return .vacation }
+
+        let key = WidgetDate.dayKey(date, calendar: calendar)
+        guard WidgetDate.parseDay(dataThroughDate, calendar: calendar) != nil,
+              key <= dataThroughDate else { return .expired }
+
+        let all = courses.filter { !$0.isSkipped && $0.date == key }.sorted {
+            let lhs = WidgetDate.secondsSinceMidnight($0.startTime) ?? Int.max
+            let rhs = WidgetDate.secondsSinceMidnight($1.startTime) ?? Int.max
+            return lhs == rhs ? $0.id < $1.id : lhs < rhs
+        }
+        let localTime = WidgetDate.secondsSinceMidnight(date, calendar: calendar)
+        let remaining = all.filter { course in
+            guard let end = WidgetDate.secondsSinceMidnight(course.endTime) else { return true }
+            return end > localTime
+        }
+        return .schoolDay(week: week, all: all, remaining: remaining)
+    }
+
+    func argb(for course: CourseSnapshot, dark: Bool) -> UInt32? {
+        guard colors.indices.contains(course.colorIndex) else { return nil }
+        let shades = colors[course.colorIndex]
+        let value = dark ? shades.darkArgb : shades.lightArgb
+        guard value.utf8.count == 8 else { return nil }
+        return UInt32(value, radix: 16)
+    }
+
+    func timelineDates(after now: Date, calendar: Calendar) -> [Date] {
+        let today = calendar.startOfDay(for: now)
+        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
+              let followingDay = calendar.date(byAdding: .day, value: 2, to: today) else { return [now] }
+
+        let days = [today, tomorrow]
+        var transitions: Set<Date> = [now, tomorrow, followingDay]
+        for day in days {
+            let key = WidgetDate.dayKey(day, calendar: calendar)
+            for course in courses where !course.isSkipped && course.date == key {
+                for time in [course.startTime, course.endTime] {
+                    for policy in [Calendar.RepeatedTimePolicy.first, .last] {
+                        if let instant = WidgetDate.courseTime(on: day, time: time, calendar: calendar, repeatedTimePolicy: policy),
+                           instant > now, instant < followingDay {
+                            transitions.insert(instant)
+                        }
+                    }
+                }
+            }
+        }
+        if let daylightSavingChange = calendar.timeZone.nextDaylightSavingTimeTransition(after: now),
+           daylightSavingChange < followingDay {
+            transitions.insert(daylightSavingChange)
+        }
+        // Keep date rollovers separate. Coalesce closely spaced course changes
+        // to fit WidgetKit's roughly five-minute timeline spacing.
+        let boundaries: Set<Date> = [now, tomorrow, followingDay]
+        var timeline: [Date] = []
+        for date in transitions.sorted() {
+            if let last = timeline.last, !boundaries.contains(last), !boundaries.contains(date),
+               date.timeIntervalSince(last) < 5 * 60 {
+                timeline[timeline.count - 1] = date
+            } else {
+                timeline.append(date)
+            }
+        }
+        return timeline
+    }
+
+    private func startOfWeek(containing date: Date, calendar: Calendar) -> Date? {
+        let weekdaysFromSunday = calendar.component(.weekday, from: date) - 1
+        let weekdaysFromFirst = (weekdaysFromSunday - firstDayOfWeek + 7) % 7
+        return calendar.date(byAdding: .day, value: -weekdaysFromFirst, to: calendar.startOfDay(for: date))
+    }
+}
+
+enum ScheduleDay: Equatable {
+    case unconfigured
+    case expired
+    case vacation
+    case schoolDay(week: Int, all: [CourseSnapshot], remaining: [CourseSnapshot])
+
+    var week: Int? {
+        guard case .schoolDay(let week, _, _) = self else { return nil }
+        return week
+    }
+
+    var all: [CourseSnapshot] {
+        guard case .schoolDay(_, let all, _) = self else { return [] }
+        return all
+    }
+
+    var remaining: [CourseSnapshot] {
+        guard case .schoolDay(_, _, let remaining) = self else { return [] }
+        return remaining
+    }
+
+    var hasClasses: Bool { !all.isEmpty }
+}
+
+enum WidgetDate {
+    static func calendar(timeZone: TimeZone = .current) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar
+    }
+
+    static func dayKey(_ date: Date, calendar: Calendar) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    static func parseDay(_ string: String, calendar: Calendar) -> Date? {
+        let parts = string.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+              let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]),
+              let date = calendar.date(from: DateComponents(year: year, month: month, day: day)),
+              dayKey(date, calendar: calendar) == string else { return nil }
+        return date
+    }
+
+    static func secondsSinceMidnight(_ time: String) -> Int? {
+        let parts = time.split(separator: ":", omittingEmptySubsequences: false)
+        guard (2...3).contains(parts.count),
+              let hour = Int(parts[0]), (0..<24).contains(hour),
+              let minute = Int(parts[1]), (0..<60).contains(minute) else { return nil }
+        let second = parts.count == 3 ? Int(parts[2]) : 0
+        guard let second, (0..<60).contains(second) else { return nil }
+        return hour * 3600 + minute * 60 + second
+    }
+
+    static func secondsSinceMidnight(_ date: Date, calendar: Calendar) -> Int {
+        let parts = calendar.dateComponents([.hour, .minute, .second], from: date)
+        return (parts.hour ?? 0) * 3600 + (parts.minute ?? 0) * 60 + (parts.second ?? 0)
+    }
+
+    static func courseTime(
+        on day: Date, time: String, calendar: Calendar, repeatedTimePolicy: Calendar.RepeatedTimePolicy
+    ) -> Date? {
+        guard let seconds = secondsSinceMidnight(time) else { return nil }
+        let startOfDay = calendar.startOfDay(for: day)
+        let timeOfDay = DateComponents(hour: seconds / 3600, minute: (seconds / 60) % 60, second: seconds % 60)
+        guard let date = calendar.nextDate(
+            after: startOfDay.addingTimeInterval(-1),
+            matching: timeOfDay,
+            matchingPolicy: .strict,
+            repeatedTimePolicy: repeatedTimePolicy,
+            direction: .forward
+        ), calendar.isDate(date, inSameDayAs: startOfDay) else { return nil }
+        return date
+    }
+
+    static func isInProgress(_ course: CourseSnapshot, at date: Date, calendar: Calendar) -> Bool {
+        guard course.date == dayKey(date, calendar: calendar),
+              let start = secondsSinceMidnight(course.startTime),
+              let end = secondsSinceMidnight(course.endTime) else { return false }
+
+        let time = secondsSinceMidnight(date, calendar: calendar)
+        return start <= time && time < end
+    }
+}

@@ -14,6 +14,13 @@ plugins {
 }
 
 kotlin {
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.binaries.framework {
+            baseName = "Shared"
+            isStatic = true
+        }
+    }
+
     android {
         namespace = "com.xingheyuzhuan.shiguangschedule.shared"
         compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -92,6 +99,11 @@ kotlin {
             implementation(libs.ktor.client.cio)
         }
 
+        iosMain.dependencies {
+            implementation(libs.androidx.sqlite.framework)
+            implementation(libs.ktor.client.darwin)
+        }
+
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
@@ -101,6 +113,8 @@ kotlin {
 dependencies {
     androidRuntimeClasspath(libs.compose.ui.tooling)
     add("kspAndroid", libs.androidx.room3.compiler)
+    add("kspIosArm64", libs.androidx.room3.compiler)
+    add("kspIosSimulatorArm64", libs.androidx.room3.compiler)
 }
 
 // 导出第三方依赖许可信息

@@ -34,38 +34,40 @@ class CourseRoomSql(private val database: MainAppDatabase) : SyncSql {
 private class RoomSqlConnection(private val connection: PooledConnection) : SyncSqlConnection {
     override suspend fun query(sql: String, args: List<Any?>): List<Map<String, Any?>> =
         connection.usePrepared(sql) { statement ->
-            statement.bind(args)
-            buildList {
-                while (statement.step()) add((0 until statement.getColumnCount()).associate { column ->
-                    statement.getColumnName(column) to when (statement.getColumnType(column)) {
-                        1 -> statement.getLong(column)
-                        2 -> statement.getDouble(column)
-                        3 -> statement.getText(column)
-                        4 -> statement.getBlob(column)
-                        else -> null
-                    }
-                })
-            }
+            statement.bindSyncArgs(args)
+            statement.readSyncRows()
         }
 
     override suspend fun execute(sql: String, args: List<Any?>) {
         connection.usePrepared(sql) { statement ->
-            statement.bind(args)
+            statement.bindSyncArgs(args)
             statement.step()
         }
     }
+}
 
-    private fun SQLiteStatement.bind(args: List<Any?>) {
-        args.forEachIndexed { index, value ->
-            when (value) {
-                null -> bindNull(index + 1)
-                is Long -> bindLong(index + 1, value)
-                is Double -> bindDouble(index + 1, value)
-                is String -> bindText(index + 1, value)
-                else -> error("Unsupported SQLite parameter")
-            }
+internal fun SQLiteStatement.bindSyncArgs(args: List<Any?>) {
+    args.forEachIndexed { index, value ->
+        when (value) {
+            null -> bindNull(index + 1)
+            is Long -> bindLong(index + 1, value)
+            is Double -> bindDouble(index + 1, value)
+            is String -> bindText(index + 1, value)
+            else -> error("Unsupported SQLite parameter")
         }
     }
+}
+
+internal fun SQLiteStatement.readSyncRows(): List<Map<String, Any?>> = buildList {
+    while (step()) add((0 until getColumnCount()).associate { column ->
+        getColumnName(column) to when (getColumnType(column)) {
+            1 -> getLong(column)
+            2 -> getDouble(column)
+            3 -> getText(column)
+            4 -> getBlob(column)
+            else -> null
+        }
+    })
 }
 
 class FileSyncCheckpoint(private val fs: FileSystem, private val path: Path) : SyncCheckpoint {
