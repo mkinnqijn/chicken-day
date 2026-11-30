@@ -78,7 +78,7 @@ class WidgetDataSynchronizer(
             if (tableId.isNotEmpty()) {
                 val coursesFlow = courseTableRepository.getCoursesWithWeeksByTableId(tableId)
                 // 监听当前课表关联的作息规则或绑定变化
-                val timeScheduleFlow = timeScheduleRepository.getTimeScheduleFlowByTableId(tableId)
+                val timeScheduleFlow = timeScheduleRepository.observeTimeScheduleChanges()
                 val configFlow = appSettingsRepository.getCourseTableConfigFlow(tableId)
 
                 combine(coursesFlow, timeScheduleFlow, configFlow) { courses, _, config ->

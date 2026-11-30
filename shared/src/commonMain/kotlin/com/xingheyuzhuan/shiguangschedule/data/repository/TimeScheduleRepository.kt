@@ -16,7 +16,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -95,18 +94,12 @@ class TimeScheduleRepository(
     }
 
     /**
-     * 监听作息规则变化触发信号
+     * Fires after a binding, period, or combined schedule has changed in Room.
      */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    fun getTimeScheduleFlowByTableId(tableId: String): Flow<Unit> {
-        return courseTimeBindingDao.observeBindingByCourseTableId(tableId).flatMapLatest { binding ->
-            if (binding?.targetType == TargetType.COMBO) {
-                timeTableComboDao.getRulesByComboId(binding.targetId).flatMapLatest { flowOf(Unit) }
-            } else {
-                flowOf(Unit)
-            }
-        }
-    }
+    fun observeTimeScheduleChanges(): Flow<Set<String>> =
+        database.invalidationTracker.createFlow(
+            "course_time_bindings", "time_tables", "time_slots", "time_table_combos", "time_table_combo_rules"
+        )
 
     /**
      * 观察组合作息计算后的生效节次数据

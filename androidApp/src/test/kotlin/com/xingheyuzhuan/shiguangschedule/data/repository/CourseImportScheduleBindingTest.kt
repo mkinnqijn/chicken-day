@@ -15,10 +15,18 @@ import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.CourseTa
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.ImportCourseJsonModel
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.TimeSlotJsonModel
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleGridStyleProto
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -134,6 +142,49 @@ class CourseImportScheduleBindingTest {
         }
     }
 
+    @Test
+    fun existingSettingsCollectorSeesDefaultTableCreatedAfterStartup() = runBlocking {
+        withFixture { fixture ->
+            fixture.db.courseTableDao().deleteById(TABLE_ID)
+            withTimeout(5_000) {
+                val initial = CompletableDeferred<String>()
+                val selection = async {
+                    fixture.settings.getAppSettings()
+                        .map { it.currentCourseTableId }
+                        .onEach { initial.complete(it) }
+                        .take(2)
+                        .toList()
+                }
+
+                assertEquals("", initial.await())
+                fixture.db.courseTableDao().insert(CourseTable(TABLE_ID, "课表", 0))
+                assertEquals(listOf("", TABLE_ID), selection.await())
+            }
+        }
+    }
+
+    @Test
+    fun timeScheduleChangesFireWhenAnExistingPeriodIsEdited() = runBlocking {
+        withFixture { fixture ->
+            withTimeout(5_000) {
+                val initial = CompletableDeferred<Unit>()
+                val changes = async {
+                    fixture.times.observeTimeScheduleChanges()
+                        .onEach { initial.complete(Unit) }
+                        .take(2)
+                        .toList()
+                }
+
+                initial.await()
+                fixture.times.saveExclusiveTimeTable(
+                    TimeTable(id = TABLE_ID, name = null, createdAt = 0),
+                    listOf(TimeSlot(TABLE_ID, 1, "10:30", "11:15"))
+                )
+                assertTrue("time_slots" in changes.await().last())
+            }
+        }
+    }
+
     private suspend fun withFixture(block: suspend (Fixture) -> Unit) {
         val db = Room.inMemoryDatabaseBuilder<MainAppDatabase>(RuntimeEnvironment.getApplication()) {
             MainAppDatabaseConstructor.initialize()
@@ -170,7 +221,7 @@ class CourseImportScheduleBindingTest {
                 times
             )
 
-            block(Fixture(db, times, converter))
+            block(Fixture(db, settings, times, converter))
         } finally {
             db.close()
         }
@@ -178,6 +229,7 @@ class CourseImportScheduleBindingTest {
 
     private data class Fixture(
         val db: MainAppDatabase,
+        val settings: AppSettingsRepository,
         val times: TimeScheduleRepository,
         val converter: CourseConversionRepository
     )

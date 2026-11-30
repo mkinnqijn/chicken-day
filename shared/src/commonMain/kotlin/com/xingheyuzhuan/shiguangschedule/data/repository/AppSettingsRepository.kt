@@ -9,6 +9,8 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableDao
 import com.xingheyuzhuan.shiguangschedule.data.model.AppSettingsModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -62,11 +64,10 @@ class AppSettingsRepository(
     /**
      * 获取应用设置数据流。
      */
-    fun getAppSettings(): Flow<AppSettingsModel> = dataStore.data.map { prefs ->
-        val dbFirstTableId = courseTableDao.getFirstTableOnce()?.id ?: ""
-
-        AppSettingsModel.fromPreferences(prefs, dbFirstTableId)
-    }
+    fun getAppSettings(): Flow<AppSettingsModel> =
+        combine(dataStore.data, courseTableDao.observeFirstTableId()) { prefs, firstTableId ->
+            AppSettingsModel.fromPreferences(prefs, firstTableId.orEmpty())
+        }.distinctUntilChanged()
 
     /**
      * 获取一次性的应用设置快照。
