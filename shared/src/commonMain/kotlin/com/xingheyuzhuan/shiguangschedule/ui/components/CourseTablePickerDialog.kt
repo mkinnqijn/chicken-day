@@ -108,7 +108,8 @@ fun CourseTablePickerDialog(
     title: String,
     onDismissRequest: () -> Unit,
     onTableSelected: (CourseTable) -> Unit,
-    deps: CourseTablePickerDeps = koinViewModel()
+    deps: CourseTablePickerDeps = koinViewModel(),
+    description: String? = null
 ) {
     val courseTables by deps.courseTableRepository.getAllCourseTables().collectAsState(initial = emptyList())
     val appSettings by deps.appSettingsRepository.getAppSettings().collectAsState(initial = null)
@@ -134,6 +135,9 @@ fun CourseTablePickerDialog(
         },
         text = {
             Column {
+                if (description != null) {
+                    Text(description, modifier = Modifier.padding(bottom = 8.dp))
+                }
                 if (courseTables.isEmpty()) {
                     Text(
                         text = stringResource(Res.string.text_no_course_tables),

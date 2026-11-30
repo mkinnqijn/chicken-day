@@ -198,12 +198,18 @@ class CourseConversionRepository(
     suspend fun importCourseTableFromJson(
         tableId: String,
         courseTableJsonModel: CourseTableImportModel
+    ) = importCourseTable(tableId, courseTableJsonModel)
+
+    internal suspend fun importCourseTable(
+        tableId: String,
+        courseTableJsonModel: CourseTableImportModel,
+        showWeekends: Boolean? = null
     ) {
         courseTableJsonModel.courses.forEach { validateCustomCourseTimeOrThrow(it) }
         courseTableJsonModel.timeSlots?.let { validateTimeSlotsOrThrow(it) }
 
-        val currentStyle = styleSettingsRepository.styleFlow.first()
-        val colorSize = currentStyle.courseColorMaps.size
+        val personalized = showWeekends != null
+        val colorSize = if (personalized) 0 else styleSettingsRepository.getStyleOnce().courseColorMaps.size
 
         // 处理课程数据（始终清空原有课程）
         courseDao.deleteCoursesByTableId(tableId)
@@ -215,9 +221,10 @@ class CourseConversionRepository(
         var colorOffset = if (colorSize > 0) Random.nextInt(colorSize) else 0
 
         courseTableJsonModel.courses.forEach { jsonCourse ->
-            val courseId = jsonCourse.id ?: Uuid.random().toString()
+            val courseId = jsonCourse.id?.takeUnless { personalized && courseDao.exists(it) }
+                ?: Uuid.random().toString()
 
-            val courseIndex = getOrAssignColorByName(
+            val courseIndex = if (personalized) jsonCourse.color ?: 0 else getOrAssignColorByName(
                 jsonCourse = jsonCourse,
                 colorSize = colorSize,
                 nameToColorMap = nameToColorMap,
@@ -259,7 +266,7 @@ class CourseConversionRepository(
         if (courseWeekEntities.isNotEmpty()) courseWeekDao.insertAll(courseWeekEntities)
 
         // 处理时间段数据与基础作息时长配置交互
-        val existingTimeTable = timeScheduleRepository.getTimeTableById(tableId).first()
+        val existingTimeTable = timeScheduleRepository.getTimeTableOnce(tableId)
         val configJson = courseTableJsonModel.config
 
         val newClassDuration = configJson?.defaultClassDuration ?: existingTimeTable?.defaultClassDuration ?: 45
@@ -295,7 +302,7 @@ class CourseConversionRepository(
             val currentConfig = appSettingsRepository.getCourseConfigOnce(tableId)
             val updatedConfig = CourseTableConfig(
                 courseTableId = tableId,
-                showWeekends = currentConfig?.showWeekends ?: false,
+                showWeekends = showWeekends ?: currentConfig?.showWeekends ?: false,
                 semesterStartDate = configJson.semesterStartDate,
                 semesterTotalWeeks = configJson.semesterTotalWeeks,
                 firstDayOfWeek = configJson.firstDayOfWeek

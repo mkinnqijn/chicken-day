@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,9 @@ import com.xingheyuzhuan.shiguangschedule.tool.FileManagerCallbacks
 import com.xingheyuzhuan.shiguangschedule.tool.rememberFileManager
 import com.xingheyuzhuan.shiguangschedule.ui.components.ShareDialog
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
 import okio.Buffer
 import okio.FileSystem
 import okio.SYSTEM
@@ -55,12 +59,16 @@ import shiguangschedule.shared.generated.resources.chevron_right_24px
 import shiguangschedule.shared.generated.resources.desc_backup_restore
 import shiguangschedule.shared.generated.resources.desc_export_ics_with_alarm
 import shiguangschedule.shared.generated.resources.desc_export_json_with_config
+import shiguangschedule.shared.generated.resources.desc_export_personalized_course
 import shiguangschedule.shared.generated.resources.desc_import_json
+import shiguangschedule.shared.generated.resources.desc_import_personalized_course
 import shiguangschedule.shared.generated.resources.desc_sync_to_system_calendar
 import shiguangschedule.shared.generated.resources.item_backup_restore
 import shiguangschedule.shared.generated.resources.item_export_course_file
 import shiguangschedule.shared.generated.resources.item_export_ics_file
+import shiguangschedule.shared.generated.resources.item_export_personalized_course
 import shiguangschedule.shared.generated.resources.item_import_course_file
+import shiguangschedule.shared.generated.resources.item_import_personalized_course
 import shiguangschedule.shared.generated.resources.item_sync_to_system_calendar
 import shiguangschedule.shared.generated.resources.section_file_conversion
 import shiguangschedule.shared.generated.resources.section_sync
@@ -79,7 +87,9 @@ fun CourseTableConversionScreen(
     onNavigate: (Destination) -> Unit,
     onBack: () -> Unit,
     viewModel: CourseTableConversionViewModel = koinViewModel(),
-    appStorage: AppStorage = koinInject()
+    appStorage: AppStorage = koinInject(),
+    showPersonalizedImport: Boolean = true,
+    showPersonalizedExport: Boolean = false
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -88,7 +98,8 @@ fun CourseTableConversionScreen(
     val snackbarFileSelectionCanceled = stringResource(Res.string.snackbar_file_selection_canceled)
     val snackbarFileSaveCanceled = stringResource(Res.string.snackbar_file_save_canceled)
 
-    var pendingImportTableId by remember { mutableStateOf<String?>(null) }
+    var pendingImportTableId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPersonalizedImport by rememberSaveable { mutableStateOf(false) }
 
     // 用于暂存导出的缓存路径和触发 ShareDialog 的路径状态
     var pendingShareFilePath by remember { mutableStateOf<String?>(null) }
@@ -101,7 +112,7 @@ fun CourseTableConversionScreen(
                 val tableId = pendingImportTableId
                 if (bytes != null && tableId != null) {
                     val source = Buffer().write(bytes)
-                    viewModel.handleFileImport(tableId, source)
+                    viewModel.handleFileImport(tableId, source, pendingPersonalizedImport)
                 } else if (bytes == null) {
                     coroutineScope.launch { snackbarHostState.showSnackbar(snackbarFileSelectionCanceled) }
                 }
@@ -123,18 +134,21 @@ fun CourseTableConversionScreen(
             when (event) {
                 is ConversionEvent.LaunchImportFilePicker -> {
                     pendingImportTableId = event.tableId
+                    pendingPersonalizedImport = event.personalized
                     fileManager.importFile(listOf("json"))
                 }
                 is ConversionEvent.LaunchExportFileCreator -> {
                     val timestamp = Clock.System.now().toEpochMilliseconds()
-                    val fileName = "shiguangschedule_$timestamp.json"
-                    val bytes = event.jsonContent.encodeToByteArray()
+                    val suffix = if (event.personalized) "_personalized" else ""
+                    val fileName = "shiguangschedule_$timestamp$suffix.json"
 
                     val shareTempDir = appStorage.cacheDir / "share_temp"
                     val tempFilePath = shareTempDir / fileName
-                    FileSystem.SYSTEM.createDirectories(shareTempDir)
-                    FileSystem.SYSTEM.write(tempFilePath) {
-                        write(bytes)
+                    val bytes = withContext(Dispatchers.IO) {
+                        event.jsonContent.encodeToByteArray().also { data ->
+                            FileSystem.SYSTEM.createDirectories(shareTempDir)
+                            FileSystem.SYSTEM.write(tempFilePath) { write(data) }
+                        }
                     }
                     pendingShareFilePath = tempFilePath.toString()
                     shareFileMimeType = "application/json"
@@ -209,12 +223,28 @@ fun CourseTableConversionScreen(
                         desc = stringResource(Res.string.desc_import_json),
                         onClick = { viewModel.onImportClick() }
                     )
+                    if (showPersonalizedImport) {
+                        HorizontalDivider()
+                        ConversionRow(
+                            title = stringResource(Res.string.item_import_personalized_course),
+                            desc = stringResource(Res.string.desc_import_personalized_course),
+                            onClick = { viewModel.onImportClick(personalized = true) }
+                        )
+                    }
                     HorizontalDivider()
                     ConversionRow(
                         title = stringResource(Res.string.item_export_course_file),
                         desc = stringResource(Res.string.desc_export_json_with_config),
                         onClick = { viewModel.onExportClick() }
                     )
+                    if (showPersonalizedExport) {
+                        HorizontalDivider()
+                        ConversionRow(
+                            title = stringResource(Res.string.item_export_personalized_course),
+                            desc = stringResource(Res.string.desc_export_personalized_course),
+                            onClick = { viewModel.onExportClick(personalized = true) }
+                        )
+                    }
                     HorizontalDivider()
                     ConversionRow(
                         title = stringResource(Res.string.item_export_ics_file),

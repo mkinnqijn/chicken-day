@@ -7,6 +7,7 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableConfig
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableConfigDao
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableDao
 import com.xingheyuzhuan.shiguangschedule.data.model.AppSettingsModel
+import com.xingheyuzhuan.shiguangschedule.data.model.CourseAppearance
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -74,6 +75,16 @@ class AppSettingsRepository(
      */
     suspend fun getAppSettingsOnce(): AppSettingsModel {
         return getAppSettings().first()
+    }
+
+    internal suspend fun applyCourseAppearance(appearance: CourseAppearance) {
+        dataStore.edit { prefs ->
+            prefs[AppSettingsModel.KEY_THEME_MODE] = appearance.themeMode
+            prefs[AppSettingsModel.KEY_USE_DYNAMIC_COLOR] = appearance.useDynamicColor
+            prefs[AppSettingsModel.KEY_CUSTOM_LIGHT_PRIMARY] = appearance.lightPrimary
+            prefs[AppSettingsModel.KEY_CUSTOM_DARK_PRIMARY] = appearance.darkPrimary
+            prefs[AppSettingsModel.KEY_SHOW_NON_CURRENT_WEEK_COURSES] = appearance.showNonCurrentWeekCourses
+        }
     }
 
     /**

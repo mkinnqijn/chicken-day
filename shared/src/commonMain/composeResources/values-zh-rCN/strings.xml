@@ -327,6 +327,11 @@
     <string name="item_import_course_file">课程文件导入</string>
     <string name="desc_import_json">导入json文件</string>
     <string name="item_export_course_file">课程文件导出</string>
+    <string name="item_import_personalized_course">导入课表（含个性化配置）</string>
+    <string name="item_export_personalized_course">导出课表（含个性化配置）</string>
+    <string name="desc_import_personalized_course">覆盖所选课表的课程，并恢复主题、样式和壁纸</string>
+    <string name="desc_export_personalized_course">将所选课表、主题、样式和壁纸打包为一个 JSON 文件</string>
+    <string name="error_import_personalized_course">导入失败。请选择完整的含个性化配置的课表文件。</string>
     <string name="desc_export_json_with_config">导出携带时间段配置的json课程文件</string>
     <string name="item_export_ics_file">日历文件导出</string>
     <string name="desc_export_ics_with_alarm">导出ics文件,点击生成指定提醒时间参数的文件</string>

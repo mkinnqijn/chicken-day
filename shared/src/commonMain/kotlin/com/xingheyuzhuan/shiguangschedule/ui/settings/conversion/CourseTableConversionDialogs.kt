@@ -18,6 +18,7 @@ import shiguangschedule.shared.generated.resources.alarm_option_on_time
 import shiguangschedule.shared.generated.resources.dialog_title_ics_export_settings
 import shiguangschedule.shared.generated.resources.dialog_title_select_export_table
 import shiguangschedule.shared.generated.resources.dialog_title_select_import_table
+import shiguangschedule.shared.generated.resources.desc_import_personalized_course
 import shiguangschedule.shared.generated.resources.label_select_alarm_time
 
 /**
@@ -134,13 +135,14 @@ fun ConversionDialogOverlay(
         CourseTablePickerDialog(
             title = stringResource(Res.string.dialog_title_select_import_table),
             onDismissRequest = onDismiss,
-            onTableSelected = { onConfirmImport(it.id) }
+            onTableSelected = { onConfirmImport(it.id) },
+            description = if (uiState.personalizedImport) stringResource(Res.string.desc_import_personalized_course) else null
         )
     }
 
     if (uiState.showExportTableDialog) {
         when (uiState.exportType) {
-            ExportType.JSON -> {
+            ExportType.JSON, ExportType.PERSONALIZED_JSON -> {
                 CourseTablePickerDialog(
                     title = stringResource(Res.string.dialog_title_select_export_table),
                     onDismissRequest = onDismiss,

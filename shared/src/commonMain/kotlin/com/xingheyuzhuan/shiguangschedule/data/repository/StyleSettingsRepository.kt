@@ -94,10 +94,14 @@ class StyleSettingsRepository(
      * 仅导出当前原生的样式配置字节数组，排除壁纸路径。
      */
     suspend fun exportRawStyleBytes(): ByteArray {
-        val currentProto = dataStore.data.first()
+        val currentProto = getStyleProto()
         val exportProto = currentProto.copy(background_image_path = "")
         return ScheduleGridStyleProto.ADAPTER.encode(exportProto)
     }
+
+    internal suspend fun getStyleProto(): ScheduleGridStyleProto = dataStore.data.first()
+
+    internal suspend fun applyCourseStyle(style: ScheduleGridStyleProto) = updateStyle { style }
 
     /**
      * 将还原的字节数组与本地壁纸路径合并后写入 DataStore。

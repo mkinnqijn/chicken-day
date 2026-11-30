@@ -287,6 +287,11 @@
     <string name="item_import_course_file">課程檔案匯入</string>
     <string name="desc_import_json">匯入json檔案</string>
     <string name="item_export_course_file">課程檔案匯出</string>
+    <string name="item_import_personalized_course">匯入課表（含個人化設定）</string>
+    <string name="item_export_personalized_course">匯出課表（含個人化設定）</string>
+    <string name="desc_import_personalized_course">覆寫所選課表的課程，並還原主題、樣式和背景圖片</string>
+    <string name="desc_export_personalized_course">將所選課表、主題、樣式和背景圖片打包成一個 JSON 檔案</string>
+    <string name="error_import_personalized_course">匯入失敗。請選取完整的含個人化設定課表檔案。</string>
     <string name="desc_export_json_with_config">匯出包含時間段設定的json課程檔案</string>
     <string name="item_export_ics_file">行事曆檔案匯出</string>
     <string name="desc_export_ics_with_alarm">匯出ics檔案，點選產生指定提醒時間參數的檔案</string>

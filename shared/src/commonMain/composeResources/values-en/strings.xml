@@ -287,6 +287,11 @@
     <string name="item_import_course_file">Import course file</string>
     <string name="desc_import_json">Import JSON file</string>
     <string name="item_export_course_file">Export course file</string>
+    <string name="item_import_personalized_course">Import schedule with personalization</string>
+    <string name="item_export_personalized_course">Export schedule with personalization</string>
+    <string name="desc_import_personalized_course">Replace courses in the selected schedule and restore the theme, style, and wallpaper</string>
+    <string name="desc_export_personalized_course">Save the selected schedule, theme, style, and wallpaper to one JSON file</string>
+    <string name="error_import_personalized_course">Import failed. Choose a complete schedule file with personalization.</string>
     <string name="desc_export_json_with_config">Export JSON course file with time period configuration</string>
     <string name="item_export_ics_file">Export calendar file</string>
     <string name="desc_export_ics_with_alarm">Export ICS file with specified reminder time</string>
