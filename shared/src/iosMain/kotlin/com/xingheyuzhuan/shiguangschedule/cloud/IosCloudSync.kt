@@ -2,6 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.cloud
 
 import androidx.sqlite.driver.NativeSQLiteDriver
 import androidx.sqlite.execSQL
+import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaCalendarExporter
 import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaNotifications
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
@@ -51,6 +52,8 @@ internal class IosCloudSync(val todos: IosTodoStore, private val todoWidget: Ios
     private val pending = Channel<Unit>(Channel.CONFLATED)
     private val lock = Mutex()
     private val agendaNotifications = IosAgendaNotifications()
+    val agendaCalendar = IosAgendaCalendarExporter()
+    val agendaBackup = IosAgendaBackup(todos)
     private val agendaUpdates = Mutex()
     val status = MutableStateFlow<CloudStatus>(CloudStatus.Idle)
     val backupPath = root / "chicken-day-before-cloud.zip"
@@ -155,6 +158,7 @@ internal class IosCloudSync(val todos: IosTodoStore, private val todoWidget: Ios
         val visible = todos.snapshot.value.visibleTodos()
         todoWidget.export(visible)
         agendaNotifications.refresh(visible)
+        agendaCalendar.refresh(visible)
     }
 
     suspend fun syncNow(): Boolean = lock.withLock {
@@ -203,7 +207,7 @@ internal class IosCloudSync(val todos: IosTodoStore, private val todoWidget: Ios
                 database.prepare("PRAGMA integrity_check").use { check(it.step() && it.getText(0) == "ok") }
             }
             todos.backupTo(temporaryTodo.toString())
-            val entries = mutableMapOf("courses.zip" to courseZip,
+            val entries = mutableMapOf("courses.zip" to courseZip, "todos.json" to agendaBackup.export(),
                 "exact/main_app_database" to readBytes(temporaryCourse), "exact/todo_database" to readBytes(temporaryTodo))
             val dayFiles = listOf(SCHEDULE_STYLE_DATASTORE_FILE_NAME, "datastore/app_settings.preferences_pb") +
                 fs.list(storage.filesDir).map { it.name }.filter { it.startsWith("wallpaper_") }

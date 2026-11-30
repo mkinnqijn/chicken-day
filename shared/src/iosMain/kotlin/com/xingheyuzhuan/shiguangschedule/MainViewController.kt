@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.window.ComposeUIViewController
 import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaScreen
+import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaSettings
 import com.xingheyuzhuan.shiguangschedule.agenda.IosOverviewActions
 import com.xingheyuzhuan.shiguangschedule.cloud.CloudSettings
 import com.xingheyuzhuan.shiguangschedule.cloud.IosCloudSync
@@ -64,6 +65,7 @@ fun MainViewController() = run {
                     IosAgendaScreen(cloud, onSelectionModeChanged = selection, overview = IosOverviewActions(course, back))
                 },
                 todoSettings = {
+                    IosAgendaSettings(cloud)
                     CloudSettings(cloud.account, status, cloud::syncNow, cloud::logout,
                         backupAvailable = { cloud.backupAvailable }, exportBackup = {
                             platformShareFile(cloud.backupPath.toString(), "application/zip")

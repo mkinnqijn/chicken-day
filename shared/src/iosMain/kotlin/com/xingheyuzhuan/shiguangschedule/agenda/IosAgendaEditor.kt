@@ -38,6 +38,7 @@ internal fun IosAgendaEditor(
     groups: List<IosAgendaGroup>,
     today: LocalDate,
     onDismiss: () -> Unit,
+    onSendCalendar: (() -> Unit)?,
     onSave: (IosTodoDraft, Map<Long?, List<String>>) -> Unit
 ) {
     var draft by remember(initial) { mutableStateOf(initial) }
@@ -91,6 +92,7 @@ internal fun IosAgendaEditor(
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onSendCalendar != null) TextButton(onSendCalendar) { Text("同步到系统日历") }
                 AgendaField("标题", draft.title) { draft = draft.copy(title = it) }
                 AgendaField("日期（YYYY-MM-DD）", draft.dueDate.orEmpty()) {
                     draft = draft.copy(dueDate = it.trim().ifBlank { null })

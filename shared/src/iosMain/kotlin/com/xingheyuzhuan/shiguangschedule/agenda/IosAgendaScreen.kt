@@ -45,6 +45,8 @@ import com.xingheyuzhuan.shiguangschedule.cloud.IosCloudSync
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoDraft
 import com.xingheyuzhuan.shiguangschedule.service.requestCourseNotificationPermission
+import com.xingheyuzhuan.shiguangschedule.tool.FileManagerCallbacks
+import com.xingheyuzhuan.shiguangschedule.tool.rememberFileManager
 import com.xingheyuzhuan.shiguangschedule.ui.formatCourseNameForDisplay
 import com.xingheyuzhuan.shiguangschedule.ui.today.CalendarCoursesViewModel
 import com.xingheyuzhuan.shiguangschedule.ui.today.CourseDisplayModel
@@ -89,7 +91,22 @@ internal fun IosAgendaScreen(
     var showMenu by remember { mutableStateOf(false) }
     var showCompleted by rememberSaveable { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var inputText by remember { mutableStateOf<String?>(null) }
     val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    val photoPicker = rememberFileManager(FileManagerCallbacks(onImagePicked = { image ->
+        if (image != null) scope.launch {
+            try {
+                val text = recognizeAgendaImage(image)
+                if (text.isBlank()) error = "没有识别到文字。"
+                else inputText = text
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = "图片识别失败，请换一张图片重试。"
+            }
+        }
+    }))
     var dayKey by rememberSaveable { mutableStateOf(today.toString()) }
     val day = LocalDate.parse(dayKey)
     val notifySelection by rememberUpdatedState(onSelectionModeChanged)
@@ -111,6 +128,22 @@ internal fun IosAgendaScreen(
         }
     }
     fun change(update: suspend () -> Unit) { scope.launch { changeAndRefresh(update) } }
+    fun sendCalendar(todos: List<IosTodo>) {
+        scope.launch {
+            try {
+                val count = cloud.agendaCalendar.send(todos)
+                notice = when (count) {
+                    null -> "请在系统设置中允许访问日历。"
+                    0 -> "请选择有日期的待办。"
+                    else -> "已同步 $count 项至系统日历。"
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                notice = "系统日历同步失败。"
+            }
+        }
+    }
 
     val visible = remember(data) { data.visibleTodos() }
     val displayed = remember(data, visible, showTrash, groupId, filterUngrouped, overview, day, sort, descending, query, showCompleted) {
@@ -194,6 +227,14 @@ internal fun IosAgendaScreen(
                                 editingGroups = true
                                 showMenu = false
                             })
+                            DropdownMenuItem(text = { Text("文字识别") }, onClick = {
+                                showMenu = false
+                                inputText = ""
+                            })
+                            DropdownMenuItem(text = { Text("图片识别") }, onClick = {
+                                showMenu = false
+                                photoPicker.pickImage()
+                            })
                             DropdownMenuItem(text = { Text("最近删除") }, onClick = {
                                 showTrash = true
                                 query = ""
@@ -239,6 +280,9 @@ internal fun IosAgendaScreen(
                         change { selectedRows.forEach { store.complete(it.id, false) } }
                         selected = null
                     }) { Text("取消完成") }
+                    TextButton(enabled = selectedRows.any { it.dueDate != null }, onClick = {
+                        sendCalendar(selectedRows)
+                    }) { Text("系统日历") }
                 }
                 TextButton(enabled = selectedRows.isNotEmpty(), onClick = { askingDelete = selectedRows }) {
                     Text(if (showTrash) "彻底删除" else "删除")
@@ -246,6 +290,7 @@ internal fun IosAgendaScreen(
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (displayed.isEmpty() && courses.isEmpty()) {
             Text(if (showTrash) "没有已删除的待办" else if (overview != null) "当天没有课程或待办" else "暂无待办")
         }
@@ -274,7 +319,9 @@ internal fun IosAgendaScreen(
 
     editRequest?.let { request ->
         IosAgendaEditor(request.item, request.draft, data.groups, today,
-            onDismiss = { editRequest = null }, onSave = { draft, children ->
+            onDismiss = { editRequest = null },
+            onSendCalendar = request.item?.takeIf { it.dueDate != null }?.let { row -> { sendCalendar(listOf(row)) } },
+            onSave = { draft, children ->
                 editRequest = null
                 change {
                     store.save(request.item?.id, draft, children)
@@ -283,6 +330,16 @@ internal fun IosAgendaScreen(
                     }
                 }
             })
+    }
+    inputText?.let { recognized ->
+        AlertDialog(onDismissRequest = { inputText = null }, title = { Text("识别日程文字") }, text = {
+            OutlinedTextField(recognized, { inputText = it }, label = { Text("粘贴文字或核对图片识别结果") }, maxLines = 8)
+        }, confirmButton = {
+            TextButton(enabled = recognized.isNotBlank(), onClick = {
+                editRequest = AgendaEdit(null, agendaDraftFromText(recognized, today))
+                inputText = null
+            }) { Text("生成待办") }
+        }, dismissButton = { TextButton({ inputText = null }) { Text("取消") } })
     }
     if (askingDelete.isNotEmpty()) {
         val rows = askingDelete

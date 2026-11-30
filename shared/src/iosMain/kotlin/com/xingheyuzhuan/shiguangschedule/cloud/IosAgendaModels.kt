@@ -13,7 +13,7 @@ internal data class IosAgendaSnapshot(
         val active = todos.filterNot(IosTodo::deleted)
         val earliest = active.asSequence().filter {
             !it.completed && it.seriesId != null && it.occurrenceDate != null &&
-                it.rule?.frequency == AgendaFrequency.Daily && it.rule.createsNextOnCompletion
+                it.rule?.let { rule -> rule.frequency == AgendaFrequency.Daily && rule.createsNextOnCompletion } == true
         }.groupBy { it.seriesId to it.ruleId }.mapValues { (_, rows) ->
             rows.minOf { requireNotNull(it.occurrenceDate) }
         }

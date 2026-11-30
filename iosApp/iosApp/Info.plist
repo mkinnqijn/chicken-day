@@ -22,9 +22,9 @@
         </dict>
     </array>
     <key>NSCalendarsUsageDescription</key>
-    <string>将你选择的课程同步到系统日历。</string>
+    <string>将你选择的课程和待办同步到系统日历。</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>同步课程时，课程表需要查找并更新此前写入的日历课程。</string>
+    <string>同步课程或待办时，需要查找并更新「鸡的一日」此前写入的日历事件。</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>在你使用 WebDAV 备份或恢复时连接局域网服务器。</string>
     <key>NSAppTransportSecurity</key>
