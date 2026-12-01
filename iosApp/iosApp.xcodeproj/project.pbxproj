@@ -240,7 +240,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "case \"$CHICKEN_SUPABASE_PUBLISHABLE_KEY\" in\n  \"\"|sb_publishable_*) ;;\n  *) echo \"error: Supply a Supabase publishable key\" >&2; exit 1 ;;\nesac\nif [ \"YES\" = \"$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED\" ]; then\n  echo \"Skipping Gradle build task invocation due to OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED environment variable set to \\\"YES\\\"\"\n  exit 0\nfi\ncd \"$SRCROOT/..\"\nbash gradlew :shared:embedAndSignAppleFrameworkForXcode --no-parallel --max-workers=2\n";
+			shellScript = "case \"$CHICKEN_SUPABASE_PUBLISHABLE_KEY\" in\n  \"\"|sb_publishable_*) ;;\n  *) echo \"error: Supply a Supabase publishable key\" >&2; exit 1 ;;\nesac\nif [ \"YES\" = \"$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED\" ]; then\n  echo \"Skipping Gradle build task invocation due to OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED environment variable set to \\\"YES\\\"\"\n  exit 0\nfi\ncd \"$SRCROOT/..\"\nbash gradlew :shared:embedAndSignAppleFrameworkForXcode --no-parallel --max-workers=\"${CHICKEN_GRADLE_WORKERS:-2}\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

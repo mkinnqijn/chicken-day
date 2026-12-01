@@ -14,8 +14,11 @@ concurrency:
 
 jobs:
   apple:
+    needs: supabase
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 55
+    env:
+      CHICKEN_GRADLE_WORKERS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,7 +37,7 @@ jobs:
       - name: Compile the simulator app and widgets
         run: |
           xcodebuild -version
-          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
+          xcodebuild -jobs 1 -project iosApp/iosApp.xcodeproj -scheme iosApp \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/chicken-day" CODE_SIGNING_ALLOWED=NO build
           test -d "$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app/PlugIns/ShiguangWidgets.appex"
@@ -52,10 +55,11 @@ jobs:
           xcrun simctl io "$uuid" screenshot "$RUNNER_TEMP/ios-zh-Hans.png"
       - name: Run Kotlin and Swift widget tests
         run: |
-          bash gradlew :shared:iosSimulatorArm64Test --no-parallel --max-workers=2 --console=plain
-          swiftc iosApp/ShiguangWidgets/WidgetData.swift iosApp/Tests/WidgetSnapshotTests.swift \
+          bash gradlew :shared:iosSimulatorArm64Test --no-parallel --max-workers="$CHICKEN_GRADLE_WORKERS" --console=plain
+          swiftc -j 1 iosApp/ShiguangWidgets/WidgetData.swift iosApp/Tests/WidgetSnapshotTests.swift \
             -o "$RUNNER_TEMP/widget-snapshot-tests"
           "$RUNNER_TEMP/widget-snapshot-tests"
+          xcrun simctl shutdown booted
       - name: Package iOS simulator and unsigned device builds
         if: github.ref_name == 'codex/ios-feature-parity'
         env:
@@ -65,7 +69,7 @@ jobs:
           if [[ -n "$CHICKEN_SUPABASE_URL" || -n "$CHICKEN_SUPABASE_PUBLISHABLE_KEY" ]]; then
             [[ "$CHICKEN_SUPABASE_URL" == https://* && "$CHICKEN_SUPABASE_PUBLISHABLE_KEY" == sb_publishable_* ]]
           fi
-          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
+          xcodebuild -jobs 1 -project iosApp/iosApp.xcodeproj -scheme iosApp \
             -configuration Debug -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/chicken-day-device" CODE_SIGNING_ALLOWED=NO \
             "CHICKEN_SUPABASE_URL=$CHICKEN_SUPABASE_URL" \
