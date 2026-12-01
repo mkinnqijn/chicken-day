@@ -74,6 +74,7 @@ import com.xingheyuzhuan.shiguangschedule.tool.FileManagerCallbacks
 import com.xingheyuzhuan.shiguangschedule.tool.rememberFileManager
 import com.xingheyuzhuan.shiguangschedule.data.model.ScheduleGridStyle
 import com.xingheyuzhuan.shiguangschedule.ui.today.CalendarCourseCard
+import com.xingheyuzhuan.shiguangschedule.ui.theme.LocalIsDarkTheme
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringArrayResource
 import com.xingheyuzhuan.shiguangschedule.ui.today.CalendarCoursesViewModel
@@ -233,6 +234,8 @@ internal fun IosAgendaScreen(
         ).sortedWith(compareBy<AgendaTimelineRow> { it.time != null }.thenBy { it.time })
     }
     val color = MaterialTheme.colorScheme
+    val actionBackground = color.onBackground.copy(alpha = if (LocalIsDarkTheme.current) .1f else .05f)
+        .compositeOver(color.background)
     fun openNew() {
         editRequest = AgendaEdit(null, IosTodoDraft(
             dueDate = if (overview != null) dayKey else today.toString(),
@@ -280,30 +283,30 @@ internal fun IosAgendaScreen(
         ) {
             when {
                 selected != null -> {
-                    AgendaIconButton(Res.drawable.agenda_cross, "退出选择模式", { selected = null }, background = color.surface)
+                    AgendaIconButton(Res.drawable.agenda_cross, "退出选择模式", { selected = null }, background = actionBackground)
                     Text("已选 ${selectedRows.size} 项", color = color.onSurface)
                     AgendaIconButton(Res.drawable.agenda_square_dashed, "全选", {
                         selected = if (selectedRows.size == displayed.size) emptySet() else displayed.map(IosTodo::id).toSet()
-                    }, background = color.surface)
+                    }, background = actionBackground)
                 }
                 showTrash -> {
-                    AgendaIconButton(Res.drawable.agenda_cross, "返回日程", { showTrash = false }, background = color.surface)
+                    AgendaIconButton(Res.drawable.agenda_cross, "返回日程", { showTrash = false }, background = actionBackground)
                     Text("最近删除", color = color.onSurface, style = MaterialTheme.typography.titleLarge)
-                    AgendaIconButton(Res.drawable.agenda_square_dashed, "选择待办", { selected = emptySet() }, background = color.surface)
+                    AgendaIconButton(Res.drawable.agenda_square_dashed, "选择待办", { selected = emptySet() }, background = actionBackground)
                 }
                 overview != null -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AgendaIconButton(Res.drawable.agenda_back, "返回", overview.onBack,
-                            modifier = Modifier.rotate(180f), background = color.surface)
+                            modifier = Modifier.rotate(180f), background = actionBackground)
                         Text("${month.monthNumber}月", Modifier.clickable { dayKey = today.toString() }
                             .padding(horizontal = 12.dp), color = color.onSurface,
                             fontSize = 20.sp, fontWeight = FontWeight.Medium)
                     }
-                    AgendaIconButton(Res.drawable.agenda_add_large, "添加新待办事项", ::openNew, background = color.surface)
+                    AgendaIconButton(Res.drawable.agenda_add_large, "添加新待办事项", ::openNew, background = actionBackground)
                 }
                 else -> {
                     Box {
-                        Row(Modifier.background(color.surface, CircleShape)) {
+                        Row(Modifier.background(actionBackground, CircleShape)) {
                             AgendaIconButton(Res.drawable.agenda_magnifying_glass, "在全部待办事项中搜索", {
                                 openSwipe = null
                                 searching = true
@@ -315,7 +318,7 @@ internal fun IosAgendaScreen(
                             { showMenu = false })
                     }
                     Box {
-                        AgendaIconButton(Res.drawable.agenda_add_large, "添加新待办事项", ::openNew, background = color.surface)
+                        AgendaIconButton(Res.drawable.agenda_add_large, "添加新待办事项", ::openNew, background = actionBackground)
                     }
                 }
             }
