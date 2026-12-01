@@ -16,10 +16,15 @@ struct ContentView: View {
             .ignoresSafeArea()
             .onOpenURL { url in
                 guard url.scheme == "chickenday", url.host == "agenda" else { return }
-                let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                    .queryItems?.first(where: { $0.name == "todo" })?.value
-                if let value, let id = Int64(value), id > 0 { MainViewControllerKt.openTodayTodoItem(id: id) }
-                else { MainViewControllerKt.openTodayTodoPage() }
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                if query.contains(where: { $0.name == "action" && $0.value == "add" }) {
+                    MainViewControllerKt.openTodayTodoAdd()
+                } else if let value = query.first(where: { $0.name == "todo" })?.value,
+                          let id = Int64(value), id > 0 {
+                    MainViewControllerKt.openTodayTodoItem(id: id)
+                } else {
+                    MainViewControllerKt.openTodayTodoPage()
+                }
             }
     }
 }

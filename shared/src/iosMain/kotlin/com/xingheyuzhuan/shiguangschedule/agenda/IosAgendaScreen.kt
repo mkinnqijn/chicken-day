@@ -1,7 +1,17 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +54,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaGroup
@@ -53,7 +72,10 @@ import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoDraft
 import com.xingheyuzhuan.shiguangschedule.service.requestCourseNotificationPermission
 import com.xingheyuzhuan.shiguangschedule.tool.FileManagerCallbacks
 import com.xingheyuzhuan.shiguangschedule.tool.rememberFileManager
-import com.xingheyuzhuan.shiguangschedule.ui.formatCourseNameForDisplay
+import com.xingheyuzhuan.shiguangschedule.data.model.ScheduleGridStyle
+import com.xingheyuzhuan.shiguangschedule.ui.today.CalendarCourseCard
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringArrayResource
 import com.xingheyuzhuan.shiguangschedule.ui.today.CalendarCoursesViewModel
 import com.xingheyuzhuan.shiguangschedule.ui.today.CourseDisplayModel
 import kotlinx.coroutines.CancellationException
@@ -66,6 +88,7 @@ import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import org.koin.compose.viewmodel.koinViewModel
+import platform.Foundation.NSNotificationCenter
 import kotlin.time.Clock
 import shiguangschedule.shared.generated.resources.*
 
@@ -79,7 +102,9 @@ internal fun IosAgendaScreen(
     onSelectionModeChanged: (Boolean) -> Unit,
     overview: IosOverviewActions? = null,
     requestedTodoId: Long? = null,
-    onRequestedTodoOpened: () -> Unit = {}
+    onRequestedTodoOpened: () -> Unit = {},
+    addRequested: Boolean = false,
+    onAddOpened: () -> Unit = {}
 ) {
     val store = cloud.todos
     val data by store.snapshot.collectAsState()
@@ -128,6 +153,8 @@ internal fun IosAgendaScreen(
     }))
     var dayKey by rememberSaveable { mutableStateOf(today.toString()) }
     val day = LocalDate.parse(dayKey)
+    var monthKey by rememberSaveable { mutableStateOf(LocalDate(today.year, today.monthNumber, 1).toString()) }
+    val month = LocalDate.parse(monthKey)
     val notifySelection by rememberUpdatedState(onSelectionModeChanged)
     LaunchedEffect(selected != null) { notifySelection(selected != null) }
     DisposableEffect(Unit) { onDispose { notifySelection(false) } }
@@ -187,10 +214,13 @@ internal fun IosAgendaScreen(
         sortAgendaRows(filtered, sort, descending)
     }
     var courses: List<CourseDisplayModel> = emptyList()
+    var courseStyle = ScheduleGridStyle()
     if (overview != null) {
         val courseViewModel: CalendarCoursesViewModel = koinViewModel()
         val dayCourses by remember(courseViewModel, day) { courseViewModel.observeCourses(day) }.collectAsState(emptyList())
+        val gridStyle by courseViewModel.gridStyle.collectAsState()
         courses = dayCourses
+        courseStyle = gridStyle
         LaunchedEffect(day) {
             if (store.prepareCalendar(day)) cloud.afterTodoEdit()
         }
@@ -205,26 +235,41 @@ internal fun IosAgendaScreen(
     val color = MaterialTheme.colorScheme
     fun openNew() {
         editRequest = AgendaEdit(null, IosTodoDraft(
-            dueDate = dayKey.takeIf { overview != null },
+            dueDate = if (overview != null) dayKey else today.toString(),
             groupId = groupId.takeIf { overview == null && !filterUngrouped }
         ))
+    }
+    LaunchedEffect(addRequested) {
+        if (addRequested) {
+            showTrash = false
+            selected = null
+            editRequest = AgendaEdit(null, IosTodoDraft(dueDate = today.toString()))
+            onAddOpened()
+        }
     }
     fun toggleRow(item: IosTodo) {
         selected = selected.orEmpty().let { if (item.id in it) it - item.id else it + item.id }
     }
     val homeCard: @Composable (IosTodo) -> Unit = { row ->
         AgendaHomeCard(
-            row, selected?.contains(row.id), today, now.time, agendaPrefs.markToday, agendaPrefs.markOverdue,
+            row, selected?.contains(row.id), today, now.time, overview == null && agendaPrefs.markToday, agendaPrefs.markOverdue,
             openSwipe, { openSwipe = it },
             onOpen = { if (selected != null) toggleRow(row) else editRequest = AgendaEdit(row, row.draft) },
             onLongClick = { openSwipe = null; toggleRow(row) },
-            onComplete = { state -> change { store.complete(row.id, state) } },
+            onComplete = { state ->
+                change {
+                    store.complete(row.id, state)
+                    if (state && agendaPrefs.completionSound) {
+                        NSNotificationCenter.defaultCenter.postNotificationName("ChickenDayAgendaCompletionSound", `object` = null)
+                    }
+                }
+            },
             onDelete = { openSwipe = null; askingDelete = listOf(row) },
             onPin = {
                 openSwipe = null
                 change { store.setPinned(row.id, !row.draft.pinned) }
             },
-            showDate = overview == null
+            showDate = overview == null || AgendaTimelineRow.Task(row, dayKey).time != null
         )
     }
     Column(Modifier.fillMaxSize().background(color.background).statusBarsPadding()) {
@@ -247,8 +292,13 @@ internal fun IosAgendaScreen(
                     AgendaIconButton(Res.drawable.agenda_square_dashed, "选择待办", { selected = emptySet() }, background = color.surface)
                 }
                 overview != null -> {
-                    AgendaIconButton(Res.drawable.agenda_cross, "返回", overview.onBack, background = color.surface)
-                    Text("总览", color = color.onSurface, style = MaterialTheme.typography.titleLarge)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AgendaIconButton(Res.drawable.agenda_back, "返回", overview.onBack,
+                            modifier = Modifier.rotate(180f), background = color.surface)
+                        Text("${month.monthNumber}月", Modifier.clickable { dayKey = today.toString() }
+                            .padding(horizontal = 12.dp), color = color.onSurface,
+                            fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                    }
                     AgendaIconButton(Res.drawable.agenda_add_large, "添加新待办事项", ::openNew, background = color.surface)
                 }
                 else -> {
@@ -324,15 +374,23 @@ internal fun IosAgendaScreen(
                 }
                 overview != null -> {
                     item("calendar") {
-                        Box(Modifier.padding(horizontal = 12.dp)) {
-                            AgendaCalendar(day, today, visible, { dayKey = it.toString() }, overview.onBack)
+                        AgendaCalendar(day, today, visible, { dayKey = it.toString() },
+                            { monthKey = it.toString() })
+                    }
+                    if (byTime.isEmpty()) item("empty") {
+                        Column(Modifier.fillMaxWidth().padding(top = 48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Image(painterResource(Res.drawable.agenda_no_task_artwork), null,
+                                Modifier.size(115.dp), colorFilter = ColorFilter.tint(color.primary))
+                            Text("这一天没有安排", fontWeight = FontWeight.Medium, fontSize = 16.sp)
                         }
                     }
                     items(byTime, key = { it.key }) { entry ->
                         when (entry) {
                             is AgendaTimelineRow.Task -> homeCard(entry.item)
                             is AgendaTimelineRow.Course -> Box(Modifier.padding(horizontal = 12.dp)) {
-                                AgendaCourseCard(entry.model, overview.onCourse)
+                                CalendarCourseCard(entry.model, courseStyle) { overview.onCourse(entry.model.course.id) }
                             }
                         }
                     }
@@ -367,7 +425,11 @@ internal fun IosAgendaScreen(
     }
 
     editRequest?.let { request ->
-        IosAgendaEditor(request.item, request.draft, data.groups, today,
+        val item = request.item?.let { old -> data.todos.firstOrNull { it.id == old.id } ?: old }
+        IosAgendaEditor(item, request.draft, data.groups, today,
+            onCompleteChild = { id, checked -> change { store.completeChild(id, checked) } },
+            onExtractText = { inputText = "" },
+            onExtractImage = { photoPicker.pickImage() },
             onDismiss = { editRequest = null },
             onSendCalendar = request.item?.takeIf { it.dueDate != null }?.let { row -> { sendCalendar(listOf(row)) } },
             onSave = { draft, children ->
@@ -435,8 +497,6 @@ internal fun IosAgendaScreen(
             editingGroups = false
         },
         onTrash = { editingGroups = false; showTrash = true },
-        onText = { editingGroups = false; inputText = "" },
-        onPhoto = { editingGroups = false; photoPicker.pickImage() },
         save = { group, name -> change { store.saveGroup(group?.id, name, group?.color ?: 0L) } },
         delete = { id -> change { store.deleteGroup(id) } },
         move = { id, step -> change { store.moveGroup(id, step) } })
@@ -494,53 +554,89 @@ private sealed interface AgendaTimelineRow {
 }
 
 @Composable
-private fun AgendaCourseCard(model: CourseDisplayModel, open: (String) -> Unit) {
-    Card(Modifier.fillMaxWidth().clickable { open(model.course.id) }) {
-        Column(Modifier.padding(14.dp)) {
-            Text(formatCourseNameForDisplay(model.course.name), style = MaterialTheme.typography.titleMedium)
-            val time = listOfNotNull(model.startTime, model.endTime).joinToString("–")
-            val details = listOf(time, model.course.position, model.course.teacher).filter(String::isNotBlank)
-            if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-        }
+private fun AgendaCalendar(
+    selected: LocalDate,
+    today: LocalDate,
+    todos: List<IosTodo>,
+    onSelect: (LocalDate) -> Unit,
+    onMonthChange: (LocalDate) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val days = stringArrayResource(Res.array.week_days_short_names)
+    val initialMonth = remember { LocalDate(today.year, today.monthNumber, 1) }
+    val pager = rememberPagerState(initialPage = 500) { 1000 }
+    LaunchedEffect(selected) {
+        val target = 500 + (selected.year - initialMonth.year) * 12 + selected.monthNumber - initialMonth.monthNumber
+        if (target in 0..999 && pager.currentPage != target) pager.animateScrollToPage(target)
     }
-}
+    LaunchedEffect(pager.currentPage) {
+        onMonthChange(initialMonth.plus(pager.currentPage - 500, DateTimeUnit.MONTH))
+    }
 
-@Composable
-private fun AgendaCalendar(selected: LocalDate, today: LocalDate, todos: List<IosTodo>,
-                           onSelect: (LocalDate) -> Unit, onBack: () -> Unit) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val first = LocalDate(selected.year, selected.monthNumber, 1)
-    val start = if (expanded) first.plus(1 - first.dayOfWeek.isoDayNumber, DateTimeUnit.DAY)
-    else selected.plus(1 - selected.dayOfWeek.isoDayNumber, DateTimeUnit.DAY)
-    val dates = remember(start, expanded) { List(if (expanded) 42 else 7) { start.plus(it, DateTimeUnit.DAY) } }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically) {
-        TextButton({ onSelect(selected.plus(-1, if (expanded) DateTimeUnit.MONTH else DateTimeUnit.WEEK)) }) { Text("上一页") }
-        TextButton({ expanded = !expanded }) { Text("${selected.year}年${selected.monthNumber}月") }
-        TextButton({ onSelect(selected.plus(1, if (expanded) DateTimeUnit.MONTH else DateTimeUnit.WEEK)) }) { Text("下一页") }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        "一二三四五六日".forEach { Text(it.toString(), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
-    }
-    for (week in dates.chunked(7)) Row(Modifier.fillMaxWidth()) {
-        week.forEach { date ->
-            val hasTasks = todos.any { it.covers(date.toString()) }
-            val color = if (date == selected) MaterialTheme.colorScheme.primary
-            else if (date.month != selected.month) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface
-            TextButton(onClick = { onSelect(date) }, modifier = Modifier.weight(1f)) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(date.dayOfMonth.toString(), color = color)
-                    if (hasTasks) Text("•", color = color, style = MaterialTheme.typography.labelSmall)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            days.forEach { day ->
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(day, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.onSurface.copy(alpha = .5f))
                 }
             }
         }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onBack) { Text("日程首页") }
-        Text(selected.toString(), style = MaterialTheme.typography.labelLarge)
-        TextButton({ onSelect(today) }) { Text("今天") }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val singleRow = (maxWidth - 24.dp - 48.dp) / 7
+            val density = LocalDensity.current
+            val rowOffset = with(density) { (singleRow + 8.dp).toPx() }
+            val limit = rowOffset * 5
+            var drag by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+            val change = rememberDraggableState { delta -> drag = (drag + delta).coerceIn(0f, limit) }
+            val expandedHeight = with(density) { drag.toDp() }
+            HorizontalPager(
+                state = pager,
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                pageSpacing = 24.dp,
+                modifier = Modifier.height(singleRow + expandedHeight).clipToBounds()
+                    .draggable(change, Orientation.Vertical, onDragStopped = {
+                        drag = if (drag > limit / 2f) limit else 0f
+                    }),
+                verticalAlignment = Alignment.Top
+            ) { page ->
+                val month = initialMonth.plus(page - 500, DateTimeUnit.MONTH)
+                val first = month.plus(1 - month.dayOfWeek.isoDayNumber, DateTimeUnit.DAY)
+                val dates = remember(first) { List(42) { first.plus(it, DateTimeUnit.DAY) } }
+                val selectedRow = (dates.indexOf(selected).coerceAtLeast(0) / 7)
+                val weeks = dates.chunked(7)
+                val firstRow = if (drag == 0f) selectedRow else 0
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (week in weeks.drop(firstRow)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (date in week) {
+                                val picked = date == selected
+                                val background = when {
+                                    picked -> colors.primary
+                                    date == today -> colors.onSurface.copy(alpha = .05f).compositeOver(colors.background)
+                                    else -> Color.Transparent
+                                }
+                                Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp).clip(CircleShape)
+                                    .background(background).clickable { onSelect(date) }, contentAlignment = Alignment.Center
+                                ) {
+                                    Text(date.dayOfMonth.toString(), fontSize = 14.sp, color = when {
+                                        picked -> colors.onPrimary
+                                        date.month == month.month -> colors.onSurface
+                                        else -> colors.onSurface.copy(alpha = .5f)
+                                    })
+                                    if (!picked && todos.any { it.covers(date.toString()) }) {
+                                        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(4.dp)
+                                            .background(colors.primary, CircleShape))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -554,8 +650,6 @@ private fun AgendaGroupEditor(
     dismiss: () -> Unit,
     onFilter: (Long?) -> Unit,
     onTrash: () -> Unit,
-    onText: () -> Unit,
-    onPhoto: () -> Unit,
     save: (IosAgendaGroup?, String) -> Unit,
     delete: (Long) -> Unit,
     move: (Long, Int) -> Unit
@@ -620,10 +714,6 @@ private fun AgendaGroupEditor(
             }
             Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = color.surface)) {
                 AgendaMenuRow("最近删除       $deletedCount", Res.drawable.agenda_trash, onClick = onTrash)
-            }
-            Row {
-                TextButton(onText) { Text("文字识别") }
-                TextButton(onPhoto) { Text("图片识别") }
             }
         }
     }

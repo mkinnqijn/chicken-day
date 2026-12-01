@@ -36,9 +36,16 @@ private val dayCloud by lazy {
 
 private val openAgenda = MutableStateFlow(false)
 private val agendaTodoToOpen = MutableStateFlow<Long?>(null)
+private val agendaAddRequested = MutableStateFlow(false)
 
 fun openTodayTodoPage() {
     agendaTodoToOpen.value = null
+    openAgenda.value = true
+}
+
+fun openTodayTodoAdd() {
+    agendaTodoToOpen.value = null
+    agendaAddRequested.value = true
     openAgenda.value = true
 }
 
@@ -57,6 +64,7 @@ fun MainViewController() = run {
         val status by cloud.status.collectAsState()
         val agendaRequested by openAgenda.collectAsState()
         val requestedTodo by agendaTodoToOpen.collectAsState()
+        val addRequested by agendaAddRequested.collectAsState()
         val dark = when (settings.themeMode) {
             AppThemeMode.FOLLOW_SYSTEM -> isSystemInDarkTheme()
             AppThemeMode.LIGHT -> false
@@ -69,7 +77,8 @@ fun MainViewController() = run {
             App(openAgenda = agendaRequested, onAgendaOpened = { openAgenda.value = false },
                 agenda = { selection ->
                     IosAgendaScreen(cloud, onSelectionModeChanged = selection, requestedTodoId = requestedTodo,
-                        onRequestedTodoOpened = { agendaTodoToOpen.value = null })
+                        onRequestedTodoOpened = { agendaTodoToOpen.value = null },
+                        addRequested = addRequested, onAddOpened = { agendaAddRequested.value = false })
                 },
                 overview = { course, back, selection ->
                     IosAgendaScreen(cloud, onSelectionModeChanged = selection, overview = IosOverviewActions(course, back))

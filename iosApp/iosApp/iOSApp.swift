@@ -1,3 +1,4 @@
+import AudioToolbox
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -5,12 +6,23 @@ import WidgetKit
 
 final class ScheduleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     private var widgetObserver: NSObjectProtocol?
+    private var completionObserver: NSObjectProtocol?
+    private var completionSound: SystemSoundID = 0
 
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        if let url = Bundle.main.url(forResource: "agenda-complete", withExtension: "wav"),
+           AudioServicesCreateSystemSoundID(url as CFURL, &completionSound) == kAudioServicesNoError {
+            completionObserver = NotificationCenter.default.addObserver(
+                forName: Notification.Name("ChickenDayAgendaCompletionSound"), object: nil, queue: .main
+            ) { [weak self] _ in
+                guard let self else { return }
+                AudioServicesPlaySystemSound(self.completionSound)
+            }
+        }
 
         if Bundle.main.object(forInfoDictionaryKey: "ScheduleAppGroup") is String {
             widgetObserver = NotificationCenter.default.addObserver(
@@ -20,6 +32,7 @@ final class ScheduleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
             ) { _ in
                 WidgetCenter.shared.reloadAllTimelines()
             }
+            WidgetCenter.shared.reloadAllTimelines()
         }
         return true
     }
@@ -33,9 +46,9 @@ final class ScheduleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
     }
 
     deinit {
-        if let widgetObserver {
-            NotificationCenter.default.removeObserver(widgetObserver)
-        }
+        if let widgetObserver { NotificationCenter.default.removeObserver(widgetObserver) }
+        if let completionObserver { NotificationCenter.default.removeObserver(completionObserver) }
+        if completionSound != 0 { AudioServicesDisposeSystemSoundID(completionSound) }
     }
 }
 

@@ -66,40 +66,95 @@ private struct TodayTodoWidget: Widget {
 
 private struct TodoWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var colorScheme
     let entry: TodoEntry
+
+    private let accent = Color(red: 43 / 255, green: 127 / 255, blue: 1)
+    private let overdue = Color(red: 251 / 255, green: 44 / 255, blue: 54 / 255)
+    private var large: Bool { family == .systemLarge }
+    private var background: Color {
+        colorScheme == .dark ? Color(red: 27 / 255, green: 28 / 255, blue: 29 / 255) : .white
+    }
 
     var body: some View {
         if #available(iOSApplicationExtension 17.0, *) {
-            content.containerBackground(.fill.tertiary, for: .widget)
+            content.containerBackground(for: .widget) { background }
         } else {
-            content.padding(12).background(.background)
+            content.padding(12).background(background)
         }
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("今日待办").font(.headline)
-            if entry.sections.isEmpty { Text("暂无待办").font(.caption).foregroundStyle(.secondary) }
-            ForEach(entry.sections.prefix(family == .systemLarge ? 4 : 2)) { section in
-                Text(section.title).font(.caption2).foregroundStyle(section.id.isEmpty ? Color.orange : Color.secondary)
-                ForEach(section.items.prefix(family == .systemLarge ? 4 : 2)) { item in
+        VStack(alignment: .leading, spacing: large ? 7 : 4) {
+            HStack(spacing: 0) {
+                Text("待办事项").font(.system(size: large ? 22 : 19, weight: .semibold))
+                Spacer(minLength: 0)
+                if family != .systemSmall {
+                    Link(destination: URL(string: "chickenday://agenda?action=add")!) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(accent)
+                            .frame(width: 30, height: 26)
+                    }
+                    .accessibilityLabel("添加新待办事项")
+                }
+            }
+            if entry.sections.isEmpty {
+                Text("暂无待办").font(.system(size: 14)).foregroundStyle(.secondary)
+            }
+            ForEach(visibleSections, id: \.section.id) { entry in
+                let section = entry.section
+                HStack {
+                    Text(section.title)
+                        .foregroundStyle(section.id.isEmpty ? overdue : Color.secondary)
+                    Spacer(minLength: 0)
+                    Text("\(section.items.filter { !$0.completed }.count)")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.system(size: large ? 14 : 12, weight: .medium))
+                ForEach(entry.rows) { item in
                     Link(destination: URL(string: "chickenday://agenda?todo=\(item.id)")!) {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             Image(systemName: item.completed ? "checkmark.circle.fill" : "circle")
-                            Text(item.title).lineLimit(1).strikethrough(item.completed)
+                                .font(.system(size: 20, weight: .medium))
+                                .foregroundStyle(item.completed ? accent : Color.secondary.opacity(0.45))
+                            Text(item.title)
+                                .font(.system(size: large ? 16 : 14)).lineLimit(1)
+                                .foregroundStyle(item.completed ? Color.secondary : Color.primary)
+                                .strikethrough(item.completed)
                             Spacer(minLength: 0)
-                            if family != .systemSmall, let time = item.startTime {
-                                Text(time.prefix(5)).foregroundStyle(.secondary)
+                            if family != .systemSmall, let start = item.startTime {
+                                let time = item.endTime.map { String(start.prefix(5)) + "–" + String($0.prefix(5)) }
+                                    ?? String(start.prefix(5))
+                                Text(time).font(.system(size: large ? 14 : 12)).foregroundStyle(.secondary)
                             }
                         }
-                        .font(.caption)
+                        .frame(minHeight: large ? 30 : 24)
                     }
+                    if item.id != entry.rows.last?.id { Divider().padding(.leading, 28) }
                 }
             }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .widgetURL(URL(string: "chickenday://agenda"))
+    }
+
+    private struct VisibleSection {
+        let section: AgendaWidgetSection
+        let rows: [AgendaWidgetItem]
+    }
+
+    private var visibleSections: [VisibleSection] {
+        var remaining = large ? 6 : 2
+        var visible: [VisibleSection] = []
+        for section in entry.sections where remaining > 0 {
+            let rows = Array(section.items.prefix(remaining))
+            guard !rows.isEmpty else { continue }
+            visible.append(VisibleSection(section: section, rows: rows))
+            remaining -= rows.count
+        }
+        return visible
     }
 }
 
