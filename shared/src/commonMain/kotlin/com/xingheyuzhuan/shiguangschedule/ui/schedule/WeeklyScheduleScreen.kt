@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,7 +43,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import com.xingheyuzhuan.shiguangschedule.Destination
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
@@ -59,15 +62,12 @@ import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.ScheduleGridSty
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.ScheduleGridViewState
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.WeekSelectorBottomSheet
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.rememberScheduleGridState
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.DayOfWeek
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
 import kotlinx.datetime.plus
-import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -81,9 +81,7 @@ import shiguangschedule.shared.generated.resources.title_current_week
 import shiguangschedule.shared.generated.resources.title_semester_not_set
 import shiguangschedule.shared.generated.resources.title_vacation
 import shiguangschedule.shared.generated.resources.title_vacation_until_start
-import kotlin.time.Clock
-
-private const val INFINITE_PAGER_CENTER = Int.MAX_VALUE / 2
+import kotlin.time.Duration.Companion.minutes
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -94,37 +92,30 @@ fun WeeklyScheduleScreen(
     viewModel: WeeklyScheduleViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-    val today = remember {
-        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-    }
+    val weekContext by viewModel.weekContext.collectAsStateWithLifecycle()
+    val weekCalendar = weekContext.calendar
 
     val coroutineScope = rememberCoroutineScope()
     val snackbarMsg = stringResource(Res.string.snackbar_add_course_within_semester)
 
-    val pagerState = rememberPagerState(
-        initialPage = INFINITE_PAGER_CENTER,
-        pageCount = { Int.MAX_VALUE }
-    )
-
-    fun getPreviousOrSameDay(date: LocalDate, targetDayOfWeek: DayOfWeek): LocalDate {
-        var current = date
-        while (current.dayOfWeek != targetDayOfWeek) {
-            current = current.plus(-1, DateTimeUnit.DAY)
-        }
-        return current
+    // The ViewModel survives navigation, while a new app process gets a fresh position.
+    val pagerState = remember(viewModel) {
+        PagerState(currentPage = viewModel.browsedPage, pageCount = { Int.MAX_VALUE })
     }
 
-    LaunchedEffect(pagerState.currentPage, uiState.firstDayOfWeek) {
+    LaunchedEffect(pagerState, viewModel) {
         snapshotFlow { pagerState.currentPage }
-            .distinctUntilChanged()
-            .collect { pageIndex ->
-                val offsetWeeks = (pageIndex - INFINITE_PAGER_CENTER).toLong()
-                val firstDay = DayOfWeek(uiState.firstDayOfWeek)
-                val thisMonday = getPreviousOrSameDay(today, firstDay)
-                val targetMonday = thisMonday.plus(offsetWeeks * 7, DateTimeUnit.DAY)
-                viewModel.updatePagerDate(targetMonday)
+            .collect(viewModel::browsePage)
+    }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, viewModel) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                viewModel.refreshCurrentDate()
+                delay(1.minutes)
             }
+        }
     }
 
     var showWeekSelector by remember { mutableStateOf(false) }
@@ -271,10 +262,8 @@ fun WeeklyScheduleScreen(
                 userScrollEnabled = !isGridHolding
             ) { pageIndex ->
 
-                val pageMondayDate = remember(pageIndex, uiState.firstDayOfWeek) {
-                    val offsetWeeks = (pageIndex - INFINITE_PAGER_CENTER).toLong()
-                    val firstDay = DayOfWeek(uiState.firstDayOfWeek)
-                    getPreviousOrSameDay(today, firstDay).plus(offsetWeeks * 7, DateTimeUnit.DAY)
+                val pageMondayDate = remember(pageIndex, weekCalendar.pagerAnchor) {
+                    weekCalendar.dateAtPage(pageIndex)
                 }
 
                 val pageYearString = remember(pageMondayDate) {
@@ -290,9 +279,9 @@ fun WeeklyScheduleScreen(
                     }
                 }
 
-                val pageTodayIndex = remember(pageMondayDate) {
+                val pageTodayIndex = remember(pageMondayDate, weekCalendar.today) {
                     val weekDates = (0..6).map { pageMondayDate.plus(it.toLong(), DateTimeUnit.DAY) }
-                    weekDates.indexOf(today)
+                    weekDates.indexOf(weekCalendar.today)
                 }
 
                 val pageCourses = uiState.courseCache[pageMondayDate.toString()] ?: emptyList()
@@ -479,10 +468,8 @@ fun WeeklyScheduleScreen(
             currentWeek = uiState.currentWeekNumber ?: 1,
             selectedWeek = uiState.weekIndexInPager ?: (uiState.currentWeekNumber ?: 1),
             onWeekSelected = { week ->
-                val currentWeekAtPage = uiState.weekIndexInPager ?: 1
-                val offset = week - currentWeekAtPage
-                coroutineScope.launch {
-                    pagerState.animateScrollToPage(pagerState.currentPage + offset)
+                weekCalendar.pageForWeek(week)?.let { page ->
+                    coroutineScope.launch { pagerState.animateScrollToPage(page) }
                 }
                 showWeekSelector = false
             },

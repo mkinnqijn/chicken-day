@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableConfig
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWithWeeks
 import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeSlot
-import com.xingheyuzhuan.shiguangschedule.data.model.AppSettingsModel
 import com.xingheyuzhuan.shiguangschedule.data.model.ScheduleGridStyle
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.CourseTableRepository
@@ -15,13 +14,16 @@ import com.xingheyuzhuan.shiguangschedule.ui.schedule.components.ScheduleGridSty
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleModeProto
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
@@ -67,7 +69,6 @@ data class WeeklyScheduleUiState(
     val firstDayOfWeek: Int = DayOfWeek.MONDAY.isoDayNumber,
     val weekIndexInPager: Int? = null,
     val currentWeekNumber: Int? = null,
-    val pagerMondayDate: LocalDate = getTodayLocalDate().startOfWeek(DayOfWeek.MONDAY),
     val currentSectionIndex: Int = -1,
     val daysUntilStart: Long = 0,
     val floatingCourse: CourseWithWeeks? = null,
@@ -99,16 +100,6 @@ private fun getCurrentLocalTime(): LocalTime {
 }
 
 /**
- * 辅助扩展：计算当前日期所在周的起始日期（周一/周日等）
- */
-private fun LocalDate.startOfWeek(firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY): LocalDate {
-    val dayOfWeek = this.dayOfWeek.isoDayNumber
-    val targetIso = firstDayOfWeek.isoDayNumber
-    val diff = (dayOfWeek - targetIso + 7) % 7
-    return this.minus(diff, DateTimeUnit.DAY)
-}
-
-/**
  * 辅助函数：格式化 LocalTime 为 HH:mm 格式
  */
 private fun LocalTime.formatToHHmm(): String {
@@ -129,33 +120,48 @@ class WeeklyScheduleViewModel(
     private val _uiState = MutableStateFlow(WeeklyScheduleUiState())
     val uiState: StateFlow<WeeklyScheduleUiState> = _uiState.asStateFlow()
 
-    private val _pagerMondayDate = MutableStateFlow(
-        getTodayLocalDate().startOfWeek(DayOfWeek.MONDAY)
-    )
+    private val today = MutableStateFlow(getTodayLocalDate())
+    private val weekBrowsing = ScheduleWeekBrowsing()
+    internal val browsedPage get() = weekBrowsing.page.value
 
     private val appSettingsFlow = appSettingsRepository.getAppSettings()
     private val styleFlow = styleSettingsRepository.styleFlow
 
-    private val courseTableConfigFlow = appSettingsFlow.flatMapLatest { settings ->
-        val tableId = settings.currentCourseTableId
-        if (tableId.isNotEmpty()) {
-            appSettingsRepository.getCourseTableConfigFlow(tableId)
-        } else {
-            flowOf(null)
+    private val courseTableConfigFlow = appSettingsFlow
+        .map { it.currentCourseTableId }
+        .distinctUntilChanged()
+        .flatMapLatest { tableId ->
+            if (tableId.isNotEmpty()) {
+                appSettingsRepository.getCourseTableConfigFlow(tableId)
+            } else {
+                flowOf(null)
+            }
         }
+
+    internal val weekContext = combine(courseTableConfigFlow, today) { config, date ->
+        val calendar = weekBrowsing.calendar(
+            today = date,
+            firstDayOfWeek = config?.let { DayOfWeek(it.firstDayOfWeek) } ?: DayOfWeek.MONDAY,
+            semesterStart = config?.semesterStartDate?.let { LocalDate.parse(it) },
+            tableId = config?.courseTableId
+        )
+        ScheduleWeekContext(config, calendar)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        ScheduleWeekContext(null, ScheduleWeekCalendar(today.value))
+    )
+
+    private val displayedWeekFlow = combine(weekContext, weekBrowsing.page) { (config, calendar), page ->
+        DisplayedScheduleWeek(config, calendar, calendar.dateAtPage(page))
     }
 
     private val timeSlotsFlow = combine(
         appSettingsFlow,
-        _pagerMondayDate
-    ) { settings, pagerDate ->
-        val tableId = settings.currentCourseTableId
-        val today = getTodayLocalDate()
-        val currentWeekMonday = today.startOfWeek(DayOfWeek.MONDAY)
-        val isCurrentWeek = pagerDate == currentWeekMonday
-        val targetDateForSidebar = if (isCurrentWeek) today else pagerDate
-        tableId to targetDateForSidebar
-    }.flatMapLatest { (tableId, targetDate) ->
+        displayedWeekFlow
+    ) { settings, week ->
+        settings.currentCourseTableId to week.dateForTimeSlots(week.start)
+    }.distinctUntilChanged().flatMapLatest { (tableId, targetDate) ->
         if (tableId.isNotEmpty()) {
             timeScheduleRepository.observeEffectiveTimeSlots(tableId, targetDate)
         } else {
@@ -164,31 +170,23 @@ class WeeklyScheduleViewModel(
     }
 
     private val currentCoursesFlow = combine(
-        _pagerMondayDate,
+        displayedWeekFlow,
         appSettingsFlow,
-        courseTableConfigFlow,
         styleFlow
-    ) { date, settings, config, style ->
+    ) { week, settings, style ->
         val tableId = settings.currentCourseTableId
+        val config = week.config
         val mode = style.toComposedStyle().scheduleMode
 
-        if (config != null && tableId.isNotEmpty()) {
+        if (config != null && config.courseTableId == tableId) {
             val window = listOf(
-                date.minus(1, DateTimeUnit.WEEK),
-                date,
-                date.plus(1, DateTimeUnit.WEEK)
+                week.start.minus(1, DateTimeUnit.WEEK),
+                week.start,
+                week.start.plus(1, DateTimeUnit.WEEK)
             )
 
-            val today = getTodayLocalDate()
-            val currentWeekMonday = today.startOfWeek(DayOfWeek.MONDAY)
-
             combine(window.map { day ->
-                val pageWeekNum = appSettingsRepository.getWeekIndexAtDate(
-                    targetDate = day,
-                    startDateStr = config.semesterStartDate,
-                    firstDayOfWeekInt = config.firstDayOfWeek
-                )
-
+                val pageWeekNum = week.calendar.weekNumberAt(day)
                 val isWithinSemester = pageWeekNum != null && pageWeekNum in 1..config.semesterTotalWeeks
 
                 val coursesFlow = if (settings.showNonCurrentWeekCourses && isWithinSemester) {
@@ -197,21 +195,18 @@ class WeeklyScheduleViewModel(
                     courseTableRepository.getCoursesWithWeeksByDate(tableId, day, config)
                 }
 
-                val isCurrentWeekWindow = day == currentWeekMonday
-                val targetDateForSlots = if (isCurrentWeekWindow) today else day
-                val daySlotsFlow = timeScheduleRepository.observeEffectiveTimeSlots(tableId, targetDateForSlots)
+                val daySlotsFlow = timeScheduleRepository.observeEffectiveTimeSlots(
+                    tableId, week.dateForTimeSlots(day)
+                )
 
                 combine(coursesFlow, daySlotsFlow) { courses, daySlots ->
                     val selectedWeekNumber = pageWeekNum ?: -1
                     val mergedCourses = mergeCourses(courses, daySlots, selectedWeekNumber, mode)
-                    val semesterStartDate = config.semesterStartDate?.let { startDate ->
-                        runCatching { LocalDate.parse(startDate) }.getOrNull()
-                    }
                     val coursesWithHolidayState = mergedCourses.map { block ->
                         block.copy(
                             isHoliday = isCourseDateSkipped(
                                 skippedDates = settings.skippedDates,
-                                semesterStartDate = semesterStartDate,
+                                semesterStartDate = week.calendar.semesterStart,
                                 selectedWeekNumber = selectedWeekNumber,
                                 courseDay = block.day,
                                 firstDayOfWeek = config.firstDayOfWeek
@@ -228,33 +223,12 @@ class WeeklyScheduleViewModel(
 
     init {
         viewModelScope.launch {
-            val configAndTimeFlow = combine(
-                appSettingsFlow,
-                courseTableConfigFlow,
-                styleFlow,
-                _pagerMondayDate
-            ) { settings, config, style, mondayDate ->
-                ScheduleConfigPackage(settings, config, style, mondayDate)
-            }
-
-            combine(configAndTimeFlow, currentCoursesFlow, timeSlotsFlow) { configPkg, cache, timeSlots ->
-                val config = configPkg.config
-                val startDate = config?.semesterStartDate?.let { LocalDate.parse(it) }
-                val firstDayOfWeekInt = config?.firstDayOfWeek ?: DayOfWeek.MONDAY.isoDayNumber
+            combine(displayedWeekFlow, styleFlow, currentCoursesFlow, timeSlotsFlow) { week, style, cache, timeSlots ->
+                val config = week.config
+                val calendar = week.calendar
+                val startDate = calendar.semesterStart
                 val totalWeeks = config?.semesterTotalWeeks ?: 20
-                val today = getTodayLocalDate()
-
-                val currentWeekNum = appSettingsRepository.getWeekIndexAtDate(
-                    targetDate = today,
-                    startDateStr = config?.semesterStartDate,
-                    firstDayOfWeekInt = firstDayOfWeekInt
-                )
-
-                val weekIndex = appSettingsRepository.getWeekIndexAtDate(
-                    targetDate = configPkg.mondayDate,
-                    startDateStr = config?.semesterStartDate,
-                    firstDayOfWeekInt = firstDayOfWeekInt
-                )
+                val today = calendar.today
 
                 val currentSectionIndex = calculateCurrentSectionIndex(timeSlots)
 
@@ -262,24 +236,23 @@ class WeeklyScheduleViewModel(
                     today.daysUntil(startDate).toLong()
                 } else 0L
 
-                val currentWeekCourses = cache[configPkg.mondayDate.toString()] ?: emptyList()
-                fixInvalidCourseColors(currentWeekCourses.flatMap { it.courses }, configPkg.style)
+                val currentWeekCourses = cache[week.start.toString()] ?: emptyList()
+                fixInvalidCourseColors(currentWeekCourses.flatMap { it.courses }, style)
 
                 val previousState = _uiState.value
 
                 WeeklyScheduleUiState(
-                    style = configPkg.style,
+                    style = style,
                     showWeekends = config?.showWeekends ?: false,
                     totalWeeks = totalWeeks,
                     courseCache = cache,
-                    currentMergedCourses = cache[configPkg.mondayDate.toString()] ?: emptyList(),
+                    currentMergedCourses = currentWeekCourses,
                     timeSlots = timeSlots,
                     isSemesterSet = startDate != null,
                     semesterStartDate = startDate,
-                    firstDayOfWeek = firstDayOfWeekInt,
-                    weekIndexInPager = weekIndex,
-                    currentWeekNumber = currentWeekNum,
-                    pagerMondayDate = configPkg.mondayDate,
+                    firstDayOfWeek = calendar.firstDayOfWeek.isoDayNumber,
+                    weekIndexInPager = calendar.weekNumberAt(week.start),
+                    currentWeekNumber = calendar.currentWeekNumber,
                     currentSectionIndex = currentSectionIndex,
                     daysUntilStart = daysUntil,
                     floatingCourse = previousState.floatingCourse,
@@ -310,7 +283,13 @@ class WeeklyScheduleViewModel(
         return -1
     }
 
-    fun updatePagerDate(newDate: LocalDate) = _pagerMondayDate.update { newDate }
+    internal fun browsePage(page: Int) {
+        weekBrowsing.browsePage(page)
+    }
+
+    internal fun refreshCurrentDate() {
+        today.value = getTodayLocalDate()
+    }
 
     fun switchCourseTable(tableId: String) {
         viewModelScope.launch {
@@ -778,9 +757,16 @@ class WeeklyScheduleViewModel(
     }
 }
 
-private data class ScheduleConfigPackage(
-    val settings: AppSettingsModel,
+internal data class ScheduleWeekContext(
     val config: CourseTableConfig?,
-    val style: ScheduleGridStyle,
-    val mondayDate: LocalDate
+    val calendar: ScheduleWeekCalendar
 )
+
+private data class DisplayedScheduleWeek(
+    val config: CourseTableConfig?,
+    val calendar: ScheduleWeekCalendar,
+    val start: LocalDate
+) {
+    fun dateForTimeSlots(weekStart: LocalDate): LocalDate =
+        if (weekStart == calendar.currentWeekStart) calendar.today else weekStart
+}
