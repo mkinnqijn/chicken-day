@@ -131,6 +131,14 @@ internal class IosTodoStore(private val path: String) : SyncSql {
         return identity
     }
 
+    suspend fun setPinned(id: Long, pinned: Boolean) {
+        transaction { sql ->
+            if (sql.liveTodo(id) == null) return@transaction
+            sql.execute("UPDATE todo_items SET isPinned=? WHERE id=?", listOf(pinned.sqlValue(), id))
+        }
+        refresh()
+    }
+
     suspend fun complete(id: Long, completed: Boolean) {
         transaction { sql ->
             val row = sql.liveTodo(id) ?: return@transaction

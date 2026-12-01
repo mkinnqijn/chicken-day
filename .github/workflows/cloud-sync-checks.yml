@@ -58,10 +58,18 @@ jobs:
           "$RUNNER_TEMP/widget-snapshot-tests"
       - name: Package iOS simulator and unsigned device builds
         if: github.ref_name == 'codex/ios-feature-parity'
+        env:
+          CHICKEN_SUPABASE_URL: ${{ vars.CHICKEN_SUPABASE_URL }}
+          CHICKEN_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CHICKEN_SUPABASE_PUBLISHABLE_KEY }}
         run: |
+          if [[ -n "$CHICKEN_SUPABASE_URL" || -n "$CHICKEN_SUPABASE_PUBLISHABLE_KEY" ]]; then
+            [[ "$CHICKEN_SUPABASE_URL" == https://* && "$CHICKEN_SUPABASE_PUBLISHABLE_KEY" == sb_publishable_* ]]
+          fi
           xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
             -configuration Debug -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/chicken-day-device" CODE_SIGNING_ALLOWED=NO build
+            -derivedDataPath "$RUNNER_TEMP/chicken-day-device" CODE_SIGNING_ALLOWED=NO \
+            "CHICKEN_SUPABASE_URL=$CHICKEN_SUPABASE_URL" \
+            "CHICKEN_SUPABASE_PUBLISHABLE_KEY=$CHICKEN_SUPABASE_PUBLISHABLE_KEY" build
           simulator="$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app"
           device="$RUNNER_TEMP/chicken-day-device/Build/Products/Debug-iphoneos/ChickenDay.app"
           test -d "$device/PlugIns/ShiguangWidgets.appex"

@@ -1,13 +1,9 @@
 package com.xingheyuzhuan.shiguangschedule
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.window.ComposeUIViewController
 import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaScreen
 import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaSettings
@@ -23,6 +19,8 @@ import com.xingheyuzhuan.shiguangschedule.data.model.AppThemeMode
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.ui.components.platformShareFile
 import com.xingheyuzhuan.shiguangschedule.ui.theme.ShiguangScheduleTheme
+import com.xingheyuzhuan.shiguangschedule.ui.theme.ChickenDaySettingsToggle
+import com.xingheyuzhuan.shiguangschedule.ui.theme.iosChickenDayColors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -65,8 +63,7 @@ fun MainViewController() = run {
             AppThemeMode.DARK -> true
         }
         val scheme = remember(dark, settings.customDarkPrimary, settings.customLightPrimary) {
-            if (dark) darkColorScheme(primary = Color(settings.customDarkPrimary))
-            else lightColorScheme(primary = Color(settings.customLightPrimary))
+            iosChickenDayColors(dark, if (dark) settings.customDarkPrimary else settings.customLightPrimary)
         }
         ShiguangScheduleTheme(scheme, dark) {
             App(openAgenda = agendaRequested, onAgendaOpened = { openAgenda.value = false },
@@ -78,7 +75,6 @@ fun MainViewController() = run {
                     IosAgendaScreen(cloud, onSelectionModeChanged = selection, overview = IosOverviewActions(course, back))
                 },
                 todoSettings = {
-                    IosAgendaSettings(cloud)
                     CloudSettings(cloud.account, status, cloud::syncNow, cloud::logout,
                         backupAvailable = { cloud.backupAvailable }, exportBackup = {
                             platformShareFile(cloud.backupPath.toString(), "application/zip")
@@ -87,7 +83,8 @@ fun MainViewController() = run {
                             withContext(Dispatchers.IO) { FileSystem.SYSTEM.writeAtomically(file, bytes) }
                             platformShareFile(file.toString(), "application/json")
                         })
-                }, settingsSwitch = { checked, toggle -> Switch(checked, toggle) })
+                    IosAgendaSettings(cloud)
+                }, settingsSwitch = { checked, toggle -> ChickenDaySettingsToggle(checked, toggle) })
         }
     }
 }

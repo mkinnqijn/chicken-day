@@ -3,6 +3,7 @@ package com.xingheyuzhuan.shiguangschedule.cloud
 import androidx.sqlite.driver.NativeSQLiteDriver
 import androidx.sqlite.execSQL
 import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaCalendarExporter
+import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaPreferences
 import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaNotifications
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
@@ -52,6 +53,7 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
     private val pending = Channel<Unit>(Channel.CONFLATED)
     private val lock = Mutex()
     private val agendaNotifications = IosAgendaNotifications()
+    val agendaPreferences = IosAgendaPreferences()
     val agendaCalendar = IosAgendaCalendarExporter()
     val agendaBackup = IosAgendaBackup(todos)
     private val agendaUpdates = Mutex()
