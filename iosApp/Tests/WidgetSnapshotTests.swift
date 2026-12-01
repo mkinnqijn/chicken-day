@@ -34,6 +34,9 @@ struct WidgetSnapshotTests {
         let sections = AgendaWidgetSection.make(items: payload.items, at: now, calendar: calendar,
                                                 showOverdue: payload.showOverdue, overdueLimit: payload.overdueLimit)
         expect(sections.map(\.id) == ["", "2026-11-30", "2026-12-01"], "Agenda sections cover overdue, today and upcoming")
+        expect(sections.map(\.title) == ["已过期", "今天 11/30", "明天 12/1"], "Agenda headers use Android's date labels")
+        expect(sections.map(\.totalCount) == [2, 1, 1], "Section totals exclude completed and include hidden overdue rows")
+        expect(WidgetDate.courseWidgetLabel(now, calendar: calendar) == "11.30 周一", "Course headers show the date and weekday")
         expect(sections.map { $0.items.map(\.id) } == [[2], [3, 5], [4]], "Agenda rows honor completion and overdue limits")
         let hidden = AgendaWidgetSection.make(items: payload.items, at: now, calendar: calendar)
         expect(hidden.flatMap(\.items).map(\.id) == [3, 5, 4], "Overdue items are hidden by default")

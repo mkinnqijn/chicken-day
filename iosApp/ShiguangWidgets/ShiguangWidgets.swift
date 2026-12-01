@@ -23,10 +23,21 @@ private struct TodoProvider: TimelineProvider {
     func placeholder(in context: Context) -> TodoEntry {
         let now = Date()
         let calendar = WidgetDate.calendar()
-        let key = WidgetDate.dayKey(now, calendar: calendar)
-        let item = AgendaWidgetItem(id: 1, title: "整理课程笔记", dueDate: key, endDate: key,
-                                    startTime: nil, endTime: nil, completed: false, completedAt: nil)
-        return TodoEntry(date: now, sections: AgendaWidgetSection.make(items: [item], at: now, calendar: calendar))
+        let samples: [(String, Int, String?, String?)] = [
+            ("交报销材料", -1, nil, nil),
+            ("整理课程笔记", 0, nil, nil),
+            ("英语笔试", 11, "09:00", "11:20"),
+        ]
+        let items = samples.enumerated().compactMap { index, sample -> AgendaWidgetItem? in
+            let (title, offset, start, end) = sample
+            guard let day = calendar.date(byAdding: .day, value: offset, to: now) else { return nil }
+            let key = WidgetDate.dayKey(day, calendar: calendar)
+            return AgendaWidgetItem(id: Int64(index), title: title, dueDate: key, endDate: key,
+                                    startTime: start, endTime: end, completed: false, completedAt: nil)
+        }
+        return TodoEntry(date: now, sections: AgendaWidgetSection.make(
+            items: items, at: now, calendar: calendar, showOverdue: true
+        ))
     }
 
     func getSnapshot(in context: Context, completion: @escaping (TodoEntry) -> Void) {
@@ -58,86 +69,155 @@ private struct TodayTodoWidget: Widget {
         StaticConfiguration(kind: "TodayTodoWidget", provider: TodoProvider()) { entry in
             TodoWidgetView(entry: entry)
         }
-        .configurationDisplayName("今日待办")
+        .configurationDisplayName("今天")
         .description("在主屏幕查看今天、即将到期和已逾期的待办。")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .contentMarginsDisabled()
     }
 }
 
 private struct TodoWidgetView: View {
     @Environment(\.widgetFamily) private var family
-    @Environment(\.colorScheme) private var colorScheme
     let entry: TodoEntry
 
-    private let accent = Color(red: 43 / 255, green: 127 / 255, blue: 1)
-    private let overdue = Color(red: 251 / 255, green: 44 / 255, blue: 54 / 255)
     private var large: Bool { family == .systemLarge }
-    private var background: Color {
-        colorScheme == .dark ? Color(red: 27 / 255, green: 28 / 255, blue: 29 / 255) : .white
-    }
+    private var headerHeight: CGFloat { large ? 40 : 36 }
+    private var headerGap: CGFloat { large ? 7 : 2 }
+    private var sectionTitleHeight: CGFloat { large ? 20 : 17 }
+    private var rowHeight: CGFloat { large ? 46 : 34 }
 
     var body: some View {
-        if #available(iOSApplicationExtension 17.0, *) {
-            content.containerBackground(for: .widget) { background }
-        } else {
-            content.padding(12).background(background)
+        GeometryReader { geometry in
+            let sections = visibleSections(height: geometry.size.height - headerHeight - headerGap)
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                if sections.isEmpty {
+                    Text("暂无待办事项")
+                        .font(.system(size: 14))
+                        .foregroundStyle(WidgetColors.todoSecondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(sections.indices, id: \.self) { index in
+                            let section = sections[index]
+                            if index > 0 {
+                                let pink = section.section.isOverdue || sections[index - 1].section.isOverdue
+                                divider(overdue: pink)
+                                    .padding(.bottom, 2)
+                            }
+                            sectionHeader(section.section)
+                            ForEach(section.rows) { item in
+                                if item.id != section.rows.first?.id {
+                                    divider(overdue: false).padding(.leading, 26)
+                                }
+                                todoRow(item)
+                            }
+                        }
+                    }
+                    .padding(.top, headerGap)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .padding(.horizontal, large ? 18 : 16)
+        .padding(.vertical, large ? 14 : 10)
+        .modifier(WhiteWidgetSurface())
+        .widgetURL(URL(string: "chickenday://agenda"))
+    }
+
+    private var header: some View {
+        HStack(spacing: 0) {
+            Text("待办事项")
+                .font(.system(size: large ? 22 : 19, weight: .bold))
+                .foregroundStyle(Color.black)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if family != .systemSmall {
+                Link(destination: URL(string: "chickenday://agenda?action=add")!) {
+                    Image(systemName: "plus")
+                        .font(.system(size: large ? 19 : 17, weight: .medium))
+                        .foregroundStyle(WidgetColors.todoAccent)
+                        .frame(width: headerHeight, height: headerHeight)
+                }
+                .accessibilityLabel("添加新待办事项")
+            }
+        }
+        .frame(height: headerHeight)
+    }
+
+    private func sectionHeader(_ section: AgendaWidgetSection) -> some View {
+        HStack(spacing: 4) {
+            Text(section.title)
+                .font(.system(size: large && section.isOverdue ? 16 : (large ? 14 : 12), weight: .medium))
+                .foregroundStyle(section.isOverdue ? WidgetColors.todoOverdue : WidgetColors.todoSecondary)
+            Spacer(minLength: 0)
+            Text("共 \(section.totalCount) 项")
+                .font(.system(size: large ? 14 : 12))
+                .foregroundStyle(WidgetColors.todoSecondary)
+        }
+        .lineLimit(1)
+        .frame(height: sectionTitleHeight)
+    }
+
+    private func todoRow(_ item: AgendaWidgetItem) -> some View {
+        Link(destination: URL(string: "chickenday://agenda?todo=\(item.id)")!) {
+            HStack(spacing: large ? 10 : 8) {
+                ZStack {
+                    if item.completed {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: large ? 22 : 19))
+                            .foregroundStyle(WidgetColors.todoAccent)
+                    } else {
+                        Circle()
+                            .strokeBorder(WidgetColors.todoCheckbox, lineWidth: 1.8)
+                            .frame(width: large ? 21 : 18, height: large ? 21 : 18)
+                    }
+                }
+                .frame(width: large ? 27 : 24)
+                Text(item.title)
+                    .font(.system(size: large ? 16 : 14))
+                    .lineLimit(2)
+                    .foregroundStyle(item.completed ? WidgetColors.todoSecondary : Color.black)
+                    .strikethrough(item.completed)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if family != .systemSmall {
+                    metadata(item)
+                }
+            }
+            .frame(height: rowHeight)
         }
     }
 
-    private var content: some View {
-        VStack(alignment: .leading, spacing: large ? 7 : 4) {
-            HStack(spacing: 0) {
-                Text("待办事项").font(.system(size: large ? 22 : 19, weight: .semibold))
-                Spacer(minLength: 0)
-                if family != .systemSmall {
-                    Link(destination: URL(string: "chickenday://agenda?action=add")!) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(accent)
-                            .frame(width: 30, height: 26)
-                    }
-                    .accessibilityLabel("添加新待办事项")
-                }
+    private func metadata(_ item: AgendaWidgetItem) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if item.dueDate != item.endDate,
+               let first = WidgetDate.shortMonthDay(item.dueDate),
+               let last = WidgetDate.shortMonthDay(item.endDate) {
+                metadataLine(icon: "calendar", text: "\(first) - \(last)")
             }
-            if entry.sections.isEmpty {
-                Text("暂无待办").font(.system(size: 14)).foregroundStyle(.secondary)
+            if let start = item.startTime {
+                let time = item.endTime.map { "\(start.prefix(5)) - \($0.prefix(5))" } ?? String(start.prefix(5))
+                metadataLine(icon: "clock", text: time)
             }
-            ForEach(visibleSections, id: \.section.id) { entry in
-                let section = entry.section
-                HStack {
-                    Text(section.title)
-                        .foregroundStyle(section.id.isEmpty ? overdue : Color.secondary)
-                    Spacer(minLength: 0)
-                    Text("\(section.items.filter { !$0.completed }.count)")
-                        .foregroundStyle(.secondary)
-                }
-                .font(.system(size: large ? 14 : 12, weight: .medium))
-                ForEach(entry.rows) { item in
-                    Link(destination: URL(string: "chickenday://agenda?todo=\(item.id)")!) {
-                        HStack(spacing: 8) {
-                            Image(systemName: item.completed ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundStyle(item.completed ? accent : Color.secondary.opacity(0.45))
-                            Text(item.title)
-                                .font(.system(size: large ? 16 : 14)).lineLimit(1)
-                                .foregroundStyle(item.completed ? Color.secondary : Color.primary)
-                                .strikethrough(item.completed)
-                            Spacer(minLength: 0)
-                            if family != .systemSmall, let start = item.startTime {
-                                let time = item.endTime.map { String(start.prefix(5)) + "–" + String($0.prefix(5)) }
-                                    ?? String(start.prefix(5))
-                                Text(time).font(.system(size: large ? 14 : 12)).foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(minHeight: large ? 30 : 24)
-                    }
-                    if item.id != entry.rows.last?.id { Divider().padding(.leading, 28) }
-                }
-            }
-            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .widgetURL(URL(string: "chickenday://agenda"))
+        .frame(width: large ? 130 : 106, alignment: .leading)
+    }
+
+    private func metadataLine(icon: String, text: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: large ? 12 : 10))
+            Text(text)
+                .font(.system(size: large ? 13 : 11))
+                .lineLimit(1)
+        }
+        .foregroundStyle(WidgetColors.todoSecondary)
+    }
+
+    private func divider(overdue: Bool) -> some View {
+        Rectangle()
+            .fill(overdue ? WidgetColors.todoOverdueDivider : WidgetColors.todoDivider)
+            .frame(height: overdue ? 2 : 1)
     }
 
     private struct VisibleSection {
@@ -145,14 +225,18 @@ private struct TodoWidgetView: View {
         let rows: [AgendaWidgetItem]
     }
 
-    private var visibleSections: [VisibleSection] {
-        var remaining = large ? 6 : 2
+    private func visibleSections(height: CGFloat) -> [VisibleSection] {
+        var remaining = height
         var visible: [VisibleSection] = []
-        for section in entry.sections where remaining > 0 {
-            let rows = Array(section.items.prefix(remaining))
-            guard !rows.isEmpty else { continue }
+        for section in entry.sections {
+            let spacing: CGFloat = visible.last.map { $0.section.isOverdue || section.isOverdue ? 4 : 3 } ?? 0
+            let available = remaining - sectionTitleHeight - spacing
+            guard available >= rowHeight else { break }
+            let rows = Array(section.items.prefix(Int((available + 1) / (rowHeight + 1))))
+            guard !rows.isEmpty else { break }
             visible.append(VisibleSection(section: section, rows: rows))
-            remaining -= rows.count
+            remaining = available - CGFloat(rows.count) * rowHeight - CGFloat(rows.count - 1)
+            if rows.count < section.items.count { break }
         }
         return visible
     }
@@ -249,7 +333,7 @@ enum WidgetLayout: String {
         case .next: "下一节课"
         case .compact: "紧凑课表"
         case .today: "今日课程"
-        case .doubleDays: "今明课表"
+        case .doubleDays: "近日课程"
         case .vertical: "课程列表"
         }
     }
@@ -286,5 +370,6 @@ private struct ScheduleWidget: Widget {
         .configurationDisplayName(Text(layout.title))
         .description(Text(layout.description))
         .supportedFamilies(layout.families)
+        .contentMarginsDisabled()
     }
 }

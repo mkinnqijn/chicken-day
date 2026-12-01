@@ -27,11 +27,20 @@ struct AgendaWidgetSection: Identifiable {
     let id: String
     let title: String
     let items: [AgendaWidgetItem]
+    let totalCount: Int
+
+    var isOverdue: Bool { id.isEmpty }
 
     static func make(items: [AgendaWidgetItem], at date: Date, calendar: Calendar,
                      showOverdue: Bool = false, overdueLimit: Int = 2) -> [Self] {
         let today = WidgetDate.dayKey(date, calendar: calendar)
         let clock = WidgetDate.secondsSinceMidnight(date, calendar: calendar)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: date).map {
+            WidgetDate.dayKey($0, calendar: calendar)
+        }
+        let dayAfterTomorrow = calendar.date(byAdding: .day, value: 2, to: date).map {
+            WidgetDate.dayKey($0, calendar: calendar)
+        }
         var groups: [String: [AgendaWidgetItem]] = [:]
         for item in items {
             if item.completed {
@@ -49,9 +58,12 @@ struct AgendaWidgetSection: Identifiable {
         }
         return groups.keys.sorted().map { key in
             let title: String
-            if key.isEmpty { title = "已逾期" }
-            else if key == today { title = "今天" }
-            else { title = String(key.suffix(5)) }
+            let short = WidgetDate.shortMonthDay(key) ?? key
+            if key.isEmpty { title = "已过期" }
+            else if key == today { title = "今天 \(short)" }
+            else if key == tomorrow { title = "明天 \(short)" }
+            else if key == dayAfterTomorrow { title = "后天 \(short)" }
+            else { title = short }
             let sorted = groups[key, default: []].sorted { a, b in
                 if a.completed != b.completed { return !a.completed }
                 if key.isEmpty && a.endDate != b.endDate { return a.endDate > b.endDate }
@@ -59,8 +71,12 @@ struct AgendaWidgetSection: Identifiable {
                 let bTime = b.startTime ?? ""
                 return aTime == bTime ? a.id < b.id : aTime < bTime
             }
-            return Self(id: key, title: title,
-                        items: key.isEmpty ? Array(sorted.prefix(max(1, min(8, overdueLimit)))) : sorted)
+            return Self(
+                id: key,
+                title: title,
+                items: key.isEmpty ? Array(sorted.prefix(max(1, min(8, overdueLimit)))) : sorted,
+                totalCount: sorted.filter { !$0.completed }.count
+            )
         }
     }
 }
@@ -244,6 +260,19 @@ enum WidgetDate {
     static func dayKey(_ date: Date, calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    static func shortMonthDay(_ key: String) -> String? {
+        let parts = key.split(separator: "-")
+        guard parts.count == 3, let month = Int(parts[1]), let day = Int(parts[2]) else { return nil }
+        return "\(month)/\(day)"
+    }
+
+    static func courseWidgetLabel(_ date: Date, calendar: Calendar) -> String {
+        let parts = calendar.dateComponents([.month, .day, .weekday], from: date)
+        let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        let weekday = (parts.weekday ?? 1) - 1
+        return String(format: "%d.%02d", parts.month ?? 0, parts.day ?? 0) + " " + weekdays[weekday]
     }
 
     static func parseDay(_ string: String, calendar: Calendar) -> Date? {

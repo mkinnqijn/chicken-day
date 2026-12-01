@@ -1,23 +1,53 @@
 import SwiftUI
-import UIKit
 import WidgetKit
+
+enum WidgetColors {
+    static let background = Color.white
+    static let courseTitle = Color(widgetRGB: 0x2C3E50)
+    static let courseSecondary = Color(widgetRGB: 0x5D6D7E)
+    static let courseHint = Color(widgetRGB: 0x808B96)
+    static let courseDivider = Color(widgetRGB: 0xEAECEE)
+    static let todoSecondary = Color(widgetRGB: 0x8C8C8C)
+    static let todoDivider = Color(widgetRGB: 0xEBEBEB)
+    static let todoOverdue = Color(widgetRGB: 0xEFA0A7)
+    static let todoOverdueDivider = Color(widgetRGB: 0xF5CDD1)
+    static let todoCheckbox = Color(widgetRGB: 0xCCCCCC)
+    static let todoAccent = Color(widgetRGB: 0x3282DF)
+}
+
+private extension Color {
+    init(widgetRGB: UInt32) {
+        self.init(
+            .sRGB,
+            red: Double((widgetRGB >> 16) & 0xff) / 255,
+            green: Double((widgetRGB >> 8) & 0xff) / 255,
+            blue: Double(widgetRGB & 0xff) / 255
+        )
+    }
+}
+
+struct WhiteWidgetSurface: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let card = content.environment(\.colorScheme, .light)
+        if #available(iOSApplicationExtension 17.0, *) {
+            card.containerBackground(for: .widget) { WidgetColors.background }
+        } else {
+            card.background(WidgetColors.background)
+        }
+    }
+}
 
 struct ScheduleWidgetView: View {
     let entry: ScheduleEntry
     let layout: WidgetLayout
 
-    @ViewBuilder
     var body: some View {
-        if #available(iOS 17.0, *) {
-            card.containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
-        } else {
-            card.padding(12).background(Color(uiColor: .systemBackground))
-        }
-    }
-
-    private var card: some View {
         contents
+            .padding(.horizontal, layout == .doubleDays ? 14 : 12)
+            .padding(.vertical, layout == .doubleDays ? 10 : 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .modifier(WhiteWidgetSurface())
             .widgetURL(URL(string: "shiguangschedule://schedule"))
     }
 
@@ -154,65 +184,119 @@ private struct WideCoursesView: View {
 private struct DoubleDaysView: View {
     let entry: ScheduleEntry
     let week: Int
-    @Environment(\.widgetFamily) private var family
 
     var body: some View {
         let today = entry.today
         let tomorrow = entry.tomorrow
-        let slotHeight: CGFloat = family == .systemLarge ? 50 : 30
 
-        VStack(alignment: .leading, spacing: 4) {
-            WidgetHeading(title: "今明课表", week: week)
+        VStack(spacing: 3) {
+            Text("第 \(week) 周")
+                .font(.system(size: 10))
+                .foregroundStyle(WidgetColors.courseSecondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             HStack(alignment: .top, spacing: 8) {
                 dayColumn(
                     "今天",
                     date: entry.date,
                     courses: today.remaining,
-                    emptyTitle: todayEmptyTitle(hasClasses: today.hasClasses),
-                    slotHeight: slotHeight
+                    count: "剩余 \(today.remaining.count) 节",
+                    emptyTitle: today.hasClasses ? "今日课程已结束" : "无课程"
                 )
-                Divider()
+                Rectangle()
+                    .fill(WidgetColors.courseDivider)
+                    .frame(width: 1)
+                    .padding(.vertical, 8)
                 dayColumn(
                     "明天",
                     date: entry.tomorrowDate,
                     courses: tomorrow.all,
-                    emptyTitle: tomorrow == .expired ? "待更新" : "无课程",
-                    slotHeight: slotHeight
+                    count: "共有 \(tomorrow.all.count) 节",
+                    emptyTitle: tomorrow == .expired ? "待更新" : "无课程"
                 )
             }
         }
     }
 
     private func dayColumn(
-        _ title: LocalizedStringKey,
+        _ title: String,
         date: Date,
         courses: [CourseSnapshot],
-        emptyTitle: LocalizedStringKey,
-        slotHeight: CGFloat
+        count: String,
+        emptyTitle: LocalizedStringKey
     ) -> some View {
-        let dateKey = WidgetDate.dayKey(date, calendar: entry.calendar)
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 3) {
-                Text(title).font(.caption.weight(.semibold))
-                Text(String(dateKey.suffix(5))).font(.caption2).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("\(title) \(WidgetDate.courseWidgetLabel(date, calendar: entry.calendar))")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(WidgetColors.courseSecondary)
+                    .minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
                 if !courses.isEmpty {
-                    Text("\(courses.count) 节").font(.caption2).foregroundStyle(.secondary)
+                    Text(count)
+                        .font(.system(size: 8))
+                        .foregroundStyle(WidgetColors.courseHint)
+                        .fixedSize()
                 }
             }
             .lineLimit(1)
             if courses.isEmpty {
                 Text(emptyTitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(WidgetColors.courseHint)
                     .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: slotHeight * 2 + 3)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                FixedCourseSlots(courses: courses, snapshot: entry.snapshot, height: slotHeight)
+                VStack(spacing: 2) {
+                    doubleDayCourse(courses[0])
+                    Rectangle()
+                        .fill(courses.count > 1 ? WidgetColors.courseDivider : Color.clear)
+                        .frame(height: 1)
+                        .padding(.horizontal, 6)
+                    if courses.count > 1 {
+                        doubleDayCourse(courses[1])
+                    } else {
+                        Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func doubleDayCourse(_ course: CourseSnapshot) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(courseColor(course, in: entry.snapshot, scheme: .light))
+                .frame(width: 4)
+                .padding(.vertical, 2)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(course.narrowDisplayName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(WidgetColors.courseTitle)
+                    .lineLimit(1)
+                let time = course.timeRange.replacingOccurrences(of: "–", with: "-")
+                HStack(spacing: 4) {
+                    Text(course.locationText)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(time)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(WidgetColors.courseSecondary)
+                if !course.teacherText.isEmpty {
+                    Text(course.teacherText)
+                        .font(.system(size: 9))
+                        .foregroundStyle(WidgetColors.courseHint)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
