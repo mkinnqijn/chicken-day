@@ -66,6 +66,7 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import platform.Foundation.NSString
 import platform.Foundation.create
+import platform.Foundation.localizedCompare
 import shiguangschedule.shared.generated.resources.*
 import kotlin.math.roundToInt
 
