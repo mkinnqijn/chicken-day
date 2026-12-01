@@ -72,7 +72,11 @@ jobs:
             "CHICKEN_SUPABASE_PUBLISHABLE_KEY=$CHICKEN_SUPABASE_PUBLISHABLE_KEY" build
           simulator="$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app"
           device="$RUNNER_TEMP/chicken-day-device/Build/Products/Debug-iphoneos/ChickenDay.app"
-          test -d "$device/PlugIns/ShiguangWidgets.appex"
+          widgets="$device/PlugIns/ShiguangWidgets.appex"
+          test -d "$widgets"
+          # The Windows signing tool signs the extension executable, but skips nested debug dylibs.
+          test ! -e "$widgets/ShiguangWidgets.debug.dylib"
+          test ! -e "$widgets/__preview.dylib"
           mkdir -p "$RUNNER_TEMP/chicken-day-payload/Payload"
           ditto "$device" "$RUNNER_TEMP/chicken-day-payload/Payload/ChickenDay.app"
           (cd "$RUNNER_TEMP/chicken-day-payload" && zip -qy -r "$RUNNER_TEMP/chicken-day-ios-unsigned.ipa" Payload)

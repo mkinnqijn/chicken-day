@@ -413,6 +413,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = ShiguangWidgets/ShiguangWidgets.entitlements;
+				"ENABLE_DEBUG_DYLIB[sdk=iphoneos*]" = NO;
 				CODE_SIGN_STYLE = Automatic;
 
 				GENERATE_INFOPLIST_FILE = NO;
