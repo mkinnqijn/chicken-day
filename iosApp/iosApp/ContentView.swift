@@ -15,7 +15,12 @@ struct ContentView: View {
         ComposeView()
             .ignoresSafeArea()
             .onOpenURL { url in
-                guard url.scheme == "chickenday", url.host == "agenda" else { return }
+                guard url.scheme == "chickenday" else { return }
+                if url.host == "schedule" {
+                    MainViewControllerKt.openCourseSchedulePage()
+                    return
+                }
+                guard url.host == "agenda" else { return }
                 let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 if query.contains(where: { $0.name == "action" && $0.value == "add" }) {
                     MainViewControllerKt.openTodayTodoAdd()

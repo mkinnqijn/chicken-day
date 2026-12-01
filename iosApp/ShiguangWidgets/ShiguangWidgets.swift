@@ -41,26 +41,31 @@ private struct TodoProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (TodoEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : load(for: Date()))
+        completion(context.isPreview ? placeholder(in: context) : entry(for: Date(), payload: loadPayload(), calendar: WidgetDate.calendar()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<TodoEntry>) -> Void) {
         let calendar = WidgetDate.calendar()
         let now = Date()
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
-            ?? now.addingTimeInterval(24 * 3600)
-        let nextUpdate = min(tomorrow, now.addingTimeInterval(15 * 60))
-        completion(Timeline(entries: [load(for: now), load(for: tomorrow)], policy: .after(nextUpdate)))
+        let payload = loadPayload()
+        let dates = AgendaWidgetSection.timelineDates(after: now, items: payload?.items ?? [], calendar: calendar)
+        let entries = dates.map { entry(for: $0, payload: payload, calendar: calendar) }
+        let refresh = payload == nil ? now.addingTimeInterval(15 * 60) : (dates.last ?? now)
+        completion(Timeline(entries: entries, policy: .after(refresh)))
     }
 
-    private func load(for date: Date) -> TodoEntry {
+    private func loadPayload() -> AgendaWidgetPayload? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "ScheduleAppGroup") as? String,
               let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
-              let data = try? Data(contentsOf: directory.appendingPathComponent("todo-widget.json")),
-              let todo = try? AgendaWidgetPayload.decode(data)
-        else { return TodoEntry(date: date, sections: []) }
+              let data = try? Data(contentsOf: directory.appendingPathComponent("todo-widget.json"))
+        else { return nil }
+        return try? AgendaWidgetPayload.decode(data)
+    }
+
+    private func entry(for date: Date, payload: AgendaWidgetPayload?, calendar: Calendar) -> TodoEntry {
+        guard let todo = payload else { return TodoEntry(date: date, sections: []) }
         return TodoEntry(date: date, sections: AgendaWidgetSection.make(items: todo.items, at: date,
-                         calendar: WidgetDate.calendar(), showOverdue: todo.showOverdue, overdueLimit: todo.overdueLimit))
+                         calendar: calendar, showOverdue: todo.showOverdue, overdueLimit: todo.overdueLimit))
     }
 }
 

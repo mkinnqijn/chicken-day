@@ -44,10 +44,7 @@ struct AgendaWidgetSection: Identifiable {
         var groups: [String: [AgendaWidgetItem]] = [:]
         for item in items {
             if item.completed {
-                guard let timestamp = item.completedAt, timestamp.count >= 16,
-                      let day = WidgetDate.parseDay(String(timestamp.prefix(10)), calendar: calendar),
-                      let completion = WidgetDate.courseTime(on: day, time: String(timestamp.dropFirst(11).prefix(8)),
-                                                             calendar: calendar, repeatedTimePolicy: .first),
+                guard let completion = completionTime(item, calendar: calendar),
                       (0..<180).contains(date.timeIntervalSince(completion)) else { continue }
             }
             let deadline = (item.endTime ?? item.startTime).flatMap(WidgetDate.secondsSinceMidnight)
@@ -78,6 +75,29 @@ struct AgendaWidgetSection: Identifiable {
                 totalCount: sorted.filter { !$0.completed }.count
             )
         }
+    }
+
+    static func timelineDates(after now: Date, items: [AgendaWidgetItem], calendar: Calendar) -> [Date] {
+        let today = calendar.startOfDay(for: now)
+        guard let midnight = calendar.date(byAdding: .day, value: 1, to: today) else { return [now] }
+        let dayKey = WidgetDate.dayKey(today, calendar: calendar)
+        let timeChanges = items.compactMap { item -> Date? in
+            if item.completed {
+                return completionTime(item, calendar: calendar)?.addingTimeInterval(180)
+            }
+            guard item.endDate == dayKey,
+                  let time = item.endTime ?? item.startTime else { return nil }
+            return WidgetDate.courseTime(on: today, time: time, calendar: calendar, repeatedTimePolicy: .first)
+        }
+        let transitions = Set(timeChanges.filter { $0 > now && $0 < midnight })
+        return [now] + transitions.sorted() + [midnight]
+    }
+
+    private static func completionTime(_ item: AgendaWidgetItem, calendar: Calendar) -> Date? {
+        guard let timestamp = item.completedAt, timestamp.count >= 16,
+              let day = WidgetDate.parseDay(String(timestamp.prefix(10)), calendar: calendar) else { return nil }
+        return WidgetDate.courseTime(on: day, time: String(timestamp.dropFirst(11).prefix(8)),
+                                     calendar: calendar, repeatedTimePolicy: .first)
     }
 }
 

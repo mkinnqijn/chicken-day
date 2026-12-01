@@ -55,8 +55,8 @@ import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun App(
-    openAgenda: Boolean,
-    onAgendaOpened: () -> Unit,
+    requestedDestination: Destination?,
+    onDestinationOpened: () -> Unit,
     agenda: @Composable (onSelectionModeChanged: (Boolean) -> Unit) -> Unit,
     overview: @Composable (onOpenCourse: (String) -> Unit, onBack: () -> Unit, onSelectionModeChanged: (Boolean) -> Unit) -> Unit,
     todoSettings: @Composable () -> Unit,
@@ -72,7 +72,7 @@ fun App(
                 StartScreen.TODAY_SCHEDULE -> Destination.TodaySchedule
             }
         }
-        AppNavigation(startDest, openAgenda, onAgendaOpened, agenda, overview, todoSettings, settingsSwitch)
+        AppNavigation(startDest, requestedDestination, onDestinationOpened, agenda, overview, todoSettings, settingsSwitch)
     } else {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
     }
@@ -81,8 +81,8 @@ fun App(
 @Composable
 private fun AppNavigation(
     startDestination: Destination,
-    openAgenda: Boolean,
-    onAgendaOpened: () -> Unit,
+    requestedDestination: Destination?,
+    onDestinationOpened: () -> Unit,
     agenda: @Composable (onSelectionModeChanged: (Boolean) -> Unit) -> Unit,
     overview: @Composable (onOpenCourse: (String) -> Unit, onBack: () -> Unit, onSelectionModeChanged: (Boolean) -> Unit) -> Unit,
     todoSettings: @Composable () -> Unit,
@@ -116,10 +116,10 @@ private fun AppNavigation(
         }
     }
 
-    LaunchedEffect(openAgenda) {
-        if (openAgenda) {
-            onNavigate(Destination.TodaySchedule)
-            onAgendaOpened()
+    LaunchedEffect(requestedDestination) {
+        if (requestedDestination != null) {
+            onNavigate(requestedDestination)
+            onDestinationOpened()
         }
     }
 

@@ -29,8 +29,12 @@ final class ScheduleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
                 forName: Notification.Name("IosWidgetSnapshotUpdated"),
                 object: nil,
                 queue: .main
-            ) { _ in
-                WidgetCenter.shared.reloadAllTimelines()
+            ) { notification in
+                if let kind = notification.object as? String {
+                    WidgetCenter.shared.reloadTimelines(ofKind: kind)
+                } else {
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
             }
             WidgetCenter.shared.reloadAllTimelines()
         }

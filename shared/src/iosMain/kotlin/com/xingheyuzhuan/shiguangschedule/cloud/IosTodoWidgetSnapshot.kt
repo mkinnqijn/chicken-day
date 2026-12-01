@@ -2,8 +2,11 @@ package com.xingheyuzhuan.shiguangschedule.cloud
 
 import com.xingheyuzhuan.shiguangschedule.service.IOS_WIDGET_SNAPSHOT_UPDATED
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import okio.FileSystem
 import okio.Path.Companion.toPath
@@ -40,21 +43,27 @@ internal class IosTodoWidgetSnapshot {
     }
 
     @OptIn(ExperimentalForeignApi::class)
-    suspend fun export(todos: List<IosTodo>) = lock.withLock {
-        val group = NSBundle.mainBundle.objectForInfoDictionaryKey("ScheduleAppGroup") as? String ?: return@withLock
-        val groupPath = NSFileManager.defaultManager
-            .containerURLForSecurityApplicationGroupIdentifier(group)?.path?.toPath() ?: return@withLock
-        val target = groupPath / "todo-widget.json"
-        val files = FileSystem.SYSTEM
-        val items = todos.filter { !it.deleted && it.dueDate != null }.map {
-            val dueDate = requireNotNull(it.dueDate)
-            WidgetTodo(it.id, it.title, dueDate, it.endDate ?: dueDate, it.startTime, it.endTime, it.completed, it.completedAt)
+    suspend fun export(todos: List<IosTodo>) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val group = NSBundle.mainBundle.objectForInfoDictionaryKey("ScheduleAppGroup") as? String ?: return@withLock
+            val groupPath = NSFileManager.defaultManager
+                .containerURLForSecurityApplicationGroupIdentifier(group)?.path?.toPath() ?: return@withLock
+            val target = groupPath / "todo-widget.json"
+            val files = FileSystem.SYSTEM
+            val items = todos.mapNotNull {
+                val dueDate = it.dueDate ?: return@mapNotNull null
+                if (it.deleted) return@mapNotNull null
+                WidgetTodo(it.id, it.title, dueDate, it.endDate ?: dueDate, it.startTime, it.endTime, it.completed, it.completedAt)
+            }
+            val settings = widgetPreferences()
+            val snapshot = syncJson.encodeToString(TodoWidgetPayload(items, settings.showOverdue, settings.overdueLimit))
+            if (lastSnapshot == snapshot && files.exists(target)) return@withLock
+            files.writeAtomically(target, snapshot.encodeToByteArray())
+            lastSnapshot = snapshot
+            NSNotificationCenter.defaultCenter.postNotificationName(
+                aName = IOS_WIDGET_SNAPSHOT_UPDATED,
+                `object` = "TodayTodoWidget"
+            )
         }
-        val settings = widgetPreferences()
-        val snapshot = syncJson.encodeToString(TodoWidgetPayload(items, settings.showOverdue, settings.overdueLimit))
-        if (lastSnapshot == snapshot && files.exists(target)) return@withLock
-        files.writeAtomically(target, snapshot.encodeToByteArray())
-        lastSnapshot = snapshot
-        NSNotificationCenter.defaultCenter.postNotificationName(aName = IOS_WIDGET_SNAPSHOT_UPDATED, `object` = null)
     }
 }

@@ -1,6 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -8,9 +9,10 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -52,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,11 +63,14 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
 import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaGroup
 import com.xingheyuzhuan.shiguangschedule.cloud.IosCloudSync
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
@@ -567,13 +573,19 @@ private fun AgendaCalendar(
     val colors = MaterialTheme.colorScheme
     val days = stringArrayResource(Res.array.week_days_short_names)
     val initialMonth = remember { LocalDate(today.year, today.monthNumber, 1) }
-    val pager = rememberPagerState(initialPage = 500) { 1000 }
+    val initialPage = 500
+    val pager = rememberPagerState(initialPage = initialPage) { 1000 }
+    val reportMonth by rememberUpdatedState(onMonthChange)
     LaunchedEffect(selected) {
-        val target = 500 + (selected.year - initialMonth.year) * 12 + selected.monthNumber - initialMonth.monthNumber
-        if (target in 0..999 && pager.currentPage != target) pager.animateScrollToPage(target)
+        val target = initialPage + (selected.year - initialMonth.year) * 12 + selected.monthNumber - initialMonth.monthNumber
+        if (target in 0 until pager.pageCount && pager.currentPage != target) {
+            pager.animateScrollToPage(target, animationSpec = tween(260))
+        }
     }
-    LaunchedEffect(pager.currentPage) {
-        onMonthChange(initialMonth.plus(pager.currentPage - 500, DateTimeUnit.MONTH))
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { page ->
+            reportMonth(initialMonth.plus(page - initialPage, DateTimeUnit.MONTH))
+        }
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -598,21 +610,44 @@ private fun AgendaCalendar(
                 state = pager,
                 contentPadding = PaddingValues(horizontal = 12.dp),
                 pageSpacing = 24.dp,
+                flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = 0.23f),
+                beyondViewportPageCount = 1,
                 modifier = Modifier.height(singleRow + expandedHeight).clipToBounds()
                     .draggable(change, Orientation.Vertical, onDragStopped = {
                         drag = if (drag > limit / 2f) limit else 0f
                     }),
                 verticalAlignment = Alignment.Top
             ) { page ->
-                val month = initialMonth.plus(page - 500, DateTimeUnit.MONTH)
+                val month = initialMonth.plus(page - initialPage, DateTimeUnit.MONTH)
                 val first = month.plus(1 - month.dayOfWeek.isoDayNumber, DateTimeUnit.DAY)
                 val dates = remember(first) { List(42) { first.plus(it, DateTimeUnit.DAY) } }
                 val selectedRow = (dates.indexOf(selected).coerceAtLeast(0) / 7)
-                val weeks = dates.chunked(7)
-                val firstRow = if (drag == 0f) selectedRow else 0
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (week in weeks.drop(firstRow)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val weeks = remember(dates) { dates.chunked(7) }
+                val datesWithTodo = remember(dates, todos) {
+                    dates.filterTo(mutableSetOf()) { date ->
+                        val dateKey = date.toString()
+                        todos.any { it.covers(dateKey) }
+                    }
+                }
+                val collapsed = drag == 0f
+                val visibleWeeks = if (collapsed) weeks.subList(selectedRow, selectedRow + 1) else weeks
+                Column(
+                    Modifier.clipToBounds().layout { measurable, constraints ->
+                        // Keep full row heights as the viewport collapses so hidden text isn't squeezed into it.
+                        val monthGrid = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                        val height = constraints.constrainHeight(monthGrid.height)
+                        val offset = if (collapsed) 0 else {
+                            (selectedRow * rowOffset * (1f - drag / limit)).toInt()
+                        }
+                        layout(monthGrid.width, height) { monthGrid.placeRelative(0, -offset) }
+                    },
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (week in visibleWeeks) {
+                        Row(
+                            Modifier.fillMaxWidth().height(singleRow),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             for (date in week) {
                                 val picked = date == selected
                                 val background = when {
@@ -620,7 +655,7 @@ private fun AgendaCalendar(
                                     date == today -> colors.onSurface.copy(alpha = .05f).compositeOver(colors.background)
                                     else -> Color.Transparent
                                 }
-                                Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp).clip(CircleShape)
+                                Box(Modifier.weight(1f).fillMaxHeight().padding(2.dp).clip(CircleShape)
                                     .background(background).clickable { onSelect(date) }, contentAlignment = Alignment.Center
                                 ) {
                                     Text(date.dayOfMonth.toString(), fontSize = 14.sp, color = when {
@@ -628,7 +663,7 @@ private fun AgendaCalendar(
                                         date.month == month.month -> colors.onSurface
                                         else -> colors.onSurface.copy(alpha = .5f)
                                     })
-                                    if (!picked && todos.any { it.covers(date.toString()) }) {
+                                    if (!picked && date in datesWithTodo) {
                                         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(4.dp)
                                             .background(colors.primary, CircleShape))
                                     }

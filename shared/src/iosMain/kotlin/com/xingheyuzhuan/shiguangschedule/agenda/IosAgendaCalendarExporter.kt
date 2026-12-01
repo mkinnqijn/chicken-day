@@ -5,6 +5,7 @@ package com.xingheyuzhuan.shiguangschedule.agenda
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -45,7 +46,7 @@ internal class IosAgendaCalendarExporter {
 
     suspend fun send(rows: List<IosTodo>): Int? = lock.withLock {
         if (!canEdit(ask = true)) return@withLock null
-        reconcile(rows, wholeLibrary = false)
+        withContext(Dispatchers.IO) { reconcile(rows, wholeLibrary = false) }
     }
 
     suspend fun refresh(rows: List<IosTodo>) = lock.withLock {

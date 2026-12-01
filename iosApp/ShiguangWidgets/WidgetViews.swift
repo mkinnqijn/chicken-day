@@ -48,7 +48,7 @@ struct ScheduleWidgetView: View {
             .padding(.vertical, layout == .doubleDays ? 10 : 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .modifier(WhiteWidgetSurface())
-            .widgetURL(URL(string: "shiguangschedule://schedule"))
+            .widgetURL(URL(string: "chickenday://schedule"))
     }
 
     @ViewBuilder

@@ -38,6 +38,11 @@ struct WidgetSnapshotTests {
         expect(sections.map(\.totalCount) == [2, 1, 1], "Section totals exclude completed and include hidden overdue rows")
         expect(WidgetDate.courseWidgetLabel(now, calendar: calendar) == "11.30 周一", "Course headers show the date and weekday")
         expect(sections.map { $0.items.map(\.id) } == [[2], [3, 5], [4]], "Agenda rows honor completion and overdue limits")
+        let timed = AgendaWidgetItem(id: 7, title: "Due later", dueDate: "2026-11-30", endDate: "2026-11-30",
+                                     startTime: "09:30", endTime: "10:00", completed: false, completedAt: nil)
+        let transitions = AgendaWidgetSection.timelineDates(after: now, items: payload.items + [timed], calendar: calendar)
+        expect(transitions == [now, date("2026-11-30T09:01:00Z"), date("2026-11-30T10:00:00Z"),
+                               date("2026-12-01T00:00:00Z")], "Agenda refreshes at completion expiry, deadline and midnight")
         let hidden = AgendaWidgetSection.make(items: payload.items, at: now, calendar: calendar)
         expect(hidden.flatMap(\.items).map(\.id) == [3, 5, 4], "Overdue items are hidden by default")
         let legacy = try AgendaWidgetPayload.decode(Data("""

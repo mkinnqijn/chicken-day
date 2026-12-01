@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -83,6 +84,8 @@ import shiguangschedule.shared.generated.resources.title_vacation
 import shiguangschedule.shared.generated.resources.title_vacation_until_start
 import kotlin.time.Duration.Companion.minutes
 
+internal expect val weekSwipeThreshold: Float
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun WeeklyScheduleScreen(
@@ -102,9 +105,11 @@ fun WeeklyScheduleScreen(
     val pagerState = remember(viewModel) {
         PagerState(currentPage = viewModel.browsedPage, pageCount = { Int.MAX_VALUE })
     }
+    val shortSwipe = weekSwipeThreshold < 0.5f
+    val weekFling = PagerDefaults.flingBehavior(pagerState, snapPositionalThreshold = weekSwipeThreshold)
 
     LaunchedEffect(pagerState, viewModel) {
-        snapshotFlow { pagerState.currentPage }
+        snapshotFlow { if (shortSwipe) pagerState.settledPage else pagerState.currentPage }
             .collect(viewModel::browsePage)
     }
 
@@ -258,7 +263,8 @@ fun WeeklyScheduleScreen(
                         end = scaffoldInnerPadding.calculateEndPadding(LayoutDirection.Ltr)
                     )
                     .fillMaxSize(),
-                beyondViewportPageCount = 0,
+                beyondViewportPageCount = if (shortSwipe) 1 else 0,
+                flingBehavior = weekFling,
                 userScrollEnabled = !isGridHolding
             ) { pageIndex ->
 
@@ -287,7 +293,7 @@ fun WeeklyScheduleScreen(
                 val pageCourses = uiState.courseCache[pageMondayDate.toString()] ?: emptyList()
                 val gridState = rememberScheduleGridState(gridScrollState = gridScrollState)
 
-                val weekIndex = uiState.weekIndexInPager
+                val weekIndex = if (shortSwipe) weekCalendar.weekNumberAt(pageMondayDate) else uiState.weekIndexInPager
                 val totalWeeks = uiState.totalWeeks
                 val weekStr = if (weekIndex != null && weekIndex in 1..totalWeeks) {
                     stringResource(Res.string.format_week_display, weekIndex)

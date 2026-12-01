@@ -51,12 +51,12 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val active = MutableStateFlow(true)
     private val pending = Channel<Unit>(Channel.CONFLATED)
+    private val agendaChanges = Channel<Unit>(Channel.CONFLATED)
     private val lock = Mutex()
     private val agendaNotifications = IosAgendaNotifications()
     val agendaPreferences = IosAgendaPreferences()
     val agendaCalendar = IosAgendaCalendarExporter()
     val agendaBackup = IosAgendaBackup(todos)
-    private val agendaUpdates = Mutex()
     val status = MutableStateFlow<CloudStatus>(CloudStatus.Idle)
     val backupPath = root / "chicken-day-before-cloud.zip"
     val backupAvailable get() = fs.exists(backupPath)
@@ -87,7 +87,7 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
             koin.get<AppSettingsRepository>().repairCourseSelectionAfterCloudMerge()
             koin.get<WidgetDataSynchronizer>().syncNow()
             todos.refresh()
-            publishAgenda()
+            agendaChanges.trySend(Unit)
         },
         upload = { hash, bytes ->
             val auth = requireNotNull(account)
@@ -103,8 +103,9 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
 
     init {
         scope.launch {
-            todos.refresh()
+            refreshAgendaOutput("local data") { todos.refresh() }
             publishAgenda()
+            for (change in agendaChanges) publishAgenda()
         }
         if (account != null && api != null) start(account, api)
     }
@@ -114,6 +115,7 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
         notifications.addObserverForName(UIApplicationDidBecomeActiveNotification, null, null) {
             active.value = true
             requestSync()
+            agendaChanges.trySend(Unit)
         }
         notifications.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, null) { active.value = false }
         scope.launch {
@@ -151,16 +153,26 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
 
     fun requestSync() { pending.trySend(Unit) }
 
-    suspend fun afterTodoEdit() {
+    fun afterTodoEdit() {
         requestSync()
-        publishAgenda()
+        agendaChanges.trySend(Unit)
     }
 
-    private suspend fun publishAgenda() = agendaUpdates.withLock {
+    private suspend fun publishAgenda() {
         val visible = todos.snapshot.value.visibleTodos()
-        todoWidget.export(visible)
-        agendaNotifications.refresh(visible)
-        agendaCalendar.refresh(visible)
+        refreshAgendaOutput("widget") { todoWidget.export(visible) }
+        refreshAgendaOutput("reminders") { agendaNotifications.refresh(visible) }
+        refreshAgendaOutput("calendar") { agendaCalendar.refresh(visible) }
+    }
+
+    private suspend fun refreshAgendaOutput(label: String, refresh: suspend () -> Unit) {
+        try {
+            refresh()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            println("iOS agenda $label refresh failed: ${error.message}")
+        }
     }
 
     suspend fun syncNow(): Boolean = lock.withLock {

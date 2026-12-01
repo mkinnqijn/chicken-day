@@ -33,6 +33,7 @@ import platform.UIKit.UIWindowScene
 import platform.UniformTypeIdentifiers.UTType
 import platform.UniformTypeIdentifiers.UTTypeData
 import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_global_queue
 import platform.darwin.dispatch_get_main_queue
 import platform.darwin.NSObject
 import platform.posix.memcpy
@@ -134,7 +135,10 @@ private class IosImagePickerDelegate(
         }
         val provider = result.itemProvider
         provider.loadFirstImageData { data ->
-            onComplete(data?.toImageBitmap())
+            dispatch_async(dispatch_get_global_queue(0, 0u)) {
+                val image = data?.toImageBitmap()
+                runOnMain { onComplete(image) }
+            }
         }
     }
 }
@@ -147,13 +151,15 @@ private class IosDocumentImportDelegate(
             onComplete(null, null)
             return
         }
-        val hasAccess = url.startAccessingSecurityScopedResource()
-        try {
-            val path = url.path
-            val data = path?.let { NSFileManager.defaultManager.contentsAtPath(it) }
-            onComplete(data?.toByteArray(), url.lastPathComponent)
-        } finally {
-            if (hasAccess) url.stopAccessingSecurityScopedResource()
+        dispatch_async(dispatch_get_global_queue(0, 0u)) {
+            val hasAccess = url.startAccessingSecurityScopedResource()
+            val bytes = try {
+                val data = url.path?.let { NSFileManager.defaultManager.contentsAtPath(it) }
+                data?.toByteArray()
+            } finally {
+                if (hasAccess) url.stopAccessingSecurityScopedResource()
+            }
+            runOnMain { onComplete(bytes, url.lastPathComponent) }
         }
     }
 
@@ -180,7 +186,7 @@ private fun NSItemProvider.loadFirstImageData(onComplete: (NSData?) -> Unit) {
         return
     }
     loadDataRepresentationForTypeIdentifier(typeIdentifier) { data: NSData?, _: NSError? ->
-        runOnMain { onComplete(data) }
+        onComplete(data)
     }
 }
 
@@ -191,11 +197,9 @@ private fun runOnMain(block: () -> Unit) {
 }
 
 internal fun currentViewController(): UIViewController? {
-    val windowScene = UIApplication.sharedApplication.connectedScenes
-        .firstOrNull { it is UIWindowScene } as? UIWindowScene
-    val root = windowScene?.windows
-        .orEmpty()
-        .mapNotNull { it as? UIWindow }
+    val root = UIApplication.sharedApplication.connectedScenes.asSequence()
+        .filterIsInstance<UIWindowScene>()
+        .flatMap { it.windows.asSequence().filterIsInstance<UIWindow>() }
         .firstOrNull { it.isKeyWindow() }
         ?.rootViewController
 
@@ -204,10 +208,9 @@ internal fun currentViewController(): UIViewController? {
 
 private fun UIViewController.topPresentedViewController(): UIViewController {
     var current = this
-    while (current.presentedViewController != null) {
-        current = current.presentedViewController!!
+    while (true) {
+        current = current.presentedViewController ?: return current
     }
-    return current
 }
 
 private fun extensionToType(extension: String): UTType? =

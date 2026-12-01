@@ -34,24 +34,32 @@ private val dayCloud by lazy {
     IosCloudSync(IosTodoStore(storage.getDatabasePath("todo_database")), IosTodoWidgetSnapshot())
 }
 
-private val openAgenda = MutableStateFlow(false)
+private val requestedDestination = MutableStateFlow<Destination?>(null)
 private val agendaTodoToOpen = MutableStateFlow<Long?>(null)
 private val agendaAddRequested = MutableStateFlow(false)
 
 fun openTodayTodoPage() {
     agendaTodoToOpen.value = null
-    openAgenda.value = true
+    agendaAddRequested.value = false
+    requestedDestination.value = Destination.TodaySchedule
 }
 
 fun openTodayTodoAdd() {
     agendaTodoToOpen.value = null
     agendaAddRequested.value = true
-    openAgenda.value = true
+    requestedDestination.value = Destination.TodaySchedule
 }
 
 fun openTodayTodoItem(id: Long) {
     agendaTodoToOpen.value = id.takeIf { it > 0 }
-    openAgenda.value = true
+    agendaAddRequested.value = false
+    requestedDestination.value = Destination.TodaySchedule
+}
+
+fun openCourseSchedulePage() {
+    agendaTodoToOpen.value = null
+    agendaAddRequested.value = false
+    requestedDestination.value = Destination.CourseSchedule
 }
 
 fun MainViewController() = run {
@@ -62,7 +70,7 @@ fun MainViewController() = run {
     ComposeUIViewController {
         val settings by remember { repository.getAppSettings() }.collectAsState(AppSettingsModel())
         val status by cloud.status.collectAsState()
-        val agendaRequested by openAgenda.collectAsState()
+        val destination by requestedDestination.collectAsState()
         val requestedTodo by agendaTodoToOpen.collectAsState()
         val addRequested by agendaAddRequested.collectAsState()
         val dark = when (settings.themeMode) {
@@ -74,7 +82,7 @@ fun MainViewController() = run {
             iosChickenDayColors(dark, if (dark) settings.customDarkPrimary else settings.customLightPrimary)
         }
         ShiguangScheduleTheme(scheme, dark) {
-            App(openAgenda = agendaRequested, onAgendaOpened = { openAgenda.value = false },
+            App(requestedDestination = destination, onDestinationOpened = { requestedDestination.value = null },
                 agenda = { selection ->
                     IosAgendaScreen(cloud, onSelectionModeChanged = selection, requestedTodoId = requestedTodo,
                         onRequestedTodoOpened = { agendaTodoToOpen.value = null },

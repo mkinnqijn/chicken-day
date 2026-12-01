@@ -40,8 +40,8 @@ class MainActivity : AppCompatActivity() {
             ChickenDayTheme {
                 OverdueWidgetCountMenuHost { openOverdueCountMenu ->
                     App(
-                        openAgenda = openAgenda,
-                        onAgendaOpened = {
+                        requestedDestination = if (openAgenda) Destination.TodaySchedule else null,
+                        onDestinationOpened = {
                             openAgenda = false
                             intent.removeExtra(EXTRA_OPEN_TODO)
                         },

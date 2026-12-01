@@ -19,8 +19,10 @@ actual fun SetupPlatformThemeEffects(
         UIApplication.sharedApplication.connectedScenes.forEach { scene ->
             (scene as? UIWindowScene)?.windows?.forEach { window ->
                 (window as? UIWindow)?.let { win ->
-                    win.overrideUserInterfaceStyle = uiStyle
-                    win.rootViewController?.setNeedsStatusBarAppearanceUpdate()
+                    if (win.overrideUserInterfaceStyle != uiStyle) {
+                        win.overrideUserInterfaceStyle = uiStyle
+                        win.rootViewController?.setNeedsStatusBarAppearanceUpdate()
+                    }
                 }
             }
         }
