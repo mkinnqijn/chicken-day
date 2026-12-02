@@ -1,30 +1,44 @@
 # 鸡的一日
 
-Android 日程应用。底部四页依次是日程首页、课程表页、一日安排页和设置页。课程和待办使用各自的原有数据库及小组件，首页读取两边的数据。
+把课表、待办和当天日程放在一起。Android、iOS 和 Windows 均可离线使用，也可连接自有 Supabase 项目，在同一账号的设备间同步。
 
-## 构建
+| 平台 | 应用与系统入口 |
+| --- | --- |
+| Android 11+ | 日程、课程表、总览、设置。支持桌面课表与待办小组件、系统日历和提醒。 |
+| iOS 16+ | 日程编辑、课程表、总览、设置。支持 WidgetKit、系统日历、提醒和本机图片识别。 |
+| Windows 10/11 x64 | 同一套课表与日程数据契约。支持托盘、全局快捷键、系统通知和独立桌面小组件。 |
 
-使用 JDK 21 和 Android SDK 37。应用支持 Android 11 及以上。
+## 下载和验收
 
-```powershell
-.\gradlew.bat :androidApp:assembleDebug :androidApp:testDebugUnitTest :todo:testDebugUnitTest
-```
+在 [GitHub Actions](https://github.com/mkinnqijn/chicken-day-android/actions/workflows/cloud-sync-checks.yml) 选择对应提交的运行记录，登录后从 **Artifacts** 下载。产物有保留期限，运行日志在对应 job 中可浏览和下载。
 
-APK 生成于 `androidApp/build/outputs/apk/debug/`。当前工程使用独立应用 ID `com.mkinnqijn.chickenday`，调试构建使用 `.dev` 后缀。
+| Artifact | 内容 |
+| --- | --- |
+| `android-debug-apks` | 按 ABI 打包的调试 APK。一般手机使用 arm64-v8a，x64 模拟器使用 x86_64。 |
+| `android-reports` | 单元测试、模拟器 UI 测试报告，四个主页面及待办编辑器截图，构建日志与 Logcat。 |
+| `ios-simulator-app` | Apple Silicon iOS 模拟器应用 ZIP。 |
+| `ios-unsigned-ipa` | 含 WidgetKit 扩展的未签名 IPA。真机使用前需要以有效签名和 App Group 授权对应用及扩展签名。 |
+| `ios-reports` | Kotlin 测试报告、Swift 小组件测试、XCTest 结果包、交互截图及编译日志。 |
+| `windows-x64-packages` | 内置 Java 运行环境的 EXE 安装包、便携 ZIP 及 SHA-256 校验和。 |
+| `windows-reports` | 桌面测试报告、Compose 页面截图、构建和打包日志。 |
+| `supabase-test-logs` | 临时 Supabase 实例的迁移、RLS、邮件认证、Storage 和 Realtime 验证日志。 |
+
+CI 调试 APK 使用每次构建的临时调试签名。已有不同签名的同包名构建时，先备份数据，再卸载旧构建并安装新包。希望在同一设备上反复升级调试版时，可以用本机持久调试密钥构建。
+
+## 开发
+
+可在 Codex Cloud 编辑、提交并监控 GitHub Actions，也可以直接使用 Android Studio、Xcode 或 Windows 在本地开发。环境、命令、模块及 CI 入口见下列文档。
+
+- [项目结构与开发验证](docs/development.md)
+- [Windows 开发、安装和桌面集成](docs/windows.md)
+- [Supabase 配置、迁移和回滚](docs/cloud-sync.md)
+- [Codex 和其他代码代理的仓库指南](AGENTS.md)
 
 ## 迁移已有数据
 
-- 在原课程表应用导出课表文件或完整备份，在鸡的一日的设置中进入课表转换，导入文件或恢复备份。
-- 在原 Cresto 导出待办备份，在鸡的一日的设置中选择「待办备份与恢复」。文字和图片识别的 API 设置可在同一设置页重新配置。
-- 切换应用后，在 Android 桌面的小组件选择器中添加鸡的一日的课表和待办小组件。
-
-云端同步的构建配置、协议、迁移及回滚步骤见[云端同步文档](docs/cloud-sync.md)。
-
-## Windows 桌面版
-
-Windows 10/11 x64 可使用带运行环境的 EXE 安装包或便携 ZIP。桌面版提供左侧四页导航、独立小组件、托盘、系统通知和全局快捷键。数据保存在当前用户的 AppData 中。
-
-使用 JDK 21 与 Android SDK 37，运行 `.\gradlew.bat :desktopApp:run`。通过 `desktopApp/packaging/package.ps1` 可生成 `dist/windows/` 下的安装包和便携包。开发环境、低负载构建命令、功能对照、同步及备份说明见 [Windows 桌面版文档](docs/windows.md)。
+- 从原课程表应用导出课表文件或完整备份，再通过鸡的一日「课表转换」导入文件，或通过「备份与恢复」恢复备份。
+- 从 Cresto 导出待办备份，再通过「待办备份与恢复」导入。识别服务的 API 设置可在新设备上重新配置。
+- 切换应用后，从系统小组件选择器重新添加对应的课表和待办小组件。Windows 桌面版也支持整库备份。
 
 ## 来源与许可
 

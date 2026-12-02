@@ -16,6 +16,15 @@ output-metadata.json
 
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.p8
+*.mobileprovision
+*.provisionprofile
+*.chickenday
+.env
+.env.*
+!.env.example
 google-services.json
 
 *.iml
@@ -35,4 +44,6 @@ xcuserdata/
 **/xcshareddata/WorkspaceSettings.xcsettings
 
 node_modules/
+/supabase/.temp/
+/supabase/.branches/
 /dist/windows/

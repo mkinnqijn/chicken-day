@@ -1,0 +1,68 @@
+# 项目结构与开发验证
+
+## 代码位置
+
+| 目录 | 职责 |
+| --- | --- |
+| `shared/src/commonMain` | Compose 页面和导航、课表实体、Room 迁移、备份、样式与同步协议。 |
+| `shared/src/androidMain`、`androidApp` | Android 平台接线、应用入口、课表小组件、通知、云同步接入。 |
+| `todo`、`glasense-ui` | Cresto Android 待办、其数据库与小组件，以及玻璃效果组件。 |
+| `shared/src/iosMain`、`iosApp` | iOS 日程、SQLite 与系统接线，SwiftUI 宿主、WidgetKit 扩展、Swift 及 XCTest 验收。 |
+| `shared/src/desktopMain`、`desktopApp` | Windows 待办、系统集成、桌面窗口与打包入口。 |
+| `supabase` | 同步后端迁移、回滚和临时实例测试。 |
+| `.github/workflows`、`.github/scripts` | GitHub Actions 与运行时诊断收集。 |
+
+## Codex Cloud 和 GitHub Actions
+
+在 Cloud 打开仓库后，应先核对分支、基线提交及工作区状态。将修改推到分支并提交面向 `main` 的 PR，即可在对应提交的 Checks 中看到结果。推送 `main` 或集成分支 `codex/cross-platform` 也会触发同一工作流。手动运行时，在 GitHub **Actions → Chicken Day CI → Run workflow** 选择目标分支。Android、Apple、Windows 和临时 Supabase 实例使用各自的 GitHub 托管运行环境。
+
+```bash
+gh run list --workflow cloud-sync-checks.yml
+gh run watch <run-id> --exit-status
+gh run view <run-id> --log-failed
+gh run download <run-id> --dir artifacts
+```
+
+在 GitHub 运行页面选择对应提交后，**Artifacts** 可下载包、报告和截图。失败时先检查 job 的第一条失败信息，再结合该次报告复现。iOS 可以在 Xcode 打开 `.xcresult` 回放 UI 测试步骤。Windows 截图由现有 Compose 测试生成。Android 日志包含模拟器 Logcat。工作流的测试与截图使用干净的模拟器与临时资料库。
+
+## 本地开发
+
+Gradle 模块共用 JDK 21、Android SDK 37 和 Gradle Wrapper。将 SDK 配置在 `ANDROID_HOME` 或本机的 `local.properties` 中。Android Studio 可直接打开仓库根目录。Windows 使用 `gradlew.bat`，macOS 和 Linux 使用 `./gradlew`。
+
+### Android
+
+```bash
+./gradlew :androidApp:assembleDebug :androidApp:testDebugUnitTest :todo:testDebugUnitTest :shared:testAndroidHostTest
+./gradlew :androidApp:connectedDebugAndroidTest
+```
+
+运行设备测试时先启动 Android 11+ 模拟器，或连接已启用 USB 调试的设备。使用 ABI 对应的 APK。APK 在 `androidApp/build/outputs/apk/debug/`。调试构建使用 `com.mkinnqijn.chickenday.dev`。需要保留同签名的设备内数据时，复用本机 Android 调试密钥。
+
+### iOS
+
+在 Apple Silicon Mac 上使用 Xcode 26、JDK 21 和 Android SDK 37，打开 `iosApp/iosApp.xcodeproj` 并选择 `iosApp` scheme。选择 iPhone 模拟器即可运行或从 Xcode 执行 UI 测试。
+
+```bash
+./gradlew :shared:iosSimulatorArm64Test --no-parallel --max-workers=1
+xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
+  -destination 'platform=iOS Simulator,id=<simulator-udid>' CODE_SIGNING_ALLOWED=NO test
+swiftc iosApp/ShiguangWidgets/WidgetData.swift iosApp/Tests/WidgetSnapshotTests.swift \
+  -o /tmp/chicken-day-widget-tests
+/tmp/chicken-day-widget-tests
+```
+
+用 `xcrun simctl list devices available` 查询模拟器 UDID。iOS 设备和扩展在签名配置中使用同一个 App Group。验证真机小组件的刷新、跳转和系统权限时，使用已获授权的签名设备。
+
+### Windows
+
+```powershell
+.\gradlew.bat :desktopApp:run
+.\desktopApp\packaging\quiet-gradle.ps1 :shared:desktopTest :desktopApp:createDistributable
+.\desktopApp\packaging\package.ps1 -UseBuiltImage -Iscc 'C:\Tools\Inno Setup 6\ISCC.exe'
+```
+
+使用 Windows x64、PowerShell 7 和 [Windows 打包依赖](windows.md#开发环境和构建)。安装包和 ZIP 生成于 `dist/windows/`。
+
+## Supabase
+
+默认构建可以离线使用。已配置自有项目的 Android APK 和 iOS IPA 可以使用仓库变量 `CHICKEN_SUPABASE_URL` 和 `CHICKEN_SUPABASE_PUBLISHABLE_KEY`。变量应提供 HTTPS 项目地址和 `sb_publishable_` 公钥，这两项会写入客户端产物。Windows 通过桌面选项或进程环境变量配置。需要本地联调时使用独立 Supabase 测试实例。迁移、RLS、测试用例和回滚见 [云端同步说明](cloud-sync.md)。

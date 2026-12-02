@@ -2,7 +2,7 @@
 
 ## 数据路径
 
-界面和小组件继续读取本地 Room 与 DataStore。课程数据库沿用版本 7，待办数据库沿用版本 32。同步只在待办库增加 `chicken_local_ids` 辅助表，原有字段、索引和本地编号保持原样。待办的系统日历事件编号与同步时间属于设备状态。`ZIP`、`WebDAV` 和待办 JSON 导入导出继续走原来的入口。
+各平台的界面和小组件继续使用本地数据库及偏好设置。课程数据库沿用版本 7，待办数据库沿用版本 32 的字段契约。同步只在待办库增加 `chicken_local_ids` 辅助表，原有字段、索引和本地编号保持原样。待办的系统日历事件编号与同步时间属于设备状态。`ZIP`、`WebDAV` 和待办 JSON 导入导出继续走原来的入口。
 
 | 领域 | 同步记录 |
 | --- | --- |
@@ -25,7 +25,7 @@
 - 写入分批时，先提交父记录，再提交依赖记录。删除按相反顺序提交。如果已收到排课周次等依赖记录，父记录仍在传输中，客户端会等到父记录可用再入库。只有已确认删除的父记录才会触发依赖记录清理。
 - 协议 v1 保留日志、回执和墓碑。发布期间保持这些记录，便于长期离线设备安全补拉。壁纸内容按哈希上传，历史仍可读取其引用的文件；删除壁纸同步的是使用状态。
 
-Windows 可复用 `CloudTransport`、`SyncEngine`、`LocalSyncStore`、`SyncCheckpoint` 与 `CloudSessionVault`，实现 SQLite/DataStore 适配、安全凭据存储和界面刷新后的平台接线即可。实现其他语言客户端时，按 `SyncSchema.kt` 的字段和 SQLite 标量类型读写，日期保留本地 ISO 文本。UUIDv5 的名字是 JSON UTF-8 字符串数组 `[kind, ...parts]`，命名空间为 `543a8cb6-324d-4a6c-9f29-0b2e9b351a54`。课程偏好和样式的具体编码见 `CoursePreferencesSync`。
+Windows 复用 `CloudTransport`、`SyncEngine`、`LocalSyncStore`、`SyncCheckpoint` 与 `CloudSessionVault`，使用 SQLite/DataStore 适配与 DPAPI 保护会话。实现其他语言客户端时，按 `SyncSchema.kt` 的字段和 SQLite 标量类型读写，日期保留本地 ISO 文本。UUIDv5 的名字是 JSON UTF-8 字符串数组 `[kind, ...parts]`，命名空间为 `543a8cb6-324d-4a6c-9f29-0b2e9b351a54`。课程偏好和样式的具体编码见 `CoursePreferencesSync`。
 
 ## 配置和分阶段验证
 
@@ -33,7 +33,7 @@ Windows 可复用 `CloudTransport`、`SyncEngine`、`LocalSyncStore`、`SyncChec
 2. 应用 [`202611300001_chicken_day_sync.sql`](../supabase/migrations/202611300001_chicken_day_sync.sql)，用管理连接在隔离环境执行 [`sync_protocol.sql`](../supabase/tests/sync_protocol.sql)。验证 Auth 的邮箱登录和邮箱确认已启用，配置能向真实地址投递的 SMTP，注册与密码恢复模板正文都展示 `{{ .Token }}`，密码最低长度与客户端的 8 字符一致。验证码有效期与发送频率在 Auth 中配置。
 3. 将 `CHICKEN_SUPABASE_URL` 与 `CHICKEN_SUPABASE_PUBLISHABLE_KEY` 作为 Android 构建环境变量或 Gradle 属性注入。未配置时，应用继续使用本地库。客户端构建只接受 `sb_publishable_` 公钥。管理 SQL、数据库密码和服务密钥留在部署端。
 4. Android 验收以两套隔离的本地数据和两个邮箱账号进行。先通过注册、邮件验证码、登录、重设密码和单设备退出，再验证两台设备使用同一账号执行首次合并、飞行模式编辑与删除、恢复联网、待办完成、壁纸切换及两个小组件更新。用另一个账号校验数据和文件隔离。最后导出首次同步前的备份并在新设备验证恢复。
-5. Android 实际联调通过后再发布 iOS 接入。iOS 需要包含当前鸡的一日的课程和待办功能，并在 iOS 模拟器和带 App Group 的签名设备上校验 WidgetKit。
+5. iOS 和 Windows 也可连接同一个测试项目。iOS 在模拟器验证界面与快照逻辑，在有 App Group 授权的设备上验证 WidgetKit。Windows 验证 AppData 隔离、离线恢复和桌面小组件刷新。
 
 iOS 工程在 `iosApp/iosApp.xcodeproj`。构建时在 Xcode Build Settings 或 `xcodebuild` 命令行设置 `CHICKEN_SUPABASE_URL` 和 `CHICKEN_SUPABASE_PUBLISHABLE_KEY`。App 和 WidgetKit 扩展需要同一 App Group `group.com.mkinnqijn.chickenday`。iOS 在前台、从后台恢复以及收到 Realtime 通知时补拉。系统挂起后由下次进入前台补拉。
 

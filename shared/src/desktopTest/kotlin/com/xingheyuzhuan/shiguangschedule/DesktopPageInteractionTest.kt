@@ -52,8 +52,9 @@ class DesktopPageInteractionTest {
             assertTrue(onAllNodes(hasClickAction()).fetchSemanticsNodes().isNotEmpty())
             capture("courses")
             runOnIdle { dest.value = Destination.Settings }
-            waitForIdle()
-            assertTrue(onAllNodes(hasClickAction()).fetchSemanticsNodes().isNotEmpty())
+            val desktopSettings = hasText("Windows 桌面与同步配置")
+            waitUntilAtLeastOneExists(desktopSettings, timeoutMillis = 30_000)
+            onNode(desktopSettings).assertHasClickAction()
             capture("settings")
             runOnIdle { dest.value = Destination.TodaySchedule }
             capture("agenda")
@@ -63,7 +64,8 @@ class DesktopPageInteractionTest {
             onNodeWithContentDescription("完成").performClick()
             waitUntil(timeoutMillis = 15000) { cloud.todos.snapshot.value.todos.any { it.title == title } }
             runOnIdle { dest.value = Destination.DayPlan }
-            onNodeWithText(title).assertExists()
+            waitUntilAtLeastOneExists(hasText(title), timeoutMillis = 15_000)
+            onNodeWithText(title).assertIsDisplayed()
         }
         val file = Files.createTempFile("chickenday-acceptance", ".chickenday").toFile()
         val original = cloud.todos.snapshot.value.todos.single { it.title == title }
