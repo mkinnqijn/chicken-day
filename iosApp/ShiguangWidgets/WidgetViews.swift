@@ -68,12 +68,12 @@ struct ScheduleWidgetView: View {
         contents
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .overlay(alignment: .topTrailing) {
-                WidgetCloudSyncControl(family: family).offset(y: -4)
+                if entry.canSync { WidgetCloudSyncControl(family: family).offset(y: -4) }
             }
             .padding(.horizontal, layout == .doubleDays ? 14 : 12)
             .padding(.vertical, layout == .doubleDays ? 10 : 12)
             .modifier(WhiteWidgetSurface())
-            .widgetURL(URL(string: family == .systemSmall ? "chickenday://sync/schedule" : "chickenday://schedule"))
+            .widgetURL(URL(string: entry.canSync && family == .systemSmall ? "chickenday://sync/schedule" : "chickenday://schedule"))
     }
 
     @ViewBuilder
@@ -119,7 +119,7 @@ private struct NextCourseView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                .padding(.trailing, WidgetCloudSyncControl.width)
+                .padding(.trailing, entry.canSync ? WidgetCloudSyncControl.width : 0)
                 Text(course.narrowDisplayName)
                     .font(.system(size: 16, weight: .bold))
                     .lineLimit(2)
@@ -147,7 +147,7 @@ private struct CompactCoursesView: View {
         let courses = isPreview ? tomorrowCourses : todayCourses
 
         VStack(alignment: .leading, spacing: 4) {
-            WidgetHeading(title: isPreview ? "明日预览" : "今日课程", week: week)
+            WidgetHeading(canSync: entry.canSync, title: isPreview ? "明日预览" : "今日课程", week: week)
             if courses.isEmpty {
                 WidgetStatus(title: todayEmptyTitle(hasClasses: entry.today.hasClasses))
             } else {
@@ -181,6 +181,7 @@ private struct WideCoursesView: View {
             let availableRows = max(1, Int((geometry.size.height - 33) / 28))
             VStack(alignment: .leading, spacing: 4) {
                 WidgetHeading(
+                    canSync: entry.canSync,
                     title: isPreview ? "明日预览" : (layout == .vertical ? "课程列表" : "今日课程"),
                     week: week
                 )
@@ -220,7 +221,7 @@ private struct DoubleDaysView: View {
                 .font(.system(size: 10))
                 .foregroundStyle(WidgetColors.courseSecondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.trailing, WidgetCloudSyncControl.width)
+                .padding(.trailing, entry.canSync ? WidgetCloudSyncControl.width : 0)
             HStack(alignment: .top, spacing: 8) {
                 dayColumn(
                     "今天",
@@ -456,6 +457,7 @@ private struct CourseMetadata: View {
 }
 
 private struct WidgetHeading: View {
+    let canSync: Bool
     let title: LocalizedStringKey
     let week: Int
 
@@ -468,7 +470,7 @@ private struct WidgetHeading: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .padding(.trailing, WidgetCloudSyncControl.width)
+        .padding(.trailing, canSync ? WidgetCloudSyncControl.width : 0)
     }
 }
 

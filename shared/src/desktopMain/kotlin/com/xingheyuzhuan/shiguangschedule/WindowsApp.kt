@@ -272,7 +272,7 @@ fun runWindows(args: Array<String>) {
                     onAddOpened=added,searchRequested=searchSignal)
             },overview={DayOverview(cloud,day,setDay,query,open,add)},todoSettings={
                 Column {
-                    TextButton(options){Text("Windows 桌面与同步配置")}
+                    TextButton(options){Text("Windows 桌面与服务设置")}
                     val status by cloud.status.collectAsState()
                     val lastSuccess by cloud.lastSuccess.collectAsState()
                     CloudSettings(cloud.account,status,cloud::syncNow,cloud::logout,{cloud.backupAvailable},

@@ -106,7 +106,7 @@ import kotlinx.coroutines.*
                         OutlinedButton(enabled=!busy,onClick={importing=selectFile(false,extensions=listOf("chickenday","zip","json"))}){Text("导入备份或课表")}
                     }
                     else -> {
-                        Text("云同步服务",style=MaterialTheme.typography.titleSmall)
+                        Text("云端账号服务",style=MaterialTheme.typography.titleSmall)
                         OutlinedTextField(url,{url=it},singleLine=true,label={Text("Supabase 项目地址")})
                         OutlinedTextField(key,{key=it},singleLine=true,label={Text("Publishable Key")})
                         TextButton({perform {

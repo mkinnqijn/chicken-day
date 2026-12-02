@@ -117,7 +117,16 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
             publishAgenda()
             for (change in agendaChanges) publishAgenda()
         }
-        if (account != null && api != null) start(account, api)
+        if (account != null && api != null) start(account, api) else publishWidgetSession(false)
+    }
+
+    private fun publishWidgetSession(signedIn: Boolean) {
+        val group = NSBundle.mainBundle.objectForInfoDictionaryKey("ScheduleAppGroup") as? String ?: return
+        val defaults = platform.Foundation.NSUserDefaults(suiteName = group)
+        val key = "chickenday.widget.cloudSignedIn"
+        if (defaults.objectForKey(key) != null && defaults.boolForKey(key) == signedIn) return
+        defaults.setBool(signedIn, forKey = key)
+        NSNotificationCenter.defaultCenter.postNotificationName(IOS_WIDGET_SNAPSHOT_UPDATED, null)
     }
 
     private fun start(account: CloudAccount, api: SupabaseApi) {
@@ -137,6 +146,7 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
                 report.fail(error)
             }
             account.session.map { it?.user?.id }.distinctUntilChanged().collect { user ->
+                publishWidgetSession(user != null)
                 if (user != null) requestSync()
             }
         }

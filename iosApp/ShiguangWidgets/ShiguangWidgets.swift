@@ -14,7 +14,14 @@ struct ShiguangWidgetBundle: WidgetBundle {
     }
 }
 
+private func widgetCloudSignedIn() -> Bool {
+    guard let group = Bundle.main.object(forInfoDictionaryKey: "ScheduleAppGroup") as? String,
+          !group.isEmpty else { return false }
+    return UserDefaults(suiteName: group)?.bool(forKey: "chickenday.widget.cloudSignedIn") == true
+}
+
 private struct TodoEntry: TimelineEntry {
+    let canSync = widgetCloudSignedIn()
     let date: Date
     let sections: [AgendaWidgetSection]
 }
@@ -127,7 +134,7 @@ private struct TodoWidgetView: View {
         .padding(.horizontal, large ? 18 : 16)
         .padding(.vertical, large ? 14 : 10)
         .modifier(WhiteWidgetSurface())
-        .widgetURL(URL(string: family == .systemSmall ? "chickenday://sync/agenda" : "chickenday://agenda"))
+        .widgetURL(URL(string: entry.canSync && family == .systemSmall ? "chickenday://sync/agenda" : "chickenday://agenda"))
     }
 
     private var header: some View {
@@ -137,7 +144,7 @@ private struct TodoWidgetView: View {
                 .foregroundStyle(Color.black)
                 .lineLimit(1)
             Spacer(minLength: 0)
-            WidgetCloudSyncControl(family: family)
+            if entry.canSync { WidgetCloudSyncControl(family: family) }
             if family != .systemSmall {
                 Link(destination: URL(string: "chickenday://agenda?action=add")!) {
                     Image(systemName: "plus")
@@ -249,6 +256,7 @@ private struct TodoWidgetView: View {
 }
 
 struct ScheduleEntry: TimelineEntry {
+    let canSync = widgetCloudSignedIn()
     let date: Date
     let calendar: Calendar
     let snapshot: ScheduleSnapshot?

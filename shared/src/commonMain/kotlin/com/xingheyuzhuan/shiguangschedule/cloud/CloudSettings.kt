@@ -52,16 +52,17 @@ fun CloudSettings(
     lastSuccess: Instant? = null
 ) {
     var open by remember { mutableStateOf(false) }
-    ListItem(headlineContent = { Text("云端同步") }, modifier = Modifier.clickable { open = true })
+    val current = account?.session?.collectAsState()?.value
+    val title = if (current == null) "云端账号" else "云端同步"
+    ListItem(headlineContent = { Text(title) }, modifier = Modifier.clickable { open = true })
     if (!open) return
     if (account == null) {
-        AlertDialog(onDismissRequest = { open = false }, title = { Text("云端同步") },
+        AlertDialog(onDismissRequest = { open = false }, title = { Text(title) },
             text = { Text("当前版本尚未配置云端服务。课程和待办仍可在本机使用。") },
             confirmButton = { TextButton(onClick = { open = false }) { Text("关闭") } })
         return
     }
 
-    val current by account.session.collectAsState()
     val scope = rememberCoroutineScope()
     var form by remember { mutableStateOf(AccountForm.Login) }
     var email by remember { mutableStateOf("") }
@@ -104,15 +105,13 @@ fun CloudSettings(
         }
     }
 
-    AlertDialog(onDismissRequest = { if (!busy) open = false }, title = { Text("云端同步") }, text = {
+    AlertDialog(onDismissRequest = { if (!busy) open = false }, title = { Text(title) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val signedIn = current
-            if (signedIn != null || lastSuccess != null) {
+            if (signedIn != null) {
                 val localTime = lastSuccess?.toLocalDateTime(TimeZone.currentSystemDefault())
                 val formatted = localTime?.let { "${it.date} ${it.time.toString().take(8)}" }
                 Text("上次成功同步：${formatted ?: "尚未成功同步"}")
-            }
-            if (signedIn != null) {
                 Text(signedIn.user.email.orEmpty())
                 Text(when (status) {
                     CloudStatus.Idle -> "等待同步"
@@ -133,8 +132,7 @@ fun CloudSettings(
                     }) { Text("导出冲突原始版本") }
                 }
             } else {
-                if (status is CloudStatus.Failed) Text(status.reason)
-                if (form == AccountForm.Login) Text("首次同步会备份本机数据，并合并本机与账号中的数据。")
+                if (form == AccountForm.Login) Text("首次登录后会先备份本机数据，再合并本机与账号中的数据。")
                 OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("邮箱") },
                     singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
@@ -197,7 +195,7 @@ fun CloudSettings(
                 }
             }
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            if (backupAvailable()) TextButton(enabled = !busy, onClick = exportBackup) { Text("导出首次同步前备份") }
+            if (backupAvailable()) TextButton(enabled = !busy, onClick = exportBackup) { Text(if (current == null) "导出本机合并前备份" else "导出首次同步前备份") }
         }
     }, confirmButton = { TextButton(enabled = !busy, onClick = { open = false }) { Text("关闭") } })
 }

@@ -510,7 +510,7 @@
     <string name="backup_err_download_failed">Failed to download backup</string>
     <string name="backup_err_local_export_failed">Local export failed</string>
     <string name="backup_err_restore_failed_prefix">Restore failed: %1$s</string>
-    <string name="backup_target_webdav">WebDAV Cloud Sync</string>
+    <string name="backup_target_webdav">WebDAV</string>
     <string name="backup_target_local_zip">Local ZIP File</string>
 
     <string name="action_copy">Copy</string>

@@ -19,6 +19,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.nevoit.cresto.data.todo.TodoDatabase
+import com.nevoit.cresto.feature.widget.WidgetCloudSession
+import com.xingheyuzhuan.shiguangschedule.widget.refreshWidgetCloudSync
 import com.nevoit.cresto.feature.widget.TodayTodoWidgetRefresh
 import com.xingheyuzhuan.shiguangschedule.BuildConfig
 import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
@@ -125,6 +127,9 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
                 report.fail(error)
             }
             account.session.map { it?.user?.id }.distinctUntilChanged().collect { uid ->
+                WidgetCloudSession.update(uid != null)
+                TodayTodoWidgetRefresh.request(app, "cloud_session")
+                refreshWidgetCloudSync(app)
                 if (uid == null) {
                     workManager.cancelUniqueWork(PERIODIC)
                     workManager.cancelUniqueWork(RECONNECT)

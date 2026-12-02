@@ -508,7 +508,7 @@
     <string name="backup_err_download_failed">下載備份失敗</string>
     <string name="backup_err_local_export_failed">本地匯出失敗</string>
     <string name="backup_err_restore_failed_prefix">還原失敗: %1$s</string>
-    <string name="backup_target_webdav">WebDAV 雲端同步</string>
+    <string name="backup_target_webdav">WebDAV</string>
     <string name="backup_target_local_zip">本地 ZIP 檔案</string>
 
     <string name="action_copy">複製</string>

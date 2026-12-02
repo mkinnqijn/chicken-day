@@ -52,9 +52,11 @@ class DesktopPageInteractionTest {
             assertTrue(onAllNodes(hasClickAction()).fetchSemanticsNodes().isNotEmpty())
             capture("courses")
             runOnIdle { dest.value = Destination.Settings }
-            val desktopSettings = hasText("Windows 桌面与同步配置")
+            val desktopSettings = hasText("Windows 桌面与服务设置")
             waitUntilAtLeastOneExists(desktopSettings, timeoutMillis = 30_000)
             onNode(desktopSettings).assertHasClickAction()
+            onNodeWithText("云端账号").assertExists()
+            onNodeWithText("云端同步").assertDoesNotExist()
             capture("settings")
             runOnIdle { dest.value = Destination.TodaySchedule }
             capture("agenda")

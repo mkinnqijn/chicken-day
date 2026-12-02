@@ -94,9 +94,11 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
                     DropdownMenuItem(text={Text(it.title)},onClick={WindowsPrefs.put("widget.mode",it.name);menu=false})
                 } }
             }
-            IconButton(onClick = cloud::requestSync, modifier = Modifier.size(32.dp)) {
-                Icon(painterResource(Res.drawable.refresh_24px), contentDescription = "云端同步",
-                    modifier = Modifier.size(20.dp))
+            if (cloud.account?.session?.collectAsState()?.value != null) {
+                IconButton(onClick = cloud::requestSync, modifier = Modifier.size(32.dp)) {
+                    Icon(painterResource(Res.drawable.refresh_24px), contentDescription = "云端同步",
+                        modifier = Modifier.size(20.dp))
+                }
             }
             TextButton(add,contentPadding=PaddingValues(3.dp)){Text("＋ 新增")}
         }

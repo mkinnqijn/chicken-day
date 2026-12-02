@@ -548,7 +548,7 @@
     <string name="backup_err_download_failed">下载备份失败</string>
     <string name="backup_err_local_export_failed">本地导出失败</string>
     <string name="backup_err_restore_failed_prefix">还原失败: %1$s</string>
-    <string name="backup_target_webdav">WebDAV 云同步</string>
+    <string name="backup_target_webdav">WebDAV</string>
     <string name="backup_target_local_zip">本地 ZIP 文件</string>
 
     <string name="label_widget_short_name">课程简称</string>
