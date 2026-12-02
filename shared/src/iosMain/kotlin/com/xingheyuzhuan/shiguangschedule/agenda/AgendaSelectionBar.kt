@@ -35,8 +35,7 @@ import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.skia.Image
 import platform.Foundation.NSData
 import platform.Foundation.create
-import platform.UIKit.UIActivityViewController
-import platform.UIKit.UIImage
+import platform.UIKit.*
 import shiguangschedule.shared.generated.resources.*
 import kotlin.time.Clock
 
@@ -156,9 +155,9 @@ private fun AgendaShareSheet(rows: List<IosTodo>, markToday: Boolean, markOverdu
                         try {
                             val bitmap = layer.toImageBitmap()
                             val data = withContext(Dispatchers.Default) {
-                                val bytes = Image.makeFromBitmap(bitmap.asSkiaBitmap()).use { image ->
-                                    requireNotNull(image.encodeToData()).use { it.bytes }
-                                }
+                                val image = Image.makeFromBitmap(bitmap.asSkiaBitmap())
+                                val bytes = requireNotNull(image.encodeToData()).bytes
+                                require(bytes.isNotEmpty())
                                 bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
                             }
                             presentShare(requireNotNull(UIImage.imageWithData(data)))
