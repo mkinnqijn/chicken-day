@@ -39,6 +39,7 @@ struct WhiteWidgetSurface: ViewModifier {
 }
 
 struct WidgetCloudSyncControl: View {
+    static let width: CGFloat = 28
     let family: WidgetFamily
 
     var body: some View {
@@ -53,7 +54,7 @@ struct WidgetCloudSyncControl: View {
         Image(systemName: "arrow.triangle.2.circlepath")
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(.secondary)
-            .frame(width: 28, height: 24)
+            .frame(width: Self.width, height: 24)
             .accessibilityLabel("云端同步")
     }
 }
@@ -64,16 +65,13 @@ struct ScheduleWidgetView: View {
     let layout: WidgetLayout
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack {
-                Spacer(minLength: 0)
-                WidgetCloudSyncControl(family: family)
+        contents
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .overlay(alignment: .topTrailing) {
+                WidgetCloudSyncControl(family: family).offset(y: -4)
             }
-            contents
-        }
             .padding(.horizontal, layout == .doubleDays ? 14 : 12)
             .padding(.vertical, layout == .doubleDays ? 10 : 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .modifier(WhiteWidgetSurface())
             .widgetURL(URL(string: family == .systemSmall ? "chickenday://sync/schedule" : "chickenday://schedule"))
     }
@@ -121,6 +119,7 @@ private struct NextCourseView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+                .padding(.trailing, WidgetCloudSyncControl.width)
                 Text(course.narrowDisplayName)
                     .font(.system(size: 16, weight: .bold))
                     .lineLimit(2)
@@ -221,6 +220,7 @@ private struct DoubleDaysView: View {
                 .font(.system(size: 10))
                 .foregroundStyle(WidgetColors.courseSecondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.trailing, WidgetCloudSyncControl.width)
             HStack(alignment: .top, spacing: 8) {
                 dayColumn(
                     "今天",
@@ -468,6 +468,7 @@ private struct WidgetHeading: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
+        .padding(.trailing, WidgetCloudSyncControl.width)
     }
 }
 
