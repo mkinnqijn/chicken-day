@@ -50,6 +50,8 @@ internal class WindowsSyncEvents(onAwake: (Boolean) -> Unit, onNetworkChange: ()
     private val networkHandle = HANDLEByReference()
         .takeIf { network.NotifyIpInterfaceChange(0, interfaceChange, null, 0, it) == 0 }?.value
 
+    internal val registered: Boolean get() = powerHandle != null && networkHandle != null
+
     override fun close() {
         networkHandle?.let(network::CancelMibChangeNotify2)
         powerHandle?.let(power::PowerUnregisterSuspendResumeNotification)

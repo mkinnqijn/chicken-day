@@ -132,6 +132,7 @@ internal class DesktopCloudSync(val todos: DesktopTodoStore) {
             }
         }
         scope.launch { course.changes().collect { requestSync() } }
+        scope.launch { todos.snapshot.collect { requestSync() } }
         scope.launch { style.styleFlow.collect { requestSync() } }
         scope.launch { koin.get<AppSettingsRepository>().getAppSettings().collect { requestSync() } }
     }
@@ -146,7 +147,6 @@ internal class DesktopCloudSync(val todos: DesktopTodoStore) {
     }
 
     suspend fun afterTodoEdit() {
-        requestSync()
         publishAgenda()
     }
 

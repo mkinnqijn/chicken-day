@@ -19,10 +19,10 @@ import okio.Path
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-internal const val CLOUD_SYNC_INTERVAL_MINUTES = 10L
+const val CLOUD_SYNC_INTERVAL_MINUTES = 10L
 
 /** Serializes sync and keeps one pending pass, including events received during a pass. */
-internal class CloudSyncScheduler(
+class CloudSyncScheduler(
     scope: CoroutineScope,
     allowed: Flow<Boolean> = flowOf(true),
     private val perform: suspend () -> Boolean
@@ -39,6 +39,7 @@ internal class CloudSyncScheduler(
         scope.launch {
             allowed.collectLatest { enabled ->
                 if (!enabled) return@collectLatest
+                if (pending.value.requested) wake.trySend(Unit)
                 for (signal in wake) {
                     val batch = pending.getAndUpdate { Pending() }
                     if (!batch.requested) continue
@@ -74,7 +75,7 @@ internal class CloudSyncScheduler(
     }
 }
 
-internal class CloudSyncReport(private val files: FileSystem, private val successFile: Path) {
+class CloudSyncReport(private val files: FileSystem, private val successFile: Path) {
     val status = MutableStateFlow<CloudStatus>(CloudStatus.Idle)
     val lastSuccess = MutableStateFlow<Instant?>(null)
 
@@ -118,7 +119,7 @@ internal class CloudSyncReport(private val files: FileSystem, private val succes
 }
 
 /** A successful Realtime join emits a catch-up hint, including after reconnecting. */
-internal suspend fun watchCloudRealtime(
+suspend fun watchCloudRealtime(
     account: CloudAccount,
     api: SupabaseApi,
     user: String,

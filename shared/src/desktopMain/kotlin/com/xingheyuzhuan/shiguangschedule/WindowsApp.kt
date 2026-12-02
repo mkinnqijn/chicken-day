@@ -192,15 +192,8 @@ fun runWindows(args: Array<String>) {
                     mainWindow=frame
                     frame.minimumSize=Dimension(620,450)
                     NativeWindow.restore(frame,"main")
-                    val cleanup = trackWindow(frame,"main") { picked->file=picked }
-                    val focus = object : java.awt.event.WindowAdapter() {
-                        override fun windowGainedFocus(event: java.awt.event.WindowEvent) = cloud.requestSync()
-                    }
-                    frame.addWindowFocusListener(focus)
-                    onDispose {
-                        frame.removeWindowFocusListener(focus)
-                        cleanup()
-                    }
+                    val cleanup = trackWindow(frame, "main", cloud::requestSync) { picked -> file = picked }
+                    onDispose { cleanup() }
                 }
                 LaunchedEffect(bring) { if(visible) { frame.extendedState=frame.extendedState and Frame.ICONIFIED.inv(); frame.toFront();frame.requestFocus() } }
                 ShiguangScheduleTheme(scheme,dark) {
@@ -255,7 +248,7 @@ fun runWindows(args: Array<String>) {
             if(widget) Window(onCloseRequest={showWidget(false)},title="今日安排 · 鸡的一日",icon=BitmapPainter(logo),
                 state=rememberWindowState(width=360.dp,height=450.dp),alwaysOnTop=WindowsPrefs.getBoolean("widget.top",false)) {
                 DisposableEffect(window) { window.minimumSize=Dimension(260,200); NativeWindow.restore(window,"widget")
-                    val cleanup=trackWindow(window,"widget"){ file=it;show() };onDispose { cleanup() } }
+                    val cleanup=trackWindow(window, "widget", cloud::requestSync) { file=it;show() };onDispose { cleanup() } }
                 ShiguangScheduleTheme(scheme,dark) {
                     Surface { WidgetView(cloud,today,::openRow,::add) }
                 }
@@ -305,10 +298,14 @@ internal fun makeTray(url:java.net.URL,handle:(String)->Unit):TrayIcon {
     }
 }
 
-private fun trackWindow(frame:Frame,key:String,pick:(File)->Unit):()->Unit {
+private fun trackWindow(frame:Frame,key:String,onForeground:()->Unit,pick:(File)->Unit):()->Unit {
     val timer=Timer(380){if(frame.isShowing) NativeWindow.save(frame,key)}.apply {isRepeats=false}
     val listener=object:ComponentAdapter(){override fun componentMoved(e:ComponentEvent){timer.restart()};override fun componentResized(e:ComponentEvent){timer.restart()}}
     frame.addComponentListener(listener)
+    val focus = object : java.awt.event.WindowAdapter() {
+        override fun windowGainedFocus(event: java.awt.event.WindowEvent) = onForeground()
+    }
+    frame.addWindowFocusListener(focus)
     val drop=DropTarget(frame,DnDConstants.ACTION_COPY,object:DropTargetAdapter(){
         override fun drop(event:DropTargetDropEvent) {
             if(!event.isDataFlavorSupported(DataFlavor.javaFileListFlavor)){event.rejectDrop();return}
@@ -318,5 +315,10 @@ private fun trackWindow(frame:Frame,key:String,pick:(File)->Unit):()->Unit {
             if(file?.isFile==true)EventQueue.invokeLater { pick(file) }
         }
     },true)
-    return {timer.stop();frame.removeComponentListener(listener);drop.isActive=false}
+    return {
+        timer.stop()
+        frame.removeWindowFocusListener(focus)
+        frame.removeComponentListener(listener)
+        drop.isActive = false
+    }
 }

@@ -107,6 +107,11 @@ fun CloudSettings(
     AlertDialog(onDismissRequest = { if (!busy) open = false }, title = { Text("云端同步") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val signedIn = current
+            if (signedIn != null || lastSuccess != null) {
+                val localTime = lastSuccess?.toLocalDateTime(TimeZone.currentSystemDefault())
+                val formatted = localTime?.let { "${it.date} ${it.time.toString().take(8)}" }
+                Text("上次成功同步：${formatted ?: "尚未成功同步"}")
+            }
             if (signedIn != null) {
                 Text(signedIn.user.email.orEmpty())
                 Text(when (status) {
@@ -116,9 +121,6 @@ fun CloudSettings(
                     is CloudStatus.Synced -> if (status.conflicts == 0) "同步完成" else
                         "同步完成，变更历史已保留 ${status.conflicts} 处冲突的原始版本。"
                 })
-                val localTime = lastSuccess?.toLocalDateTime(TimeZone.currentSystemDefault())
-                val formatted = localTime?.let { "${it.date} ${it.time.toString().take(8)}" }
-                Text("上次成功同步：${formatted ?: "尚未成功同步"}")
                 Button(onClick = { perform { syncNow() } }, enabled = !busy && status != CloudStatus.Working) {
                     Text("立即同步")
                 }

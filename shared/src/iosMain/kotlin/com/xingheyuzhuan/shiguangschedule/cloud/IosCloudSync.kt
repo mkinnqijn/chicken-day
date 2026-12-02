@@ -12,7 +12,8 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.BackupModule
 import com.xingheyuzhuan.shiguangschedule.data.repository.BackupRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.SCHEDULE_STYLE_DATASTORE_FILE_NAME
 import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepository
-import com.xingheyuzhuan.shiguangschedule.data.sync.WidgetDataSynchronizer
+import com.xingheyuzhuan.shiguangschedule.service.IOS_WIDGET_SNAPSHOT_UPDATED
+import com.xingheyuzhuan.shiguangschedule.service.IosSyncReceiver
 import com.xingheyuzhuan.shiguangschedule.tool.SecureCrypto
 import com.xingheyuzhuan.shiguangschedule.tool.ZipUtils
 import kotlinx.coroutines.CancellationException
@@ -155,6 +156,7 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
             }
         }
         scope.launch { course.changes().collect { requestSync() } }
+        scope.launch { todos.snapshot.collect { requestSync() } }
         scope.launch { style.styleFlow.collect { requestSync() } }
         scope.launch { koin.get<AppSettingsRepository>().getAppSettings().collect { requestSync() } }
     }
@@ -183,7 +185,6 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
     }
 
     fun afterTodoEdit() {
-        requestSync()
         agendaChanges.trySend(Unit)
     }
 
@@ -227,9 +228,10 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
     }
 
     private suspend fun refreshViews() {
-        koin.get<WidgetDataSynchronizer>().syncNow()
+        koin.get<IosSyncReceiver>().refreshAfterCloudSync()
         todos.refresh()
         publishAgenda()
+        NSNotificationCenter.defaultCenter.postNotificationName(IOS_WIDGET_SNAPSHOT_UPDATED, null)
         viewsRefreshed = true
     }
 

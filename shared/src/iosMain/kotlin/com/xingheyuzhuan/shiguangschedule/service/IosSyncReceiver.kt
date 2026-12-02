@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.koin.core.annotation.Single
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSSystemTimeZoneDidChangeNotification
@@ -28,6 +30,7 @@ internal class IosSyncReceiver(
     private val exporter: IosWidgetSnapshotExporter
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val outputLock = Mutex()
     private val systemChanges = Channel<Unit>(Channel.CONFLATED)
 
     // This Koin singleton follows the app process lifetime.
@@ -49,11 +52,20 @@ internal class IosSyncReceiver(
                 synchronizer.syncCompletedFlow.map { RefreshReason.COURSE_DATA },
                 styles.styleUpdatedFlow.map { RefreshReason.STYLE }
             ).collect { reason ->
-                if (reason == RefreshReason.SYSTEM) runRefresh("widget cache") { synchronizer.syncNow(false) }
-                runRefresh("widget export") { exporter.exportSnapshot() }
-                if (reason != RefreshReason.STYLE) runRefresh("course reminders") { scheduler.rebuildNotifications() }
+                outputLock.withLock {
+                    if (reason == RefreshReason.SYSTEM) runRefresh("widget cache") { synchronizer.syncNow(false) }
+                    runRefresh("widget export") { exporter.exportSnapshot() }
+                    if (reason != RefreshReason.STYLE) runRefresh("course reminders") { scheduler.rebuildNotifications() }
+                }
             }
         }
+    }
+
+    // Finish writing the course snapshot before completing a BGAppRefresh task.
+    suspend fun refreshAfterCloudSync() = outputLock.withLock {
+        synchronizer.syncNow(notifyCompletion = false)
+        exporter.exportSnapshot()
+        runRefresh("course reminders") { scheduler.rebuildNotifications() }
     }
 
     private suspend fun runRefresh(label: String, refresh: suspend () -> Unit) {
