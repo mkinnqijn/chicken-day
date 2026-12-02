@@ -200,7 +200,7 @@ private fun AppNavigation(
 }
 
 @Composable
-private fun ScreenContent(
+internal fun ScreenContent(
     targetDest: Destination,
     onNavigate: (Destination) -> Unit,
     onBack: () -> Unit,

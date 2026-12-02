@@ -14,6 +14,7 @@ plugins {
 }
 
 kotlin {
+    jvm("desktop") { compilerOptions.jvmTarget = JvmTarget.JVM_21 }
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "Shared"
@@ -102,6 +103,30 @@ kotlin {
             implementation(libs.ktor.client.cio)
         }
 
+        val desktopMain by getting {
+            // These two JVM sources have no Android imports. Only the settings provider is platform-specific.
+            val androidAgenda = rootProject.file("todo/src/main/java")
+            kotlin.srcDir(androidAgenda)
+            kotlin.exclude { element ->
+                element.file.isFile && element.file.toPath().startsWith(androidAgenda.toPath()) &&
+                    element.name !in setOf("AiTodoExtractor.kt", "EventData.kt")
+            }
+            dependencies {
+                implementation(compose.desktop.currentOs)
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:${libs.versions.kotlinxCoroutines.get()}")
+                implementation(libs.androidx.sqlite.bundled)
+                implementation(libs.ktor.client.cio)
+                implementation("net.java.dev.jna:jna-platform:5.17.0")
+            }
+        }
+
+        getByName("desktopTest") {
+            resources.srcDirs("schemas",rootProject.file("todo/schemas"))
+            dependencies {
+                implementation("org.jetbrains.compose.ui:ui-test:${libs.versions.composeMultiplatform.get()}")
+            }
+        }
+
         iosMain.dependencies {
             implementation(libs.androidx.sqlite.framework)
             implementation(libs.ktor.client.darwin)
@@ -115,6 +140,7 @@ kotlin {
 
 dependencies {
     androidRuntimeClasspath(libs.compose.ui.tooling)
+    add("kspDesktop", libs.androidx.room3.compiler)
     add("kspAndroid", libs.androidx.room3.compiler)
     add("kspIosArm64", libs.androidx.room3.compiler)
     add("kspIosSimulatorArm64", libs.androidx.room3.compiler)
@@ -158,4 +184,10 @@ tasks.matching {
             it.name.startsWith("prepareComposeResources")
 }.configureEach {
     dependsOn(exportLibraryDefinitions)
+}
+
+tasks.named<Test>("desktopTest") {
+    maxParallelForks = 1
+    maxHeapSize = "512m"
+    systemProperty("chickenday.data", layout.buildDirectory.dir("windows-test-profile").get().asFile.absolutePath)
 }
