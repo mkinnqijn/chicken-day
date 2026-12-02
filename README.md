@@ -18,7 +18,7 @@
 | `android-reports` | 单元测试、模拟器 UI 测试报告，四个主页面及待办编辑器截图，构建日志与 Logcat。 |
 | `ios-simulator-app` | Apple Silicon iOS 模拟器应用 ZIP。 |
 | `ios-unsigned-ipa` | 含 WidgetKit 扩展的未签名 IPA。真机使用前需要以有效签名和 App Group 授权对应用及扩展签名。 |
-| `ios-reports` | Kotlin 测试报告、Swift 小组件测试、XCTest 结果包、交互截图及编译日志。 |
+| `ios-reports` | Kotlin 测试报告、Swift 小组件测试、XCTest 结果包、交互截图、动画录屏及编译日志。 |
 | `windows-x64-packages` | 内置 Java 运行环境的 EXE 安装包、便携 ZIP 及 SHA-256 校验和。 |
 | `windows-reports` | 桌面测试报告、Compose 页面截图、构建和打包日志。 |
 | `supabase-test-logs` | 临时 Supabase 实例的迁移、RLS、邮件认证、Storage 和 Realtime 验证日志。 |

@@ -23,7 +23,7 @@ gh run view <run-id> --log-failed
 gh run download <run-id> --dir artifacts
 ```
 
-在 GitHub 运行页面选择对应提交后，**Artifacts** 可下载包、报告和截图。失败时先检查 job 的第一条失败信息，再结合该次报告复现。iOS 可以在 Xcode 打开 `.xcresult` 回放 UI 测试步骤。Windows 截图由现有 Compose 测试生成。Android 日志包含模拟器 Logcat。工作流的测试与截图使用干净的模拟器与临时资料库。
+在 GitHub 运行页面选择对应提交后，**Artifacts** 可下载包、报告和截图。失败时先检查 job 的第一条失败信息，再结合该次报告复现。iOS 可以在 Xcode 打开 `.xcresult` 查看 UI 测试步骤，并用录屏检查过渡动画。Windows 截图由现有 Compose 测试生成。Android 日志包含模拟器 Logcat。工作流的测试与截图使用干净的模拟器与临时资料库。
 
 ## 本地开发
 

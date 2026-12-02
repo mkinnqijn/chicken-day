@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cloud-checks-${{ github.ref }}
+  group: chicken-day-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -103,6 +103,18 @@ jobs:
       - name: Run iOS navigation and animated editor acceptance test
         run: |
           set -o pipefail
+          xcrun simctl io "$IOS_SIMULATOR_UDID" recordVideo --codec=h264 "$RUNNER_TEMP/ios-logs/agenda-interaction.mp4" &
+          recorder=$!
+          finish_recording() {
+            kill -INT "$recorder" 2>/dev/null || true
+            for _ in {1..10}; do
+              kill -0 "$recorder" 2>/dev/null || break
+              sleep 1
+            done
+            kill -TERM "$recorder" 2>/dev/null || true
+            wait "$recorder" || true
+          }
+          trap finish_recording EXIT
           xcodebuild -jobs 1 -project iosApp/iosApp.xcodeproj -scheme iosApp \
             -configuration Debug -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_UDID" \
             -derivedDataPath "$RUNNER_TEMP/chicken-day" -parallel-testing-enabled NO \
@@ -234,7 +246,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Run Android emulator UI tests
         if: ${{ !cancelled() && steps.kvm.outcome == 'success' }}
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 35
           target: google_apis
