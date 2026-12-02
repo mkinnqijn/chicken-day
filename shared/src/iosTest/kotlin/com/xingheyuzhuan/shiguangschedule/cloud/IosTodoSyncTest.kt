@@ -14,6 +14,28 @@ import kotlin.uuid.Uuid
 
 class IosTodoSyncTest {
     @Test
+    fun trashRestoreAndBulkFlagKeepOriginalTasksAndSubtasks() = runBlocking {
+        val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "chicken-trash-${Uuid.random()}"
+        FileSystem.SYSTEM.createDirectories(dir)
+        try {
+            val store = IosTodoStore((dir / "tasks.sqlite").toString())
+            val first = store.save(null, IosTodoDraft("测试甲"), mapOf(null to listOf("步骤")))
+            val second = store.save(null, IosTodoDraft("测试乙"))
+            store.delete(second, false)
+            store.flagSelected(listOf(first, second), 3L)
+            val before = store.snapshot.value.todos.associateBy { it.id }
+            assertEquals(3L, before.getValue(first).draft.flag)
+            assertEquals(0L, before.getValue(second).draft.flag)
+            assertTrue(!before.getValue(second).deletedAt.isNullOrBlank())
+            store.restore(second)
+            assertEquals(null, store.snapshot.value.visibleTodos().single { it.id == second }.deletedAt)
+            assertEquals("步骤", store.snapshot.value.visibleTodos().single { it.id == first }.children.single().description)
+        } finally {
+            FileSystem.SYSTEM.deleteRecursively(dir)
+        }
+    }
+
+    @Test
     fun localTodoProjectsToAnotherNativeDatabaseAndKeepsCalendarDateAndCompletion() = runBlocking {
         val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "chicken-sync-${Uuid.random()}"
         FileSystem.SYSTEM.createDirectories(dir)
