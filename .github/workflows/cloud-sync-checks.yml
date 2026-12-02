@@ -252,6 +252,8 @@ jobs:
           path: androidApp/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Run Android unit tests
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
         run: |
           set -o pipefail
           test_tasks=(:androidApp:testDebugUnitTest :todo:testDebugUnitTest :shared:testAndroidHostTest)
