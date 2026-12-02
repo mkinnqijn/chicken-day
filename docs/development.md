@@ -14,10 +14,11 @@
 
 ## Codex Cloud 和 GitHub Actions
 
-在 Cloud 打开仓库后，应先核对分支、基线提交及工作区状态。将修改推到分支并提交面向 `main` 的 PR，即可在对应提交的 Checks 中看到结果。推送 `main` 或集成分支 `codex/cross-platform` 也会触发同一工作流。手动运行时，在 GitHub **Actions → Chicken Day CI → Run workflow** 选择目标分支。Android、Apple、Windows 和临时 Supabase 实例使用各自的 GitHub 托管运行环境。
+在 Codex Cloud 打开 `mkinnqijn/chicken-day` 后，先核对分支、基线提交及工作区状态。默认通过 GitHub Actions 编译、打包和测试。面向 `main` 的 PR，以及推送到 `main` 或 `codex/cross-platform`，都会触发 Chicken Day CI。也可在 GitHub 的 **Actions → Chicken Day CI → Run workflow** 选择要验证的分支。Android、iOS、Windows 和 Supabase 分别使用标准 GitHub 托管运行器。
 
 ```bash
-gh run list --workflow cloud-sync-checks.yml
+gh workflow run cloud-sync-checks.yml --repo mkinnqijn/chicken-day --ref main
+gh run list --workflow cloud-sync-checks.yml --branch main
 gh run watch <run-id> --exit-status
 gh run view <run-id> --log-failed
 gh run download <run-id> --dir artifacts
@@ -26,6 +27,8 @@ gh run download <run-id> --dir artifacts
 在 GitHub 运行页面选择对应提交后，**Artifacts** 可下载包、报告和截图。失败时先检查 job 的第一条失败信息，再结合该次报告复现。iOS 可以在 Xcode 打开 `.xcresult` 查看 UI 测试步骤，并用录屏检查过渡动画。Windows 截图由现有 Compose 测试生成。Android 日志包含模拟器 Logcat。工作流的测试与截图使用干净的模拟器与临时资料库。
 
 ## 本地开发
+
+新检出可运行 `git clone https://github.com/mkinnqijn/chicken-day.git`。已有检出可在仓库根目录运行 `git remote set-url origin https://github.com/mkinnqijn/chicken-day.git` 更新远程地址。
 
 Gradle 模块共用 JDK 21、Android SDK 37 和 Gradle Wrapper。将 SDK 配置在 `ANDROID_HOME` 或本机的 `local.properties` 中。Android Studio 可直接打开仓库根目录。Windows 使用 `gradlew.bat`，macOS 和 Linux 使用 `./gradlew`。
 

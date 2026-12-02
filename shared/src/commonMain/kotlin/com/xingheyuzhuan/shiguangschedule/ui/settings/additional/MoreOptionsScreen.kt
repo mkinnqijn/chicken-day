@@ -54,7 +54,7 @@ import shiguangschedule.shared.generated.resources.people_alt_24px
 import shiguangschedule.shared.generated.resources.title_more_options
 
 private const val CONTRIBUTORS_URL = "https://github.com/XingHeYuZhuan/shiguangschedule/graphs/contributors"
-private const val GITHUB_REPO_URL = "https://github.com/mkinnqijn/chicken-day-android"
+private const val GITHUB_REPO_URL = "https://github.com/mkinnqijn/chicken-day"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

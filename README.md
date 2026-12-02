@@ -10,7 +10,7 @@
 
 ## 下载和验收
 
-在 [GitHub Actions](https://github.com/mkinnqijn/chicken-day-android/actions/workflows/cloud-sync-checks.yml) 选择对应提交的运行记录，登录后从 **Artifacts** 下载。产物有保留期限，运行日志在对应 job 中可浏览和下载。
+在 GitHub Actions 选择对应提交的运行记录，登录后从 **Artifacts** 下载。产物有保留期限，运行日志在对应 job 中可浏览和下载。[Chicken Day CI](https://github.com/mkinnqijn/chicken-day/actions/workflows/cloud-sync-checks.yml)
 
 | Artifact | 内容 |
 | --- | --- |
@@ -27,7 +27,7 @@ CI 调试 APK 使用每次构建的临时调试签名。已有不同签名的同
 
 ## 开发
 
-可在 Codex Cloud 编辑、提交并监控 GitHub Actions，也可以直接使用 Android Studio、Xcode 或 Windows 在本地开发。环境、命令、模块及 CI 入口见下列文档。
+默认在 Codex Cloud 编辑和提交，在 GitHub Actions 编译、打包和运行测试。本地也可用 Android Studio、Xcode 或 Windows 开发和验证。环境、命令、模块及 CI 入口见下列文档。
 
 - [项目结构与开发验证](docs/development.md)
 - [Windows 开发、安装和桌面集成](docs/windows.md)
