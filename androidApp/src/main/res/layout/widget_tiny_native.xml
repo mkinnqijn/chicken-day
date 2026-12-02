@@ -109,18 +109,12 @@
                     tools:text="期待新学期" />
             </LinearLayout>
 
-            <ImageButton
-                android:id="@+id/widget_cloud_sync"
+            <include
+                layout="@layout/widget_cloud_sync_button"
                 android:layout_width="28dp"
                 android:layout_height="28dp"
-                android:background="@android:color/transparent"
-                android:contentDescription="@string/widget_cloud_sync"
-                android:padding="5dp"
-                android:scaleType="fitCenter"
                 android:layout_alignParentEnd="true"
-                android:layout_alignParentBottom="true"
-                android:src="@drawable/ic_widget_cloud_sync"
-                android:tint="@color/widget_text_primary" />
+                android:layout_alignParentBottom="true" />
         </RelativeLayout>
     </LinearLayout>
 </RelativeLayout>

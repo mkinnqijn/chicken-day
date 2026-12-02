@@ -17,6 +17,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
+            android:paddingEnd="24dp"
             android:orientation="horizontal">
 
             <TextView
@@ -54,17 +55,6 @@
                 android:textColor="@color/widget_text_secondary"
                 android:textSize="10dp"
                 tools:text="第 18 周" />
-
-            <ImageButton
-                android:id="@+id/widget_cloud_sync"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:background="@android:color/transparent"
-                android:contentDescription="@string/widget_cloud_sync"
-                android:padding="5dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_widget_cloud_sync"
-                android:tint="@color/widget_text_primary" />
         </LinearLayout>
 
         <LinearLayout
@@ -148,4 +138,11 @@
             tools:text="期待新学期" />
         <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
     </LinearLayout>
+    <include
+        layout="@layout/widget_cloud_sync_button"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_alignParentEnd="true"
+        android:layout_marginTop="7dp"
+        android:layout_marginEnd="10dp" />
 </RelativeLayout>

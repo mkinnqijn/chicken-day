@@ -14,31 +14,15 @@
         android:paddingHorizontal="14dp"
         android:paddingVertical="10dp">
 
-        <LinearLayout
-            android:layout_width="match_parent"
+        <TextView
+            android:id="@+id/tv_current_week"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:gravity="end|center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/tv_current_week"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="@color/widget_text_secondary"
-                android:textSize="10dp"
-                tools:text="第 18 周" />
-
-            <ImageButton
-                android:id="@+id/widget_cloud_sync"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:background="@android:color/transparent"
-                android:contentDescription="@string/widget_cloud_sync"
-                android:padding="5dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_widget_cloud_sync"
-                android:tint="@color/widget_text_primary" />
-        </LinearLayout>
+            android:layout_gravity="end"
+            android:layout_marginEnd="24dp"
+            android:textColor="@color/widget_text_secondary"
+            android:textSize="10dp"
+            tools:text="第 18 周" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -265,4 +249,11 @@
             tools:text="愿你的假期充满阳光" />
         <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
     </LinearLayout>
+    <include
+        layout="@layout/widget_cloud_sync_button"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_alignParentEnd="true"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="10dp" />
 </RelativeLayout>
