@@ -256,6 +256,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          # Leave room for the SDK and Gradle outputs on the hosted runner.
+          disk-size: 2G
           disable-animations: true
           script: bash .github/scripts/android-ui-tests.sh
       - uses: actions/upload-artifact@v4
