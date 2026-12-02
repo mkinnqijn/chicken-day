@@ -37,15 +37,12 @@ class NavigationSmokeTest {
         }
         context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
-        openTab("courses", "Courses|课程表|課程表")
-        openTab("settings", "Settings|设置|設定")
-        openTab("overview", "Overview|总览|總覽")
-
-        val agenda = Pattern.compile("Agenda|日程")
-        clickControl("agenda", By.desc(agenda))
+        openTab("courses", "Courses|课程表|課程表", By.desc(Pattern.compile("Select schedule|选择课表|選擇課表")))
+        openTab("settings", "Settings|设置|設定", By.text(Pattern.compile("Settings|设置|設定")))
+        val calendarBack = context.getString(com.nevoit.cresto.R.string.back)
+        openTab("overview", "Overview|总览|總覽", By.desc(calendarBack))
         val add = context.getString(com.nevoit.cresto.R.string.add_new_todo)
-        waitFor(add, By.desc(add))
-        screenshot("agenda")
+        openTab("agenda", "Agenda|日程", By.desc(add))
 
         clickControl(add, By.desc(add))
         val editor = context.getString(com.nevoit.cresto.R.string.new_todo)
@@ -53,17 +50,9 @@ class NavigationSmokeTest {
         screenshot("todo-editor")
     }
 
-    private fun openTab(name: String, labels: String) {
-        val label = Pattern.compile(labels)
-        clickControl(name, By.desc(label))
-        if (name == "settings") {
-            // The Settings screen has its own heading with exposed text semantics.
-            waitFor("settings heading", By.text(label))
-        } else {
-            val selected = device.wait(Until.findObject(By.desc(label).selected(true)), 2_000)
-                ?: waitFor("selected $name tab", By.selected(true).hasDescendant(By.desc(label)))
-            assertTrue(selected.isSelected)
-        }
+    private fun openTab(name: String, labels: String, page: BySelector) {
+        clickControl("$name tab", By.desc(Pattern.compile(labels)))
+        waitFor("$name screen", page)
         screenshot(name)
     }
 
