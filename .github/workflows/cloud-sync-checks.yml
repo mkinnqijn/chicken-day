@@ -269,6 +269,7 @@ jobs:
             androidApp/build/test-results/
             androidApp/build/reports/tests/
             androidApp/build/outputs/androidTest-results/
+            androidApp/build/outputs/connected_android_test_additional_output/
             androidApp/build/reports/androidTests/
             todo/build/test-results/
             todo/build/reports/tests/
