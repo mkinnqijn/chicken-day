@@ -20,9 +20,9 @@ final class AgendaInteractionTests: XCTestCase {
         add.tap()
         let heading = element("新建待办事项", in: app)
         XCTAssertTrue(heading.waitForExistence(timeout: 10))
-        let titleField = app.textFields.firstMatch
-        XCTAssertTrue(titleField.waitForExistence(timeout: 10))
         recordScreenshot("todo-editor", app)
+        let titleField = app.textViews["标题"]
+        XCTAssertTrue(titleField.waitForExistence(timeout: 10))
 
         element("高级选项", in: app).tap()
         let collapse = element("收起高级选项", in: app)
@@ -35,7 +35,7 @@ final class AgendaInteractionTests: XCTestCase {
         element("今天", in: app).tap()
         titleField.tap()
         let title = "CI task " + String(UUID().uuidString.prefix(8))
-        titleField.typeText(title)
+        app.typeText(title)
         element("完成", in: app).tap()
         XCTAssertTrue(heading.waitForNonExistence(timeout: 10))
         XCTAssertTrue(element(title, in: app).waitForExistence(timeout: 10))

@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: chicken-day-ci-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -68,38 +68,13 @@ jobs:
           path: ${{ runner.temp }}/chicken-day-iphonesimulator.zip
           if-no-files-found: error
       - name: Run Kotlin and Swift widget tests
+        id: ios-core-tests
         run: |
           set -o pipefail
           bash gradlew :shared:iosSimulatorArm64Test --no-parallel --max-workers="$CHICKEN_GRADLE_WORKERS" --console=plain 2>&1 | tee "$RUNNER_TEMP/ios-logs/kotlin-tests.log"
           swiftc -j 1 iosApp/ShiguangWidgets/WidgetData.swift iosApp/Tests/WidgetSnapshotTests.swift \
             -o "$RUNNER_TEMP/widget-snapshot-tests"
           "$RUNNER_TEMP/widget-snapshot-tests" 2>&1 | tee "$RUNNER_TEMP/ios-logs/widget-tests.log"
-      - name: Package unsigned iOS device build
-        env:
-          CHICKEN_SUPABASE_URL: ${{ vars.CHICKEN_SUPABASE_URL }}
-          CHICKEN_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CHICKEN_SUPABASE_PUBLISHABLE_KEY }}
-        run: |
-          set -o pipefail
-          bash .github/scripts/validate-supabase-config.sh
-          xcodebuild -jobs 1 -project iosApp/iosApp.xcodeproj -scheme iosApp \
-            -configuration Debug -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/chicken-day-device" CODE_SIGNING_ALLOWED=NO \
-            "CHICKEN_SUPABASE_URL=$CHICKEN_SUPABASE_URL" \
-            "CHICKEN_SUPABASE_PUBLISHABLE_KEY=$CHICKEN_SUPABASE_PUBLISHABLE_KEY" build 2>&1 | tee "$RUNNER_TEMP/ios-logs/device-build.log"
-          device="$RUNNER_TEMP/chicken-day-device/Build/Products/Debug-iphoneos/ChickenDay.app"
-          widgets="$device/PlugIns/ShiguangWidgets.appex"
-          test -d "$widgets"
-          # The Windows signing tool signs the extension executable, but skips nested debug dylibs.
-          test ! -e "$widgets/ShiguangWidgets.debug.dylib"
-          test ! -e "$widgets/__preview.dylib"
-          mkdir -p "$RUNNER_TEMP/chicken-day-payload/Payload"
-          ditto "$device" "$RUNNER_TEMP/chicken-day-payload/Payload/ChickenDay.app"
-          (cd "$RUNNER_TEMP/chicken-day-payload" && zip -qy -r "$RUNNER_TEMP/chicken-day-ios-unsigned.ipa" Payload)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ios-unsigned-ipa
-          path: ${{ runner.temp }}/chicken-day-ios-unsigned.ipa
-          if-no-files-found: error
       - name: Run iOS navigation and animated editor acceptance test
         run: |
           set -o pipefail
@@ -128,6 +103,35 @@ jobs:
             xcrun xcresulttool export attachments --path "$result" \
               --output-path "$RUNNER_TEMP/ios-logs/ui-screenshots"
           fi
+      - name: Package unsigned iOS device build
+        id: ios-device-build
+        if: ${{ !cancelled() && steps.ios-core-tests.outcome == 'success' }}
+        env:
+          CHICKEN_SUPABASE_URL: ${{ vars.CHICKEN_SUPABASE_URL }}
+          CHICKEN_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CHICKEN_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -o pipefail
+          bash .github/scripts/validate-supabase-config.sh
+          xcodebuild -jobs 1 -project iosApp/iosApp.xcodeproj -scheme iosApp \
+            -configuration Debug -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/chicken-day-device" CODE_SIGNING_ALLOWED=NO \
+            "CHICKEN_SUPABASE_URL=$CHICKEN_SUPABASE_URL" \
+            "CHICKEN_SUPABASE_PUBLISHABLE_KEY=$CHICKEN_SUPABASE_PUBLISHABLE_KEY" build 2>&1 | tee "$RUNNER_TEMP/ios-logs/device-build.log"
+          device="$RUNNER_TEMP/chicken-day-device/Build/Products/Debug-iphoneos/ChickenDay.app"
+          widgets="$device/PlugIns/ShiguangWidgets.appex"
+          test -d "$widgets"
+          # The Windows signing tool signs the extension executable, but skips nested debug dylibs.
+          test ! -e "$widgets/ShiguangWidgets.debug.dylib"
+          test ! -e "$widgets/__preview.dylib"
+          mkdir -p "$RUNNER_TEMP/chicken-day-payload/Payload"
+          ditto "$device" "$RUNNER_TEMP/chicken-day-payload/Payload/ChickenDay.app"
+          (cd "$RUNNER_TEMP/chicken-day-payload" && zip -qy -r "$RUNNER_TEMP/chicken-day-ios-unsigned.ipa" Payload)
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.ios-device-build.outcome == 'success' }}
+        with:
+          name: ios-unsigned-ipa
+          path: ${{ runner.temp }}/chicken-day-ios-unsigned.ipa
+          if-no-files-found: error
       - name: Stop the iOS simulator
         if: always()
         run: xcrun simctl shutdown booted || true
