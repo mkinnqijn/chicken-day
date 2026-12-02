@@ -15,7 +15,7 @@ on:
         description: Platform to verify when sync_only is enabled
         type: choice
         default: all
-        options: [all, android, apple, windows]
+        options: [all, android, apple, apple-device, windows]
 
 env:
   SYNC_ONLY: ${{ inputs.sync_only && 'true' || 'false' }}
@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   apple:
-    if: ${{ !inputs.sync_only || !inputs.sync_platform || inputs.sync_platform == 'all' || inputs.sync_platform == 'apple' }}
+    if: ${{ !inputs.sync_only || !inputs.sync_platform || inputs.sync_platform == 'all' || inputs.sync_platform == 'apple' || inputs.sync_platform == 'apple-device' }}
     runs-on: macos-26
     timeout-minutes: 55
     env:
@@ -54,6 +54,7 @@ jobs:
       - name: Prepare diagnostics
         run: mkdir -p "$RUNNER_TEMP/ios-logs"
       - name: Compile the simulator app and widgets
+        if: ${{ !inputs.sync_only || inputs.sync_platform != 'apple-device' }}
         run: |
           set -o pipefail
           xcodebuild -version
@@ -84,6 +85,7 @@ jobs:
           path: ${{ runner.temp }}/chicken-day-iphonesimulator.zip
           if-no-files-found: error
       - name: Run Kotlin and Swift widget tests
+        if: ${{ !inputs.sync_only || inputs.sync_platform != 'apple-device' }}
         id: ios-core-tests
         run: |
           set -o pipefail
@@ -127,7 +129,7 @@ jobs:
           fi
       - name: Package unsigned iOS device build
         id: ios-device-build
-        if: ${{ !inputs.sync_only && !cancelled() && steps.ios-core-tests.outcome == 'success' }}
+        if: ${{ !cancelled() && ((!inputs.sync_only && steps.ios-core-tests.outcome == 'success') || (inputs.sync_only && inputs.sync_platform == 'apple-device')) }}
         env:
           CHICKEN_SUPABASE_URL: ${{ vars.CHICKEN_SUPABASE_URL }}
           CHICKEN_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CHICKEN_SUPABASE_PUBLISHABLE_KEY }}
@@ -155,7 +157,7 @@ jobs:
           path: ${{ runner.temp }}/chicken-day-ios-unsigned.ipa
           if-no-files-found: error
       - name: Stop the iOS simulator
-        if: always()
+        if: ${{ always() && (!inputs.sync_only || inputs.sync_platform != 'apple-device') }}
         run: xcrun simctl shutdown booted || true
       - uses: actions/upload-artifact@v4
         if: always()
