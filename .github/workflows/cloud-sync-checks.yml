@@ -16,6 +16,11 @@ on:
         type: choice
         default: all
         options: [all, android, apple, apple-device, windows]
+      apple_runner:
+        description: macOS build machine
+        type: choice
+        default: macos-26
+        options: [macos-26, macos-15-intel]
 
 env:
   SYNC_ONLY: ${{ inputs.sync_only && 'true' || 'false' }}
@@ -30,7 +35,7 @@ concurrency:
 jobs:
   apple:
     if: ${{ !inputs.sync_only || !inputs.sync_platform || inputs.sync_platform == 'all' || inputs.sync_platform == 'apple' || inputs.sync_platform == 'apple-device' }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.apple_runner || 'macos-26' }}
     timeout-minutes: 55
     env:
       CHICKEN_GRADLE_WORKERS: "1"
@@ -51,6 +56,9 @@ jobs:
           cmdline-tools-version: '15859902'
           packages: 'platforms;android-37.0 build-tools;36.0.0'
           log-accepted-android-sdk-licenses: 'false'
+      - name: Select Xcode 26 on the Intel runner
+        if: ${{ inputs.apple_runner == 'macos-15-intel' }}
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - name: Prepare diagnostics
         run: mkdir -p "$RUNNER_TEMP/ios-logs"
       - name: Compile the simulator app and widgets
