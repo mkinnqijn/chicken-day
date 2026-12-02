@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.cloud
 
+import com.xingheyuzhuan.shiguangschedule.agenda.AgendaCompletionQueue
 import androidx.sqlite.driver.NativeSQLiteDriver
 import androidx.sqlite.execSQL
 import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaCalendarExporter
@@ -152,6 +153,11 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
     }
 
     fun requestSync() { pending.trySend(Unit) }
+
+    val completion = AgendaCompletionQueue(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) { id, checked ->
+        todos.complete(id, checked)
+        afterTodoEdit()
+    }
 
     fun afterTodoEdit() {
         requestSync()

@@ -12,8 +12,8 @@ import kotlin.reflect.KClass
 /**
  * 导航元数据 Key 定义
  */
-object ShiguangNavMetadata {
-    object IsMainScreenKey : NavMetadataKey<Boolean>
+internal object ShiguangNavMetadata {
+    object MainTabIndex : NavMetadataKey<Int>
 }
 
 /**
@@ -75,6 +75,15 @@ sealed interface Destination : NavKey {
 
 val Destination.isMainScreen: Boolean
     get() = this is Destination.MainDestination
+
+internal val Destination.mainTabIndex: Int?
+    get() = when (this) {
+        Destination.TodaySchedule -> 0
+        Destination.CourseSchedule -> 1
+        Destination.DayPlan -> 2
+        Destination.Settings -> 3
+        else -> null
+    }
 
 /**
  * 配置并生成包含所有 Destination 派生类的 SerializersModule

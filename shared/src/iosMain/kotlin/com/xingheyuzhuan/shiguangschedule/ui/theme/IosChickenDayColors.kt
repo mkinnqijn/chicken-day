@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
@@ -39,6 +41,7 @@ internal fun iosChickenDayColors(dark: Boolean, accent: Long) = chickenDayMateri
 
 @Composable
 internal fun ChickenDaySettingsToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val haptic = LocalHapticFeedback.current
     val track by animateColorAsState(
         if (checked) MaterialTheme.colorScheme.primary else Color(0xFF787880).copy(alpha = .25f),
         tween(200)
@@ -46,7 +49,10 @@ internal fun ChickenDaySettingsToggle(checked: Boolean, onCheckedChange: (Boolea
     val thumbOffset by animateDpAsState(if (checked) 21.dp else 3.dp, spring(.7f, 500f))
     Box(
         Modifier.size(46.dp, 28.dp).clip(CircleShape).background(track)
-            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
+            .toggleable(value = checked, role = Role.Switch, interactionSource = null, indication = null, onValueChange = {
+                haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                onCheckedChange(it)
+            }),
         contentAlignment = Alignment.CenterStart
     ) {
         Box(Modifier.offset(x = thumbOffset).size(22.dp).shadow(4.dp, CircleShape)

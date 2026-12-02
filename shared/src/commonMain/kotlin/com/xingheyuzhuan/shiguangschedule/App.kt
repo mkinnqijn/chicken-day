@@ -1,11 +1,13 @@
 package com.xingheyuzhuan.shiguangschedule
 
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -16,13 +18,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.get
 import androidx.navigation3.runtime.metadata
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -96,6 +103,7 @@ private fun AppNavigation(
     )
 
     val currentDestination = backStack.lastOrNull() as? Destination ?: startDestination
+    val tabState = rememberSaveableStateHolder()
 
     var courseNavHideFraction by remember { mutableFloatStateOf(0f) }
     var agendaSelecting by remember { mutableStateOf(false) }
@@ -105,8 +113,10 @@ private fun AppNavigation(
         { dest ->
             if (dest.isMainScreen) {
                 if (backStack.lastOrNull() != dest) {
-                    backStack.clear()
-                    backStack.add(dest)
+                    Snapshot.withMutableSnapshot {
+                        backStack.clear()
+                        backStack.add(dest)
+                    }
                 }
             } else {
                 if (backStack.lastOrNull() != dest) {
@@ -132,10 +142,13 @@ private fun AppNavigation(
     }
 
     val animSpec = tween<IntOffset>(300)
+    val tabAnimSpec = tween<IntOffset>(220)
+    val layoutDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
 
     AdaptiveNavigationScaffold(
         currentDestination = currentDestination,
         onTabSelected = onNavigate,
+        modifier = Modifier.background(MaterialTheme.colorScheme.background),
         showNavigation = currentDestination.isMainScreen,
         navHideFractionProvider = {
             when (currentDestination) {
@@ -151,8 +164,16 @@ private fun AppNavigation(
             onBack = onBack,
             modifier = Modifier.fillMaxSize(),
             transitionSpec = {
-                slideInHorizontally(initialOffsetX = { it }, animationSpec = animSpec) togetherWith
+                val from = initialState.metadata[ShiguangNavMetadata.MainTabIndex]
+                val to = targetState.metadata[ShiguangNavMetadata.MainTabIndex]
+                if (from != null && to != null && from != to) {
+                    val direction = if (to > from) layoutDirection else -layoutDirection
+                    slideInHorizontally(initialOffsetX = { direction * it / 18 }, animationSpec = tabAnimSpec) togetherWith
+                        ExitTransition.None
+                } else {
+                    slideInHorizontally(initialOffsetX = { it }, animationSpec = animSpec) togetherWith
                         slideOutHorizontally(targetOffsetX = { -it / 3 }, animationSpec = animSpec) + fadeOut()
+                }
             },
             popTransitionSpec = {
                 slideInHorizontally(initialOffsetX = { -it / 3 }, animationSpec = animSpec) + fadeIn() togetherWith
@@ -172,28 +193,34 @@ private fun AppNavigation(
             NavEntry(
                 key = key,
                 metadata = metadata {
-                    put(ShiguangNavMetadata.IsMainScreenKey, destination.isMainScreen)
+                    destination.mainTabIndex?.let { put(ShiguangNavMetadata.MainTabIndex, it) }
                 }
             ) {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    ScreenContent(
-                        targetDest = destination,
-                        onNavigate = onNavigate,
-                        onBack = onBack,
-                        mainScreenViewModelStoreOwner = mainScreenViewModelStoreOwner,
-                        onNavHideFractionChanged = { courseNavHideFraction = it },
-                        agenda = { agenda { agendaSelecting = it } },
-                        overview = {
-                            overview(
-                                { onNavigate(Destination.AddEditCourse(it)) },
-                                { onNavigate(Destination.TodaySchedule) },
-                                { overviewSelecting = it }
-                            )
-                        },
-                        todoSettings = todoSettings,
-                        settingsSwitch = settingsSwitch
-                    )
+                val content: @Composable () -> Unit = {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        ScreenContent(
+                            targetDest = destination,
+                            onNavigate = onNavigate,
+                            onBack = onBack,
+                            mainScreenViewModelStoreOwner = mainScreenViewModelStoreOwner,
+                            onNavHideFractionChanged = { courseNavHideFraction = it },
+                            agenda = { agenda { agendaSelecting = it } },
+                            overview = {
+                                overview(
+                                    { onNavigate(Destination.AddEditCourse(it)) },
+                                    { onNavigate(Destination.TodaySchedule) },
+                                    { overviewSelecting = it }
+                                )
+                            },
+                            todoSettings = todoSettings,
+                            settingsSwitch = settingsSwitch
+                        )
+                    }
                 }
+                if (destination.isMainScreen) {
+                    // Tab state outlives its entry in the detail back stack.
+                    tabState.SaveableStateProvider(destination.toString(), content)
+                } else content()
             }
         }
     }

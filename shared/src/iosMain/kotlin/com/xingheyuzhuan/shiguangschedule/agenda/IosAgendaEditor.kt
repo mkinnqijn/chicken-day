@@ -1,5 +1,13 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,7 +27,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -134,10 +141,18 @@ internal fun IosAgendaEditor(
                 startTime = startTime?.toString(), endTime = endTime?.toString(), rule = repeat, reminder = reminder), childEdits)
         }
     }
-    val editorContent: @Composable () -> Unit = {
+    val editorContent: @Composable (closeAfter: (() -> Unit) -> Unit) -> Unit = { close ->
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).imePadding()) {
             if (item == null) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                var showInput by remember { mutableStateOf(false) }
+                LaunchedEffect(advance) {
+                    if (!advance) kotlinx.coroutines.delay(300)
+                    showInput = !advance
+                }
+                val scale by animateFloatAsState(if (showInput) 1f else 0f,
+                    if (showInput) spring(.8f, 300f, .001f) else tween(200))
+                if (!advance || scale > .001f) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    .graphicsLayer { scaleX = scale; scaleY = scale; alpha = scale.coerceIn(0f, 1f) },
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(Modifier.weight(1f).height(48.dp)
@@ -151,9 +166,9 @@ internal fun IosAgendaEditor(
             }
             Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
-                AgendaIconButton(Res.drawable.agenda_cross, "取消", onDismiss, background = colors.surface)
+                AgendaIconButton(Res.drawable.agenda_cross, "取消", { close(onDismiss) }, background = colors.surface)
                 Text(if (item == null) "新建待办事项" else "待办详情", style = MaterialTheme.typography.titleLarge)
-                AgendaIconButton(Res.drawable.agenda_checkmark, "完成", save,
+                AgendaIconButton(Res.drawable.agenda_checkmark, "完成", { if (canSave) close(save) },
                     background = if (canSave) colors.primary else colors.surface,
                     tint = if (canSave) colors.onPrimary else colors.onSurfaceVariant)
             }
@@ -190,74 +205,78 @@ internal fun IosAgendaEditor(
                     }
                     draft.dueDate?.let { Text(it, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp)) }
                 }
-                if (advance) {
-                    if (onSendCalendar != null) TextButton(onSendCalendar) { Text("同步到系统日历") }
-                    AgendaField("日期（YYYY-MM-DD）", draft.dueDate.orEmpty()) {
-                        draft = draft.copy(dueDate = it.trim().ifBlank { null })
-                    }
-                    AgendaField("结束日期（可选）", draft.endDate.orEmpty()) {
-                        draft = draft.copy(endDate = it.trim().ifBlank { null })
-                    }
-                    AgendaField("开始时间（HH:MM）", draft.startTime.orEmpty()) {
-                        draft = draft.copy(startTime = it.trim().ifBlank { null })
-                    }
-                    AgendaField("结束时间（HH:MM）", draft.endTime.orEmpty()) {
-                        draft = draft.copy(endTime = it.trim().ifBlank { null })
-                    }
-                    AgendaField("地点", draft.location) { draft = draft.copy(location = it) }
-                    AgendaField("备注", draft.notes, singleLine = false) { draft = draft.copy(notes = it) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(draft.pinned, { draft = draft.copy(pinned = !draft.pinned) }, { Text("置顶") })
-                    }
-                    AgendaChoices("分组") {
-                        FilterChip(draft.groupId == null, { draft = draft.copy(groupId = null) }, { Text("未分组") })
-                        groups.forEach { group ->
-                            FilterChip(draft.groupId == group.id, { draft = draft.copy(groupId = group.id) }, { Text(group.name) })
+                AnimatedVisibility(visible = advance,
+                    enter = slideInHorizontally(agendaSpring(300)) { it },
+                    exit = slideOutHorizontally(agendaSpring(300)) { it }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (onSendCalendar != null) TextButton(onSendCalendar) { Text("同步到系统日历") }
+                        AgendaField("日期（YYYY-MM-DD）", draft.dueDate.orEmpty()) {
+                            draft = draft.copy(dueDate = it.trim().ifBlank { null })
                         }
-                    }
-                    AgendaChoices("重复") {
-                        FilterChip(frequency == null, { frequency = null }, { Text("不重复") })
-                        AgendaFrequency.entries.forEach { option ->
-                            FilterChip(frequency == option, { frequency = option }, { Text(option.label) })
+                        AgendaField("结束日期（可选）", draft.endDate.orEmpty()) {
+                            draft = draft.copy(endDate = it.trim().ifBlank { null })
                         }
-                    }
-                    if (frequency != null) {
-                        AgendaField("间隔", interval) { interval = it }
-                        if (frequency == AgendaFrequency.Weekly) AgendaChoices("星期（空白为与起始日一致）") {
-                            DayOfWeek.entries.forEach { day ->
-                                FilterChip(day in weekdays, {
-                                    weekdays = if (day in weekdays) weekdays - day else weekdays + day
-                                }, { Text("一二三四五六日"[day.ordinal].toString()) })
+                        AgendaField("开始时间（HH:MM）", draft.startTime.orEmpty()) {
+                            draft = draft.copy(startTime = it.trim().ifBlank { null })
+                        }
+                        AgendaField("结束时间（HH:MM）", draft.endTime.orEmpty()) {
+                            draft = draft.copy(endTime = it.trim().ifBlank { null })
+                        }
+                        AgendaField("地点", draft.location) { draft = draft.copy(location = it) }
+                        AgendaField("备注", draft.notes, singleLine = false) { draft = draft.copy(notes = it) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(draft.pinned, { draft = draft.copy(pinned = !draft.pinned) }, { Text("置顶") })
+                        }
+                        AgendaChoices("分组") {
+                            FilterChip(draft.groupId == null, { draft = draft.copy(groupId = null) }, { Text("未分组") })
+                            groups.forEach { group ->
+                                FilterChip(draft.groupId == group.id, { draft = draft.copy(groupId = group.id) }, { Text(group.name) })
                             }
                         }
-                        if (frequency in setOf(AgendaFrequency.Monthly, AgendaFrequency.Yearly)) {
-                            AgendaField("日期（如 1,15，选填）", monthDays) { monthDays = it }
+                        AgendaChoices("重复") {
+                            FilterChip(frequency == null, { frequency = null }, { Text("不重复") })
+                            AgendaFrequency.entries.forEach { option ->
+                                FilterChip(frequency == option, { frequency = option }, { Text(option.label) })
+                            }
                         }
-                        if (frequency == AgendaFrequency.Yearly) {
-                            AgendaField("月份（如 1,7，选填）", months) { months = it }
+                        if (frequency != null) {
+                            AgendaField("间隔", interval) { interval = it }
+                            if (frequency == AgendaFrequency.Weekly) AgendaChoices("星期（空白为与起始日一致）") {
+                                DayOfWeek.entries.forEach { day ->
+                                    FilterChip(day in weekdays, {
+                                        weekdays = if (day in weekdays) weekdays - day else weekdays + day
+                                    }, { Text("一二三四五六日"[day.ordinal].toString()) })
+                                }
+                            }
+                            if (frequency in setOf(AgendaFrequency.Monthly, AgendaFrequency.Yearly)) {
+                                AgendaField("日期（如 1,15，选填）", monthDays) { monthDays = it }
+                            }
+                            if (frequency == AgendaFrequency.Yearly) {
+                                AgendaField("月份（如 1,7，选填）", months) { months = it }
+                            }
+                            AgendaField("重复截止日期（可选）", endsOn) { endsOn = it }
+                            AgendaField("最多重复次数（可选）", maxCount) { maxCount = it }
                         }
-                        AgendaField("重复截止日期（可选）", endsOn) { endsOn = it }
-                        AgendaField("最多重复次数（可选）", maxCount) { maxCount = it }
-                    }
-                    AgendaChoices("提醒") {
-                        FilterChip(reminderMode == null, { reminderMode = null }, { Text("关闭") })
-                        FilterChip(reminderMode == "BeforeStart", {
-                            reminderMode = "BeforeStart"
-                            reminderOffset = "10"
-                        },
-                            { Text("开始前") })
-                        FilterChip(reminderMode == "BeforeDueDate", {
-                            reminderMode = "BeforeDueDate"
-                            reminderOffset = "0"
-                        },
-                            { Text("截止日提醒") })
-                    }
-                    if (reminderMode != null) {
-                        AgendaField(if (reminderMode == "BeforeStart") "提前（分钟）" else "提前（天）", reminderOffset) {
-                            reminderOffset = it
+                        AgendaChoices("提醒") {
+                            FilterChip(reminderMode == null, { reminderMode = null }, { Text("关闭") })
+                            FilterChip(reminderMode == "BeforeStart", {
+                                reminderMode = "BeforeStart"
+                                reminderOffset = "10"
+                            },
+                                { Text("开始前") })
+                            FilterChip(reminderMode == "BeforeDueDate", {
+                                reminderMode = "BeforeDueDate"
+                                reminderOffset = "0"
+                            },
+                                { Text("截止日提醒") })
                         }
-                        if (reminderMode == "BeforeDueDate") AgendaField("提醒时间（HH:MM）", reminderTime) { reminderTime = it }
-                    }
+                        if (reminderMode != null) {
+                            AgendaField(if (reminderMode == "BeforeStart") "提前（分钟）" else "提前（天）", reminderOffset) {
+                                reminderOffset = it
+                            }
+                            if (reminderMode == "BeforeDueDate") AgendaField("提醒时间（HH:MM）", reminderTime) { reminderTime = it }
+                        }
+                }
                 }
                 if (advance || item != null) {
                     for ((id, text) in children) {
@@ -280,10 +299,10 @@ internal fun IosAgendaEditor(
         }
     }
     if (item == null) {
-        ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.background) { editorContent() }
+        AgendaSheet(groups = false, dismiss = onDismiss) { close -> editorContent(close) }
     } else {
         Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) { editorContent() }
+            Box(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) { editorContent { after -> after() } }
         }
     }
 }
