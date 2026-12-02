@@ -11,6 +11,11 @@ on:
         description: Build the apps and run only sync and widget-related tests
         type: boolean
         default: false
+      sync_platform:
+        description: Platform to verify when sync_only is enabled
+        type: choice
+        default: all
+        options: [all, android, apple, windows]
 
 env:
   SYNC_ONLY: ${{ inputs.sync_only && 'true' || 'false' }}
@@ -19,11 +24,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ inputs.sync_only && format('-sync-{0}', inputs.sync_platform || 'all') || '' }}
   cancel-in-progress: true
 
 jobs:
   apple:
+    if: ${{ !inputs.sync_only || !inputs.sync_platform || inputs.sync_platform == 'all' || inputs.sync_platform == 'apple' }}
     runs-on: macos-26
     timeout-minutes: 55
     env:
@@ -201,6 +207,7 @@ jobs:
           path: ${{ runner.temp }}/supabase-logs/
 
   android:
+    if: ${{ !inputs.sync_only || !inputs.sync_platform || inputs.sync_platform == 'all' || inputs.sync_platform == 'android' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -300,6 +307,7 @@ jobs:
             ${{ runner.temp }}/android-logs/
 
   windows:
+    if: ${{ !inputs.sync_only || !inputs.sync_platform || inputs.sync_platform == 'all' || inputs.sync_platform == 'windows' }}
     runs-on: windows-2025
     timeout-minutes: 50
     defaults:
