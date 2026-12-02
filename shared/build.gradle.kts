@@ -103,6 +103,7 @@ kotlin {
         }
 
         iosMain.dependencies {
+            implementation(crestoLibs.confetti.kit)
             implementation(libs.androidx.sqlite.framework)
             implementation(libs.ktor.client.darwin)
         }

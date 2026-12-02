@@ -1,33 +1,29 @@
 package com.xingheyuzhuan.shiguangschedule.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,16 +37,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xingheyuzhuan.shiguangschedule.Destination
+import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import shiguangschedule.shared.generated.resources.Res
@@ -138,6 +140,7 @@ fun AdaptiveNavigationScaffold(
         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx()
     }
     val navBarTotalHeightPx = with(density) { 88.dp.toPx() } + navBarBottomInsetPx
+    val selection = updateTransition(currentDestination, label = "Navigation selection")
 
     Box(modifier = modifier.fillMaxSize()) {
         content(PaddingValues(0.dp))
@@ -168,17 +171,15 @@ fun AdaptiveNavigationScaffold(
                     tonalElevation = 0.dp
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.selectableGroup().padding(horizontal = 12.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         navItems.forEach { item ->
                             key(item.destination) {
-                                val isSelected = currentDestination::class == item.destination::class
-
                                 NavigationTabItem(
                                     item = item,
-                                    isSelected = isSelected,
+                                    selection = selection,
                                     onSelect = { onTabSelected(item.destination) }
                                 )
                             }
@@ -193,36 +194,34 @@ fun AdaptiveNavigationScaffold(
 @Composable
 private fun NavigationTabItem(
     item: NavItemData,
-    isSelected: Boolean,
+    selection: Transition<Destination>,
     onSelect: () -> Unit
 ) {
-    val pillBgColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-    )
-
-    val iconScale by animateFloatAsState(
-        targetValue = if (isSelected) 1.1f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
-        )
-    )
-
-    val contentColor = if (isSelected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+    val isSelected = selection.targetState == item.destination
+    val colors = MaterialTheme.colorScheme
+    val progress by selection.animateFloat(
+        transitionSpec = { tween(220) },
+        label = "Tab reveal"
+    ) { destination -> if (destination == item.destination) 1f else 0f }
+    val background by selection.animateColor(
+        transitionSpec = { tween(220) },
+        label = "Tab background"
+    ) { destination -> if (destination == item.destination) colors.secondaryContainer else Color.Transparent }
+    val contentColor by selection.animateColor(
+        transitionSpec = { tween(220) },
+        label = "Tab content"
+    ) { destination ->
+        if (destination == item.destination) colors.onSecondaryContainer else colors.onSurfaceVariant
     }
 
     Row(
         modifier = Modifier
             .clip(CircleShape)
-            .drawBehind {
-                drawRect(pillBgColor)
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+            .drawBehind { drawRect(background) }
+            .selectable(
+                selected = isSelected,
+                role = Role.Tab,
+                interactionSource = null,
                 indication = null
             ) {
                 if (!isSelected) onSelect()
@@ -238,36 +237,33 @@ private fun NavigationTabItem(
             modifier = Modifier
                 .size(24.dp)
                 .graphicsLayer {
-                    scaleX = iconScale
-                    scaleY = iconScale
+                    val scale = 1f + progress * 0.1f
+                    scaleX = scale
+                    scaleY = scale
                     colorFilter = ColorFilter.tint(contentColor)
                 }
         )
 
-        AnimatedVisibility(
-            visible = isSelected,
-            enter = fadeIn(tween(180)) + expandHorizontally(
-                expandFrom = Alignment.Start,
-                animationSpec = tween(220)
-            ),
-            exit = fadeOut(tween(120)) + shrinkHorizontally(
-                shrinkTowards = Alignment.Start,
-                animationSpec = tween(180)
-            )
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = item.label,
-                    color = Color.Unspecified,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    modifier = Modifier.graphicsLayer {
-                        colorFilter = ColorFilter.tint(contentColor)
-                    }
-                )
-            }
-        }
+        Text(
+            text = item.label,
+            color = Color.Unspecified,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier
+                .clearAndSetSemantics {}
+                .clipToBounds()
+                .layout { measurable, constraints ->
+                    // Measure the label at its natural width throughout the reveal.
+                    val label = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+                    val width = (label.width * progress).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth)
+                    layout(width, label.height) { label.placeRelative(0, 0) }
+                }
+                .graphicsLayer {
+                    alpha = progress
+                    colorFilter = ColorFilter.tint(contentColor)
+                }
+                .padding(start = 6.dp)
+        )
     }
 }
