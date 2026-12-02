@@ -63,6 +63,12 @@ class DesktopPageInteractionTest {
             onAllNodes(hasSetTextAction()).onFirst().performTextInput(title)
             onNodeWithContentDescription("完成").performClick()
             waitUntil(timeoutMillis = 15000) { cloud.todos.snapshot.value.todos.any { it.title == title } }
+            onNodeWithContentDescription("在全部待办事项中搜索").performClick()
+            val search = onNode(hasSetTextAction())
+            search.performTextReplacement(title.substringAfterLast(' '))
+            onNodeWithText(title).assertIsDisplayed()
+            search.performTextReplacement("no-matching-item-" + System.nanoTime())
+            onNodeWithText(title).assertDoesNotExist()
             runOnIdle { dest.value = Destination.DayPlan }
             waitUntilAtLeastOneExists(hasText(title), timeoutMillis = 15_000)
             onNodeWithText(title).assertIsDisplayed()
