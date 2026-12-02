@@ -188,6 +188,7 @@ tasks.matching {
 }
 
 tasks.named<Test>("desktopTest") {
+    outputs.dir(layout.buildDirectory.dir("reports/windows-screens"))
     maxParallelForks = 1
     maxHeapSize = "512m"
     systemProperty("chickenday.data", layout.buildDirectory.dir("windows-test-profile").get().asFile.absolutePath)
