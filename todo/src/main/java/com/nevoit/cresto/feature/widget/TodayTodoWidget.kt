@@ -281,6 +281,11 @@ private fun TodayTodoWidgetContent(
                 ),
                 maxLines = 1
             )
+            Box(GlanceModifier.size(36.dp).clickable(actionRunCallback<CloudSyncTodoWidgetAction>()),
+                contentAlignment = Alignment.Center) {
+                Image(ImageProvider(R.drawable.ic_widget_cloud_sync), context.getString(R.string.widget_cloud_sync),
+                    modifier = GlanceModifier.size(22.dp), colorFilter = ColorFilter.tint(colors.primary))
+            }
             Box(GlanceModifier.size(if (expanded) 40.dp else 36.dp).clickable(actionStartWidgetActivity(addIntent)),
                 contentAlignment = Alignment.Center) {
                 Image(ImageProvider(R.drawable.ic_add), context.getString(R.string.add_new_todo),

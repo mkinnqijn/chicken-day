@@ -1,6 +1,7 @@
 package com.nevoit.cresto.feature.widget
 
 import android.content.Context
+import android.content.Intent
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
@@ -63,5 +64,13 @@ class HideCompletedTodoFromWidgetAction : ActionCallback {
                 state[WidgetHiddenCompletedKey].orEmpty() + completionToken
         }
         TodayTodoWidget.update(context, glanceId)
+    }
+}
+
+const val ACTION_WIDGET_CLOUD_SYNC = "com.mkinnqijn.chickenday.action.WIDGET_CLOUD_SYNC"
+
+class CloudSyncTodoWidgetAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        context.sendBroadcast(Intent(ACTION_WIDGET_CLOUD_SYNC).setPackage(context.packageName))
     }
 }

@@ -68,6 +68,10 @@ fun runWindows(args: Array<String>) {
         val iconUrl = requireNotNull(WindowsPrefs::class.java.getResource("/chicken.png"))
         val logo = Image.makeFromEncoded(iconUrl.readBytes()).toComposeImageBitmap()
         application {
+            DisposableEffect(cloud) {
+                val events = WindowsSyncEvents(cloud::setAwake, cloud::requestSync)
+                onDispose { events.close() }
+            }
             val appSettings by remember { koin.get<AppSettingsRepository>().getAppSettings() }.collectAsState(AppSettingsModel())
             val prefVersion by WindowsPrefs.changes.collectAsState()
             val scope = rememberCoroutineScope()
@@ -189,7 +193,14 @@ fun runWindows(args: Array<String>) {
                     frame.minimumSize=Dimension(620,450)
                     NativeWindow.restore(frame,"main")
                     val cleanup = trackWindow(frame,"main") { picked->file=picked }
-                    onDispose {cleanup()}
+                    val focus = object : java.awt.event.WindowAdapter() {
+                        override fun windowGainedFocus(event: java.awt.event.WindowEvent) = cloud.requestSync()
+                    }
+                    frame.addWindowFocusListener(focus)
+                    onDispose {
+                        frame.removeWindowFocusListener(focus)
+                        cleanup()
+                    }
                 }
                 LaunchedEffect(bring) { if(visible) { frame.extendedState=frame.extendedState and Frame.ICONIFIED.inv(); frame.toFront();frame.requestFocus() } }
                 ShiguangScheduleTheme(scheme,dark) {
@@ -270,13 +281,12 @@ fun runWindows(args: Array<String>) {
                 Column {
                     TextButton(options){Text("Windows 桌面与同步配置")}
                     val status by cloud.status.collectAsState()
+                    val lastSuccess by cloud.lastSuccess.collectAsState()
                     CloudSettings(cloud.account,status,cloud::syncNow,cloud::logout,{cloud.backupAvailable},
                         {com.xingheyuzhuan.shiguangschedule.tool.exportCopy(cloud.backupPath.toString())},{ bytes ->
                             val f=dataRoot.resolve("cache/conflicts.json");atomicWrite(f){Files.write(it,bytes)}
                             com.xingheyuzhuan.shiguangschedule.tool.exportCopy(f.toString())
-                        })
-                    val failure by cloud.failure.collectAsState()
-                    if(status==CloudStatus.Failed && failure!=null) Text(failure.orEmpty(),color=MaterialTheme.colorScheme.error)
+                        }, lastSuccess = lastSuccess)
                     DesktopAgendaSettings(cloud)
                 }
             },settingsSwitch={checked,change->ChickenDaySettingsToggle(checked,change)})

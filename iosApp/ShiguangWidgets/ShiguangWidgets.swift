@@ -127,7 +127,7 @@ private struct TodoWidgetView: View {
         .padding(.horizontal, large ? 18 : 16)
         .padding(.vertical, large ? 14 : 10)
         .modifier(WhiteWidgetSurface())
-        .widgetURL(URL(string: "chickenday://agenda"))
+        .widgetURL(URL(string: family == .systemSmall ? "chickenday://sync/agenda" : "chickenday://agenda"))
     }
 
     private var header: some View {
@@ -137,6 +137,7 @@ private struct TodoWidgetView: View {
                 .foregroundStyle(Color.black)
                 .lineLimit(1)
             Spacer(minLength: 0)
+            WidgetCloudSyncControl(family: family)
             if family != .systemSmall {
                 Link(destination: URL(string: "chickenday://agenda?action=add")!) {
                     Image(systemName: "plus")

@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.widget.tiny
 
+import com.xingheyuzhuan.shiguangschedule.widget.bindWidgetCloudSync
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -28,6 +29,7 @@ object TinyNativeRenderer {
         val pendingIntent = PendingIntent.getActivity(context, 0, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         rv.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+        rv.bindWidgetCloudSync(context)
 
         // 数据准备
         val currentWeek = if (snapshot.current_week <= 0) null else snapshot.current_week

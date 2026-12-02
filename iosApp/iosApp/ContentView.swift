@@ -16,6 +16,12 @@ struct ContentView: View {
             .ignoresSafeArea()
             .onOpenURL { url in
                 guard url.scheme == "chickenday" else { return }
+                if url.host == "sync" {
+                    MainViewControllerKt.requestCloudSync()
+                    if url.path == "/schedule" { MainViewControllerKt.openCourseSchedulePage() }
+                    if url.path == "/agenda" { MainViewControllerKt.openTodayTodoPage() }
+                    return
+                }
                 if url.host == "schedule" {
                     MainViewControllerKt.openCourseSchedulePage()
                     return

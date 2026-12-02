@@ -38,17 +38,44 @@ struct WhiteWidgetSurface: ViewModifier {
     }
 }
 
+struct WidgetCloudSyncControl: View {
+    let family: WidgetFamily
+
+    var body: some View {
+        if family == .systemSmall {
+            icon
+        } else {
+            Link(destination: URL(string: "chickenday://sync")!) { icon }
+        }
+    }
+
+    private var icon: some View {
+        Image(systemName: "arrow.triangle.2.circlepath")
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: 28, height: 24)
+            .accessibilityLabel("云端同步")
+    }
+}
+
 struct ScheduleWidgetView: View {
+    @Environment(\.widgetFamily) private var family
     let entry: ScheduleEntry
     let layout: WidgetLayout
 
     var body: some View {
-        contents
+        VStack(alignment: .leading, spacing: 1) {
+            HStack {
+                Spacer(minLength: 0)
+                WidgetCloudSyncControl(family: family)
+            }
+            contents
+        }
             .padding(.horizontal, layout == .doubleDays ? 14 : 12)
             .padding(.vertical, layout == .doubleDays ? 10 : 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .modifier(WhiteWidgetSurface())
-            .widgetURL(URL(string: "chickenday://schedule"))
+            .widgetURL(URL(string: family == .systemSmall ? "chickenday://sync/schedule" : "chickenday://schedule"))
     }
 
     @ViewBuilder

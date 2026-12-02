@@ -387,4 +387,5 @@
     <string name="due_time">截止时间</string>
     <string name="recognition_failed">识别失败</string>
     <string name="share_to_chicken_day">分享到鸡的一日</string>
+    <string name="widget_cloud_sync">云端同步</string>
 </resources>

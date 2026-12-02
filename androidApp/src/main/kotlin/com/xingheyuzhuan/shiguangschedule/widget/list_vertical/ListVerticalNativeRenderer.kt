@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.widget.list_vertical
 
+import com.xingheyuzhuan.shiguangschedule.widget.bindWidgetCloudSync
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -38,6 +39,7 @@ object ListVerticalNativeRenderer {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         rv.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+        rv.bindWidgetCloudSync(context)
 
         val tomorrow = today.plusDays(1)
         val currentWeek = if (snapshot.current_week <= 0) null else snapshot.current_week

@@ -6,6 +6,14 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      sync_only:
+        description: Build the apps and run only sync and widget-related tests
+        type: boolean
+        default: false
+
+env:
+  SYNC_ONLY: ${{ inputs.sync_only && 'true' || 'false' }}
 
 permissions:
   contents: read
@@ -48,6 +56,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/chicken-day" CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/ios-logs/simulator-build.log"
           test -d "$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app/PlugIns/ShiguangWidgets.appex"
       - name: Launch the Chinese iOS simulator build
+        if: ${{ !inputs.sync_only }}
         run: |
           uuid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for tag, ds in json.load(sys.stdin)["devices"].items() if "iOS-" in tag for d in ds if d["name"].startswith("iPhone")))')
           echo "IOS_SIMULATOR_UDID=$uuid" >> "$GITHUB_ENV"
@@ -63,6 +72,7 @@ jobs:
           ditto -c -k --keepParent "$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app" \
             "$RUNNER_TEMP/chicken-day-iphonesimulator.zip"
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.sync_only }}
         with:
           name: ios-simulator-app
           path: ${{ runner.temp }}/chicken-day-iphonesimulator.zip
@@ -71,11 +81,17 @@ jobs:
         id: ios-core-tests
         run: |
           set -o pipefail
-          bash gradlew :shared:iosSimulatorArm64Test --no-parallel --max-workers="$CHICKEN_GRADLE_WORKERS" --console=plain 2>&1 | tee "$RUNNER_TEMP/ios-logs/kotlin-tests.log"
+          filters=()
+          if [[ "$SYNC_ONLY" == true ]]; then
+            filters=(--tests '*CloudSyncSchedulerTest' --tests '*IosTodoSyncTest')
+          fi
+          bash gradlew :shared:iosSimulatorArm64Test "${filters[@]}" --no-parallel \
+            --max-workers="$CHICKEN_GRADLE_WORKERS" --console=plain 2>&1 | tee "$RUNNER_TEMP/ios-logs/kotlin-tests.log"
           swiftc -j 1 iosApp/ShiguangWidgets/WidgetData.swift iosApp/Tests/WidgetSnapshotTests.swift \
             -o "$RUNNER_TEMP/widget-snapshot-tests"
           "$RUNNER_TEMP/widget-snapshot-tests" 2>&1 | tee "$RUNNER_TEMP/ios-logs/widget-tests.log"
       - name: Run iOS navigation and animated editor acceptance test
+        if: ${{ !inputs.sync_only }}
         run: |
           set -o pipefail
           xcrun simctl io "$IOS_SIMULATOR_UDID" recordVideo --codec=h264 "$RUNNER_TEMP/ios-logs/agenda-interaction.mp4" &
@@ -105,7 +121,7 @@ jobs:
           fi
       - name: Package unsigned iOS device build
         id: ios-device-build
-        if: ${{ !cancelled() && steps.ios-core-tests.outcome == 'success' }}
+        if: ${{ !inputs.sync_only && !cancelled() && steps.ios-core-tests.outcome == 'success' }}
         env:
           CHICKEN_SUPABASE_URL: ${{ vars.CHICKEN_SUPABASE_URL }}
           CHICKEN_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CHICKEN_SUPABASE_PUBLISHABLE_KEY }}
@@ -146,6 +162,7 @@ jobs:
             ${{ runner.temp }}/ios-zh-Hans.png
 
   supabase:
+    if: ${{ !inputs.sync_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -230,10 +247,15 @@ jobs:
       - name: Run Android unit tests
         run: |
           set -o pipefail
+          test_tasks=(:androidApp:testDebugUnitTest :todo:testDebugUnitTest :shared:testAndroidHostTest)
+          if [[ "$SYNC_ONLY" == true ]]; then
+            test_tasks=(:androidApp:testDebugUnitTest --tests '*.cloud.*' --tests '*.widget.*'
+              :shared:testAndroidHostTest --tests '*CloudSyncSchedulerTest'
+              :todo:testDebugUnitTest --tests '*TodayTodoWidgetDataTest')
+          fi
           for attempt in 1 2 3; do
             log="$RUNNER_TEMP/android-logs/unit-tests-$attempt.log"
-            if ./gradlew :androidApp:testDebugUnitTest :todo:testDebugUnitTest :shared:testAndroidHostTest \
-              --console=plain 2>&1 | tee "$log"; then
+            if ./gradlew "${test_tasks[@]}" --console=plain 2>&1 | tee "$log"; then
               exit 0
             fi
             if [[ "$attempt" -eq 3 ]] || ! grep -q 'status code 429' "$log"; then
@@ -243,7 +265,7 @@ jobs:
           done
       - name: Enable KVM for the emulator
         id: kvm
-        if: ${{ !cancelled() && steps.android-build.outcome == 'success' }}
+        if: ${{ !inputs.sync_only && !cancelled() && steps.android-build.outcome == 'success' }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -301,6 +323,7 @@ jobs:
           packages: 'platforms;android-37.0 build-tools;36.0.0'
           log-accepted-android-sdk-licenses: 'false'
       - name: Find Windows packaging tools
+        if: ${{ !inputs.sync_only }}
         id: windows-tools
         run: |
           $wix = Get-ChildItem "${env:ProgramFiles(x86)}" -Directory -Filter 'WiX Toolset v3*' |
@@ -323,7 +346,11 @@ jobs:
       - name: Run shared and Windows tests
         run: |
           New-Item -ItemType Directory "$env:RUNNER_TEMP/windows-logs" -Force | Out-Null
-          .\gradlew.bat :shared:desktopTest --console=plain 2>&1 | Tee-Object "$env:RUNNER_TEMP/windows-logs/tests.log"
+          $testTasks = @(':shared:desktopTest')
+          if ($env:SYNC_ONLY -eq 'true') {
+            $testTasks += @('--tests', '*.cloud.*', '--tests', '*WidgetViewTest', ':desktopApp:compileKotlinJvm')
+          }
+          .\gradlew.bat @testTasks --console=plain 2>&1 | Tee-Object "$env:RUNNER_TEMP/windows-logs/tests.log"
           exit $LASTEXITCODE
       - name: Build and package the Windows app
         id: windows-packages

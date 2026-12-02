@@ -46,6 +46,14 @@
         </activity>
 
         <receiver
+            android:name=".cloud.CloudSyncWidgetReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.mkinnqijn.chickenday.action.WIDGET_CLOUD_SYNC" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".service.CourseAlarmReceiver"
             android:enabled="true"
             android:exported="false" />
