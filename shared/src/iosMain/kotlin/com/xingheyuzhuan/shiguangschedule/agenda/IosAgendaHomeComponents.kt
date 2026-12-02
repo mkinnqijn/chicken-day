@@ -321,7 +321,7 @@ internal fun AgendaHomeCard(
     }
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(shape)) {
-        AgendaSwipeRow(item.id, openSwipe, selected == null, item.draft.pinned, allowPin, onSwipeChange, onPin, onDelete) {
+        AgendaSwipeRow(item.id, openSwipe, selected == null, item.draft.pinned, item.deleted, allowPin, onSwipeChange, onPin, onDelete) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).background(color.surface)
                     .then(if (selectionAlpha > 0f) Modifier.border(3.dp, color.primary.copy(alpha = selectionAlpha), shape) else Modifier)
@@ -330,7 +330,7 @@ internal fun AgendaHomeCard(
                     }).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AgendaCheckbox(item.completed, enabled = selected == null, onTapCenter = { center = it }) { onComplete(it, center) }
+                AgendaCheckbox(item.completed, enabled = selected == null && !item.deleted, onTapCenter = { center = it }) { onComplete(it, center) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -382,15 +382,15 @@ private fun AgendaMetadata(icon: DrawableResource, label: String, tint: Color, m
     }
 }
 
-private val agendaFlagColors = listOf(
+internal val agendaFlagColors = listOf(
     Color(0xFFFB2C36), Color(0xFFFF6900), Color(0xFFF0B100), Color(0xFF00C950),
     Color(0xFF2B7FFF), Color(0xFFAD46FF), Color(0xFF6A7282)
 )
 
-private enum class AgendaDateKind { Normal, Today, Overdue }
-private data class AgendaDateLabel(val label: String, val kind: AgendaDateKind)
+internal enum class AgendaDateKind { Normal, Today, Overdue }
+internal data class AgendaDateLabel(val label: String, val kind: AgendaDateKind)
 
-private fun agendaDateLabel(item: IosTodo, today: LocalDate, now: LocalTime, markToday: Boolean, markOverdue: Boolean): AgendaDateLabel? {
+internal fun agendaDateLabel(item: IosTodo, today: LocalDate, now: LocalTime, markToday: Boolean, markOverdue: Boolean): AgendaDateLabel? {
     val start = item.dueDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
     val end = item.endDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeIf { it > start } ?: start
     fun dateText(date: LocalDate): String {

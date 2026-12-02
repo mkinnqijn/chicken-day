@@ -46,7 +46,7 @@ import kotlin.math.sign
 
 @Composable
 internal fun AgendaSwipeRow(
-    id: Long, open: Long?, enabled: Boolean, pinned: Boolean, allowPin: Boolean, onOpen: (Long?) -> Unit,
+    id: Long, open: Long?, enabled: Boolean, pinned: Boolean, deleted: Boolean, allowPin: Boolean, onOpen: (Long?) -> Unit,
     pin: () -> Unit, delete: () -> Unit, content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -105,8 +105,8 @@ internal fun AgendaSwipeRow(
             val scale by animateFloatAsState(if (shown) 1f else .6f, tween(if (shown) 300 else 200, easing = LinearOutSlowInEasing))
             val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(if (shown) 300 else 100, easing = LinearOutSlowInEasing))
             val actionColor = if (side > 0f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-            val label = if (side < 0f) "删除" else if (pinned) "取消置顶" else "置顶"
-            val icon = if (side < 0f) Res.drawable.agenda_trash else if (pinned) Res.drawable.agenda_pin_slash else Res.drawable.agenda_pin
+            val label = if (deleted && side < 0f) "彻底删除" else if (deleted) "恢复" else if (side < 0f) "删除" else if (pinned) "取消置顶" else "置顶"
+            val icon = if (side < 0f) Res.drawable.agenda_trash else if (deleted) Res.drawable.agenda_arrow_counterclockwise else if (pinned) Res.drawable.agenda_pin_slash else Res.drawable.agenda_pin
             Box(Modifier.align(if (side > 0f) Alignment.CenterStart else Alignment.CenterEnd)
                 .padding(horizontal = 12.dp).size(48.dp).graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
                 .clip(CircleShape).background(actionColor).clickable(enabled = shown && enabled, role = Role.Button) { performAction(side) },

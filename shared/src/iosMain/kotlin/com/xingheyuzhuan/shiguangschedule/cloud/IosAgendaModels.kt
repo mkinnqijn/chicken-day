@@ -37,7 +37,8 @@ internal data class IosTodo(
     val children: List<IosSubTodo>,
     val ruleId: String?,
     val seriesId: String?,
-    val occurrenceDate: String?
+    val occurrenceDate: String?,
+    val deletedAt: String? = null
 ) {
     val title get() = draft.title
     val dueDate get() = draft.dueDate
