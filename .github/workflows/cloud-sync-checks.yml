@@ -258,7 +258,7 @@ jobs:
           profile: pixel_6
           avd-name: chicken-day-ci
           emulator-boot-timeout: 300
-          pre-emulator-launch-script: bash .github/scripts/configure-android-avd.sh
+          pre-emulator-launch-script: bash .github/scripts/prepare-android-emulator.sh
           disable-animations: true
           script: bash .github/scripts/android-ui-tests.sh
       - uses: actions/upload-artifact@v4
