@@ -14,7 +14,8 @@
 
 | Artifact | 内容 |
 | --- | --- |
-| `android-debug-apks` | 按 ABI 打包的调试 APK。一般手机使用 arm64-v8a，x64 模拟器使用 x86_64。 |
+| `android-upgradeable-apks` | `main` 配置固定测试签名后提供。一般手机选 arm64-v8a，x64 模拟器选 x86_64。 |
+| `android-debug-apks` | 临时签名调试 APK，用于 PR、分支和未配置固定签名时的构建。 |
 | `android-reports` | 单元测试、模拟器 UI 测试报告，四个主页面及待办编辑器截图，构建日志与 Logcat。 |
 | `ios-simulator-app` | Apple Silicon iOS 模拟器应用 ZIP。 |
 | `ios-unsigned-ipa` | 含 WidgetKit 扩展的未签名 IPA。真机使用前需要以有效签名和 App Group 授权对应用及扩展签名。 |
@@ -23,7 +24,7 @@
 | `windows-reports` | 桌面测试报告、Compose 页面截图、构建和打包日志。 |
 | `supabase-test-logs` | 临时 Supabase 实例的迁移、RLS、邮件认证、Storage 和 Realtime 验证日志。 |
 
-CI 调试 APK 使用每次构建的临时调试签名。已有不同签名的同包名构建时，先备份数据，再卸载旧构建并安装新包。希望在同一设备上反复升级调试版时，可以用本机持久调试密钥构建。
+反复更新测试版时请始终选同一签名的 `android-upgradeable-apks`。从不同签名的同包名旧版迁移时，先导出备份，再卸载旧版、安装新版并恢复备份；以后可覆盖安装。同包名、签名和版本号仍须满足 Android 的更新条件。见[安卓测试签名配置](docs/development.md#android-ci-signing)。
 
 ## 开发
 

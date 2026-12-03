@@ -41,6 +41,23 @@ Gradle 模块共用 JDK 21、Android SDK 37 和 Gradle Wrapper。将 SDK 配置�
 
 运行设备测试时先启动 Android 11+ 模拟器，或连接已启用 USB 调试的设备。使用 ABI 对应的 APK。APK 在 `androidApp/build/outputs/apk/debug/`。调试构建使用 `com.mkinnqijn.chickenday.dev`。需要保留同签名的设备内数据时，复用本机 Android 调试密钥。
 
+<a id="android-ci-signing"></a>
+#### 安卓云端测试包签名
+
+固定签名只用于默认分支 `main` 的下载包，不用于正式发布。CI 的本地调试、模拟器测试和 PR 不需要私钥。没有配置时继续产出临时签名的 `android-debug-apks`；只配置一半或签名校验失败时停止发布，不误发临时包。
+
+1. 在自己控制的电脑上生成一份专用测试密钥，使用强密码和别名 `androiddebugkey`。不要复用上架密钥或将密钥提交进任何仓库。保留一份加密备份；换密钥后，已有安装无法直接覆盖更新。
+   ```sh
+   keytool -genkeypair -storetype PKCS12 -keystore chicken-day-ci.p12 -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Chicken Day CI Test"
+   ```
+2. 在 GitHub 仓库 **Settings → Secrets and variables → Actions** 下添加两个 Repository secrets：`CHICKEN_ANDROID_TEST_KEYSTORE_B64`（上一步文件的 Base64 内容）和 `CHICKEN_ANDROID_TEST_KEYSTORE_PASSWORD`（密钥库密码，私钥密码与之相同）。使用已登录并有权限的 GitHub CLI 时，可在电脑上直接运行：
+   ```sh
+   base64 < chicken-day-ci.p12 | tr -d '\r\n' | gh secret set CHICKEN_ANDROID_TEST_KEYSTORE_B64 --repo mkinnqijn/chicken-day
+   gh secret set CHICKEN_ANDROID_TEST_KEYSTORE_PASSWORD --repo mkinnqijn/chicken-day
+   ```
+   PowerShell 中，第一条可改用 `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path chicken-day-ci.p12).Path)) | gh secret set CHICKEN_ANDROID_TEST_KEYSTORE_B64 --repo mkinnqijn/chicken-day`。不要把密钥或密码发到聊天里。
+3. 在 GitHub Actions 的 **Chicken Day CI** 对 `main` 运行构建。从 `android-upgradeable-apks` 取设备对应 APK；每个包都会验证签名，运行摘要会显示公开的证书 SHA-256。前后两次摘要指纹应一致，真机验收可先建一条测试待办，再覆盖安装第二个包，检查该待办仍在。
+
 ### iOS
 
 在 Apple Silicon Mac 上使用 Xcode 26、JDK 21 和 Android SDK 37，打开 `iosApp/iosApp.xcodeproj` 并选择 `iosApp` scheme。选择 iPhone 模拟器即可运行或从 Xcode 执行 UI 测试。

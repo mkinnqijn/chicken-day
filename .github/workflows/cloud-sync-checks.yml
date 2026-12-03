@@ -222,10 +222,16 @@ jobs:
           set -o pipefail
           bash .github/scripts/validate-supabase-config.sh
           ./gradlew :androidApp:assembleDebug --console=plain 2>&1 | tee "$RUNNER_TEMP/android-logs/build.log"
+      - name: Prepare downloadable Android APKs
+        id: android-download
+        env:
+          UPLOAD_KEYSTORE_B64: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.CHICKEN_ANDROID_TEST_KEYSTORE_B64 || '' }}
+          UPLOAD_KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.CHICKEN_ANDROID_TEST_KEYSTORE_PASSWORD || '' }}
+        run: bash .github/scripts/prepare-android-download.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: android-debug-apks
-          path: androidApp/build/outputs/apk/debug/*.apk
+          name: ${{ steps.android-download.outputs.artifact_name }}
+          path: ${{ steps.android-download.outputs.apk_glob }}
           if-no-files-found: error
       - name: Run Android unit tests
         run: |
