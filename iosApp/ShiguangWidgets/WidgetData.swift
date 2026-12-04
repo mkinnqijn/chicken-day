@@ -9,6 +9,31 @@ struct AgendaWidgetItem: Decodable, Identifiable {
     let endTime: String?
     let completed: Bool
     let completedAt: String?
+
+    var completionToken: String? {
+        guard completed, let completedAt, !completedAt.isEmpty else { return nil }
+        return "\(id):\(completedAt)"
+    }
+}
+
+enum AgendaWidgetHiddenCompletions {
+    private static let key = "agendaWidgetHiddenCompletions"
+    private static let retention: TimeInterval = 24 * 60 * 60
+
+    private static func recent(_ defaults: UserDefaults, now: Date) -> [String: Double] {
+        let entries = defaults.dictionary(forKey: key) as? [String: Double] ?? [:]
+        return entries.filter { $0.value >= now.timeIntervalSince1970 - retention }
+    }
+
+    static func tokens(in defaults: UserDefaults, now: Date) -> Set<String> {
+        Set(recent(defaults, now: now).keys)
+    }
+
+    static func hide(_ token: String, in defaults: UserDefaults, now: Date) {
+        var entries = recent(defaults, now: now)
+        entries[token] = now.timeIntervalSince1970
+        defaults.set(entries, forKey: key)
+    }
 }
 
 struct AgendaWidgetPayload: Decodable {
@@ -32,7 +57,8 @@ struct AgendaWidgetSection: Identifiable {
     var isOverdue: Bool { id.isEmpty }
 
     static func make(items: [AgendaWidgetItem], at date: Date, calendar: Calendar,
-                     showOverdue: Bool = false, overdueLimit: Int = 2) -> [Self] {
+                     showOverdue: Bool = false, overdueLimit: Int = 2,
+                     hiddenCompletionTokens: Set<String> = []) -> [Self] {
         let today = WidgetDate.dayKey(date, calendar: calendar)
         let clock = WidgetDate.secondsSinceMidnight(date, calendar: calendar)
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: date).map {
@@ -44,6 +70,7 @@ struct AgendaWidgetSection: Identifiable {
         var groups: [String: [AgendaWidgetItem]] = [:]
         for item in items {
             if item.completed {
+                if let token = item.completionToken, hiddenCompletionTokens.contains(token) { continue }
                 guard let completion = completionTime(item, calendar: calendar),
                       (0..<180).contains(date.timeIntervalSince(completion)) else { continue }
             }
