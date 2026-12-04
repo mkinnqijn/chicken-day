@@ -27,6 +27,9 @@ class IosTodoSyncTest {
             val edited = store.snapshot.value.todos
             assertEquals("仅此条改名", edited.single { it.id == item }.title)
             assertEquals("系列原名", edited.single { it.id != item }.title)
+            store.complete(item, true)
+            store.complete(item, false)
+            assertEquals("系列原名", store.snapshot.value.todos.single { it.id != item }.title)
 
             val source = SqlSyncStore.todos(store)
             val target = SqlSyncStore.todos(mirror)

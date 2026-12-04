@@ -59,4 +59,9 @@
     <string name="ios_agenda_confirm">确定</string>
     <string name="ios_agenda_close">关闭</string>
     <string name="ios_agenda_clear">清除</string>
+    <string name="ios_agenda_custom_repeat">自定义重复</string>
+    <string name="ios_agenda_repeat_daily">每天</string>
+    <string name="ios_agenda_repeat_weekly">每周</string>
+    <string name="ios_agenda_repeat_monthly">每月</string>
+    <string name="ios_agenda_repeat_yearly">每年</string>
 </resources>

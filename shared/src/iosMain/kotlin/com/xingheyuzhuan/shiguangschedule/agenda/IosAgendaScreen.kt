@@ -898,6 +898,10 @@ private fun AgendaGroupEditor(
                 AgendaMenuRow("全部       ${todos.size}", Res.drawable.agenda_folder, currentFilter == null) { close { onFilter(null) } }
                 AgendaMenuRow("未分组       ${counts[null] ?: 0}", Res.drawable.agenda_folder, currentFilter == 0L) { close { onFilter(0L) } }
             }
+            Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = color.surface)) {
+                val trash = stringResource(Res.string.ios_agenda_recently_deleted)
+                AgendaMenuRow("$trash       $deletedCount", Res.drawable.agenda_trash, onClick = { close(onTrash) })
+            }
             for ((index, entry) in ordered.withIndex()) key(entry.id) {
                 val dragging = dragId == entry.id
                 Card(Modifier.zIndex(if (dragging) 1f else 0f).graphicsLayer {
@@ -960,9 +964,6 @@ private fun AgendaGroupEditor(
                         }
                     }
                 }
-            }
-            Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = color.surface)) {
-                AgendaMenuRow("最近删除       $deletedCount", Res.drawable.agenda_trash, onClick = { close(onTrash) })
             }
         }
     }

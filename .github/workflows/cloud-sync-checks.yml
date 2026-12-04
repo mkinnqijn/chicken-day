@@ -46,7 +46,12 @@ jobs:
           xcodebuild -jobs 1 -project iosApp/iosApp.xcodeproj -scheme iosApp \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/chicken-day" CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/ios-logs/simulator-build.log"
-          test -d "$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app/PlugIns/ShiguangWidgets.appex"
+          app="$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app"
+          widget="$app/PlugIns/ShiguangWidgets.appex"
+          test -d "$widget"
+          app_group=$(/usr/libexec/PlistBuddy -c 'Print :ScheduleAppGroup' "$app/Info.plist")
+          widget_group=$(/usr/libexec/PlistBuddy -c 'Print :ScheduleAppGroup' "$widget/Info.plist")
+          [[ "$app_group" == group.* && "$app_group" == "$widget_group" ]]
       - name: Launch the Chinese iOS simulator build
         run: |
           uuid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for tag, ds in json.load(sys.stdin)["devices"].items() if "iOS-" in tag for d in ds if d["name"].startswith("iPhone")))')
@@ -64,6 +69,9 @@ jobs:
           sleep 2
           xcrun simctl io "$uuid" screenshot "$RUNNER_TEMP/ios-zh-Hans-dark.png"
           xcrun simctl ui "$uuid" appearance light
+          xcrun simctl openurl "$uuid" 'chickenday://agenda?action=add'
+          sleep 2
+          xcrun simctl io "$uuid" screenshot "$RUNNER_TEMP/ios-widget-add-link.png"
           ditto -c -k --keepParent "$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app" \
             "$RUNNER_TEMP/chicken-day-iphonesimulator.zip"
       - uses: actions/upload-artifact@v4
@@ -149,6 +157,7 @@ jobs:
             ${{ runner.temp }}/ios-logs/
             ${{ runner.temp }}/ios-zh-Hans.png
             ${{ runner.temp }}/ios-zh-Hans-dark.png
+            ${{ runner.temp }}/ios-widget-add-link.png
 
   supabase:
     runs-on: ubuntu-latest

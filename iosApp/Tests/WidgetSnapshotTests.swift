@@ -25,7 +25,7 @@ struct WidgetSnapshotTests {
           {"id":2,"title":"Due earlier","dueDate":"2026-11-30","endDate":"2026-11-30","endTime":"08:30","completed":false},
           {"id":3,"title":"Spanning","dueDate":"2026-11-29","endDate":"2026-12-02","completed":false},
           {"id":4,"title":"Tomorrow","dueDate":"2026-12-01","endDate":"2026-12-01","completed":false},
-          {"id":5,"title":"Recently done","dueDate":"2026-11-30","endDate":"2026-11-30","completed":true,"completedAt":"2026-11-30T08:58"},
+          {"id":5,"title":"Recently done","dueDate":"2026-11-30","endDate":"2026-11-30","completed":true,"completedAt":"2026-11-30T08:58","location":"Library"},
           {"id":6,"title":"Earlier completion","dueDate":"2026-11-30","endDate":"2026-11-30","completed":true,"completedAt":"2026-11-30T08:00"}
         ]}
         """
@@ -49,6 +49,11 @@ struct WidgetSnapshotTests {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let completed = payload.items[4]
+        expect(completed.location == "Library", "Agenda reads location from the shared snapshot")
+        expect(payload.items[0].location == nil, "Older snapshots without location remain readable")
+        let beforeExpiry = AgendaWidgetSection.make(items: [completed], at: date("2026-11-30T09:00:59Z"), calendar: calendar)
+        let afterExpiry = AgendaWidgetSection.make(items: [completed], at: date("2026-11-30T09:01:00Z"), calendar: calendar)
+        expect(beforeExpiry.flatMap(\.items).map(\.id) == [5] && afterExpiry.isEmpty, "Undo rows expire at three minutes")
         let token = completed.completionToken!
         AgendaWidgetHiddenCompletions.hide(token, in: defaults, now: now)
         let hiddenTokens = AgendaWidgetHiddenCompletions.tokens(in: defaults, now: now)

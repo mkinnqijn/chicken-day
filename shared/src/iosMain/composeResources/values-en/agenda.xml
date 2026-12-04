@@ -59,4 +59,9 @@
     <string name="ios_agenda_confirm">Confirm</string>
     <string name="ios_agenda_close">Close</string>
     <string name="ios_agenda_clear">Clear</string>
+    <string name="ios_agenda_custom_repeat">Custom repeat</string>
+    <string name="ios_agenda_repeat_daily">Daily</string>
+    <string name="ios_agenda_repeat_weekly">Weekly</string>
+    <string name="ios_agenda_repeat_monthly">Monthly</string>
+    <string name="ios_agenda_repeat_yearly">Yearly</string>
 </resources>

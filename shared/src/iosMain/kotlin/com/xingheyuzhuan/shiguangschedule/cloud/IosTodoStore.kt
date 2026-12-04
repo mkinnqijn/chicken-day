@@ -132,7 +132,7 @@ internal class IosTodoStore(private val path: String) : SyncSql {
                 }
             } else {
                 val seriesDraft = if (series != null && previousRule != null && row != null) {
-                    sql.updateSeriesDraft(todoId, series, row, draft, arguments)
+                    sql.updateSeriesDraft(todoId, series, row, previousRule, draft, arguments)
                 } else draft
                 val ruleRow = if (row?.get("repeatRuleId") == null && series != null) null else row
                 sql.updateRule(todoId, ruleRow, seriesDraft)
@@ -341,18 +341,19 @@ internal class IosTodoStore(private val path: String) : SyncSql {
         val date = ((row["occurrenceDate"] ?: row["dueDate"]) as? String)?.agendaDate() ?: return
         val count = query("SELECT count(*) AS n FROM todo_items WHERE seriesId=?", listOf(series)).single()["n"] as Long
         val next = rule.copy(createsNextOnCompletion = true).nextAfterCompletion(date, count.toInt()) ?: return
-        copyOccurrence(row, next)
+        copyOccurrence(row, next, retainAfterUndo = true)
     }
 
     private suspend fun SyncSqlConnection.updateSeriesDraft(
-        id: Long, series: String, row: Map<String, Any?>, draft: IosTodoDraft, arguments: List<Any?>
+        id: Long, series: String, row: Map<String, Any?>, previousRule: AgendaRecurrence,
+        draft: IosTodoDraft, arguments: List<Any?>
     ): IosTodoDraft {
         val oldDate = (row["dueDate"] as? String)?.agendaDate()
         val start = draft.dueDate?.agendaDate()
         val shift = if (oldDate != null && start != null) oldDate.daysUntil(start) else 0
         val span = if (start != null) start.daysUntil(draft.endDate?.agendaDate() ?: start) else 0
-        val occurrences = query("SELECT id, dueDate, occurrenceDate FROM todo_items WHERE repeatRuleId=? AND deletedAt IS NULL",
-            listOf(row["repeatRuleId"]))
+        val occurrences = query("SELECT id, dueDate, occurrenceDate, repeatRuleId, deletedAt FROM todo_items WHERE seriesId=?",
+            listOf(series))
         if (shift != 0) {
             for (item in occurrences) execute("UPDATE todo_items SET occurrenceDate=NULL WHERE id=?", listOf(item["id"]))
         }
@@ -361,8 +362,9 @@ internal class IosTodoStore(private val path: String) : SyncSql {
             val original = (item["occurrenceDate"] as? String)?.agendaDate()
             val slot = original?.plus(shift, DateTimeUnit.DAY)
             val end = due?.plus(span, DateTimeUnit.DAY)?.takeIf { draft.endDate != null }
-            if (item["id"] == id) {
-                if (shift != 0) execute("UPDATE todo_items SET occurrenceDate=? WHERE id=?", listOf(slot?.toString(), id))
+            val updateContent = item["id"] != id && item["repeatRuleId"] == row["repeatRuleId"] && item["deletedAt"] == null
+            if (!updateContent) {
+                if (shift != 0) execute("UPDATE todo_items SET occurrenceDate=? WHERE id=?", listOf(slot?.toString(), item["id"]))
             } else {
                 val fields = arguments.toMutableList().apply {
                     this[1] = due?.toString()
@@ -375,7 +377,8 @@ internal class IosTodoStore(private val path: String) : SyncSql {
             }
         }
         return draft.copy(rule = draft.rule?.let {
-            it.copy(anchor = it.anchor.plus(shift, DateTimeUnit.DAY), end = it.end?.plus(shift, DateTimeUnit.DAY))
+            it.copy(anchor = it.anchor.plus(shift, DateTimeUnit.DAY),
+                end = if (it.end == previousRule.end) it.end?.plus(shift, DateTimeUnit.DAY) else it.end)
         })
     }
 
@@ -409,7 +412,9 @@ internal class IosTodoStore(private val path: String) : SyncSql {
             listOf(ruleId, series, occurrence, id))
     }
 
-    private suspend fun SyncSqlConnection.copyOccurrence(row: Map<String, Any?>, date: LocalDate): Boolean {
+    private suspend fun SyncSqlConnection.copyOccurrence(
+        row: Map<String, Any?>, date: LocalDate, retainAfterUndo: Boolean = false
+    ): Boolean {
         val key = row["seriesId"] as? String ?: return false
         if (query("SELECT id FROM todo_items WHERE seriesId=? AND occurrenceDate=?", listOf(key, date.toString()))
                 .isNotEmpty()) return false
@@ -421,8 +426,8 @@ internal class IosTodoStore(private val path: String) : SyncSql {
             reminderStrong, creationDateTime, isCompleted, repeatRuleId, seriesId, occurrenceDate, generatedFromTodoId)
             SELECT title, ?, ?, startTime, endTime, location, notes, isPinned, flag, groupId, reminderMode,
             reminderOffsetMinutes, reminderDayOffset, reminderTime, reminderPersistent, reminderStrong, ?, 0,
-            repeatRuleId, seriesId, ?, id FROM todo_items WHERE id=?""",
-            listOf(due, end, now(), date.toString(), from))
+            repeatRuleId, seriesId, ?, ? FROM todo_items WHERE id=?""",
+            listOf(due, end, now(), date.toString(), from.takeUnless { retainAfterUndo }, from))
         val id = query("SELECT last_insert_rowid() AS id").single()["id"] as Long
         execute("""INSERT INTO sub_todo_items (parentId, description, isCompleted)
             SELECT ?, description, 0 FROM sub_todo_items WHERE parentId=? ORDER BY id""", listOf(id, from))

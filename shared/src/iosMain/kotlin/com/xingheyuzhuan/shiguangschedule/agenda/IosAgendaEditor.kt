@@ -39,6 +39,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import androidx.compose.material3.Switch
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -91,6 +93,8 @@ internal fun IosAgendaEditor(
 ) {
     var draft by remember(initial) { mutableStateOf(initial) }
     var frequency by remember(initial) { mutableStateOf(initial.rule?.frequency) }
+    var repeatMenu by remember { mutableStateOf(false) }
+    var repeatBeforeCustom by remember { mutableStateOf<AgendaRepeatOptions?>(null) }
     var interval by remember(initial) { mutableStateOf(initial.rule?.interval ?: 1) }
     var weekdays by remember(initial) { mutableStateOf(initial.rule?.weekdays.orEmpty()) }
     var monthDays by remember(initial) { mutableStateOf(initial.rule?.monthDays.orEmpty()) }
@@ -277,41 +281,40 @@ internal fun IosAgendaEditor(
                                 FilterChip(draft.groupId == group.id, { draft = draft.copy(groupId = group.id) }, { Text(group.name) })
                             }
                         }
-                        AgendaChoices(stringResource(Res.string.ios_agenda_repeat)) {
-                            FilterChip(frequency == null, { frequency = null }, { Text(stringResource(Res.string.ios_agenda_no_repeat)) })
-                            AgendaFrequency.entries.forEach { option ->
-                                FilterChip(frequency == option, { frequency = option }, { Text(option.label) })
-                            }
+                        val customRule = interval != 1 || weekdays.isNotEmpty() || monthDays.isNotEmpty() ||
+                            months.isNotEmpty() || endMode != RepeatEnd.Never
+                        val repeatLabel = stringResource(Res.string.ios_agenda_repeat)
+                        val repeatSummary = when {
+                            frequency == null -> stringResource(Res.string.ios_agenda_no_repeat)
+                            customRule -> stringResource(Res.string.ios_agenda_custom_repeat)
+                            else -> requireNotNull(frequency).localizedLabel()
                         }
-                        if (frequency != null) {
-                            AgendaStepper(stringResource(Res.string.ios_agenda_repeat_interval), interval, 10_000) { interval = it }
-                            if (frequency == AgendaFrequency.Weekly) AgendaChoices("星期（空白为与起始日一致）") {
-                                DayOfWeek.entries.forEach { day ->
-                                    FilterChip(day in weekdays, {
-                                        weekdays = if (day in weekdays) weekdays - day else weekdays + day
-                                    }, { Text("一二三四五六日"[day.ordinal].toString()) })
+                        Box {
+                            TextButton({ repeatMenu = true }) { Text("$repeatLabel · $repeatSummary") }
+                            DropdownMenu(repeatMenu, { repeatMenu = false }) {
+                                fun preset(option: AgendaFrequency?) {
+                                    frequency = option
+                                    interval = 1
+                                    weekdays = emptySet()
+                                    monthDays = emptySet()
+                                    months = emptySet()
+                                    endMode = RepeatEnd.Never
+                                    repeatMenu = false
                                 }
-                            }
-                            if (frequency in setOf(AgendaFrequency.Monthly, AgendaFrequency.Yearly)) {
-                                AgendaNumberChoices("每月日期", 1..31, monthDays) { monthDays = it }
-                            }
-                            if (frequency == AgendaFrequency.Yearly) {
-                                AgendaNumberChoices("月份", 1..12, months) { months = it }
-                            }
-                            AgendaChoices(stringResource(Res.string.ios_agenda_repeat_end)) {
-                                RepeatEnd.entries.forEach { option ->
-                                    FilterChip(endMode == option, {
-                                        endMode = option
-                                        if (option == RepeatEnd.Date && endsOn.isBlank()) {
-                                            endsOn = anchor.plus(1, kotlinx.datetime.DateTimeUnit.MONTH).toString()
-                                        }
-                                    }, { Text(option.label) })
+                                AgendaFrequency.entries.forEach { option ->
+                                    DropdownMenuItem(text = { Text(option.localizedLabel()) }, onClick = { preset(option) })
                                 }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.ios_agenda_custom_repeat)) },
+                                    onClick = {
+                                        repeatBeforeCustom = AgendaRepeatOptions(frequency, interval, weekdays, monthDays, months, endMode, endsOn, maxCount)
+                                        if (frequency == null) frequency = AgendaFrequency.Weekly
+                                        repeatMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(text = { Text(stringResource(Res.string.ios_agenda_no_repeat)) },
+                                    onClick = { preset(null) })
                             }
-                            if (endMode == RepeatEnd.Date) AgendaPickerRow(stringResource(Res.string.ios_agenda_repeat_end_date), endsOn, open = {
-                                datePicker = AgendaPickerRequest(repeatEndLabel, endsOn) { endsOn = it }
-                            })
-                            if (endMode == RepeatEnd.Count) AgendaStepper(stringResource(Res.string.ios_agenda_repeat_count), maxCount, 100_000) { maxCount = it }
                         }
                         AgendaChoices(stringResource(Res.string.ios_agenda_reminder)) {
                             FilterChip(reminderMode == null, { reminderMode = null }, { Text(stringResource(Res.string.ios_agenda_close)) })
@@ -374,6 +377,65 @@ internal fun IosAgendaEditor(
         Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) { editorContent { after -> after() } }
         }
+    }
+    repeatBeforeCustom?.let { previous ->
+        val cancel = {
+            frequency = previous.frequency
+            interval = previous.interval
+            weekdays = previous.weekdays
+            monthDays = previous.monthDays
+            months = previous.months
+            endMode = previous.end
+            endsOn = previous.endDate
+            maxCount = previous.count
+            repeatBeforeCustom = null
+        }
+        AlertDialog(onDismissRequest = cancel,
+            title = { Text(stringResource(Res.string.ios_agenda_custom_repeat)) },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AgendaChoices(stringResource(Res.string.ios_agenda_repeat)) {
+                        AgendaFrequency.entries.forEach { option ->
+                            FilterChip(option == frequency, { frequency = option }, { Text(option.localizedLabel()) })
+                        }
+                    }
+                    AgendaStepper(stringResource(Res.string.ios_agenda_repeat_interval), interval, 10_000) { interval = it }
+                    if (frequency == AgendaFrequency.Weekly) AgendaChoices("星期（空白为与起始日一致）") {
+                        DayOfWeek.entries.forEach { day ->
+                            FilterChip(day in weekdays, {
+                                weekdays = if (day in weekdays) weekdays - day else weekdays + day
+                            }, { Text("一二三四五六日"[day.ordinal].toString()) })
+                        }
+                    }
+                    if (frequency in setOf(AgendaFrequency.Monthly, AgendaFrequency.Yearly)) {
+                        AgendaNumberChoices("每月日期", 1..31, monthDays) { monthDays = it }
+                    }
+                    if (frequency == AgendaFrequency.Yearly) {
+                        AgendaNumberChoices("月份", 1..12, months) { months = it }
+                    }
+                    AgendaChoices(stringResource(Res.string.ios_agenda_repeat_end)) {
+                        RepeatEnd.entries.forEach { option ->
+                            FilterChip(endMode == option, {
+                                endMode = option
+                                if (option == RepeatEnd.Date && endsOn.isBlank()) {
+                                    endsOn = anchor.plus(1, kotlinx.datetime.DateTimeUnit.MONTH).toString()
+                                }
+                            }, { Text(option.label) })
+                        }
+                    }
+                    if (endMode == RepeatEnd.Date) AgendaPickerRow(stringResource(Res.string.ios_agenda_repeat_end_date), endsOn, open = {
+                        datePicker = AgendaPickerRequest(repeatEndLabel, endsOn) { endsOn = it }
+                    })
+                    if (endMode == RepeatEnd.Count) AgendaStepper(stringResource(Res.string.ios_agenda_repeat_count), maxCount, 100_000) { maxCount = it }
+                }
+            },
+            confirmButton = {
+                TextButton({ repeatBeforeCustom = null }, enabled = validRepeat) {
+                    Text(stringResource(Res.string.ios_agenda_confirm))
+                }
+            },
+            dismissButton = { TextButton(cancel) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
     }
     if (chooseScope) AlertDialog(onDismissRequest = { chooseScope = false }, title = { Text(stringResource(Res.string.ios_agenda_edit_repeating)) },
         text = {
@@ -460,6 +522,19 @@ private fun AgendaChoices(label: String, content: @Composable () -> Unit) {
 private fun String.validTime(): LocalTime? = runCatching { LocalTime.parse(trim()) }.getOrNull()
 private data class AgendaPickerRequest(val label: String, val current: String?, val select: (String) -> Unit)
 
+private data class AgendaRepeatOptions(
+    val frequency: AgendaFrequency?, val interval: Int, val weekdays: Set<DayOfWeek>,
+    val monthDays: Set<Int>, val months: Set<Int>, val end: RepeatEnd, val endDate: String, val count: Int
+)
+
+@Composable
+private fun AgendaFrequency.localizedLabel() = stringResource(when (this) {
+    AgendaFrequency.Daily -> Res.string.ios_agenda_repeat_daily
+    AgendaFrequency.Weekly -> Res.string.ios_agenda_repeat_weekly
+    AgendaFrequency.Monthly -> Res.string.ios_agenda_repeat_monthly
+    AgendaFrequency.Yearly -> Res.string.ios_agenda_repeat_yearly
+})
+
 private enum class RepeatEnd(val label: String) {
     Never("永不"), Date("指定日期"), Count("指定次数")
 }
@@ -488,7 +563,7 @@ private fun AgendaStepper(label: String, value: Int, maximum: Int, change: (Int)
 @Composable
 private fun AgendaNumberChoices(label: String, options: IntRange, selected: Set<Int>, change: (Set<Int>) -> Unit) {
     Text(label, style = MaterialTheme.typography.labelLarge)
-    options.chunked(7).forEach { row ->
+    options.chunked(5).forEach { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             row.forEach { value ->
                 FilterChip(value in selected, { change(if (value in selected) selected - value else selected + value) },
