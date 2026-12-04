@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -791,8 +792,10 @@ private fun AgendaCalendar(
                 }
                 val collapsed = drag == 0f
                 val visibleWeeks = if (collapsed) weeks.subList(selectedRow, selectedRow + 1) else weeks
+                // Adjacent months share dates, but only the active page should expose controls.
+                val pageSemantics = if (page == pager.currentPage) Modifier else Modifier.clearAndSetSemantics { }
                 Column(
-                    Modifier.clipToBounds().layout { measurable, constraints ->
+                    pageSemantics.clipToBounds().layout { measurable, constraints ->
                         // Keep full row heights as the viewport collapses so hidden text isn't squeezed into it.
                         val monthGrid = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
                         val height = constraints.constrainHeight(monthGrid.height)

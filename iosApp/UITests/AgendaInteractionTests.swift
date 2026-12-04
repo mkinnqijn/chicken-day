@@ -110,7 +110,8 @@ final class AgendaInteractionTests: XCTestCase {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         let otherDay = button(startingWith: formatter.string(from: alternateDate), in: app)
-        XCTAssertTrue(otherDay.waitForExistence(timeout: 10))
+        let visibleDate = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: otherDay)
+        XCTAssertEqual(XCTWaiter.wait(for: [visibleDate], timeout: 10), .completed)
         otherDay.tap()
         XCTAssertTrue(element(title, in: app).waitForNonExistence(timeout: 8))
         resetCalendar.tap()
