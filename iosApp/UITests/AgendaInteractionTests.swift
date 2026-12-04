@@ -24,6 +24,7 @@ final class AgendaInteractionTests: XCTestCase {
         recordScreenshot("english-settings", app)
     }
 
+    @available(iOS 16.4, *)
     func testWidgetAddLinkOpensEditorFromOtherTabAndColdStart() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
