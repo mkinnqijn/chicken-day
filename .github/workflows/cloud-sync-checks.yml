@@ -19,6 +19,10 @@ on:
         description: Package and exercise the desktop app during a targeted Windows rerun
         type: boolean
         default: false
+      windows_smoke_source_run:
+        description: Re-run only packaged startup using the Windows artifacts from this run ID
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -302,6 +306,9 @@ jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
     defaults:
       run:
         shell: pwsh
@@ -314,15 +321,18 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+        if: ${{ !inputs.windows_smoke_source_run }}
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
       - name: Install Android SDK 37 for Gradle project configuration
+        if: ${{ !inputs.windows_smoke_source_run }}
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
           cmdline-tools-version: '15859902'
           packages: 'platforms;android-37.0 build-tools;36.0.0'
           log-accepted-android-sdk-licenses: 'false'
       - name: Find Windows packaging tools
+        if: ${{ !inputs.windows_smoke_source_run }}
         id: windows-tools
         run: |
           $wix = Get-ChildItem "${env:ProgramFiles(x86)}" -Directory -Filter 'WiX Toolset v3*' |
@@ -343,6 +353,7 @@ jobs:
           if (!(Test-Path $iscc)) { throw 'Inno Setup compiler was not found' }
           "CHICKEN_ISCC=$iscc" >> $env:GITHUB_ENV
       - name: Run shared and Windows tests
+        if: ${{ !inputs.windows_smoke_source_run }}
         env:
           WINDOWS_TEST_FILTER: ${{ inputs.windows_test_filter }}
         run: |
@@ -371,6 +382,22 @@ jobs:
           $checksums = Get-FileHash -Algorithm SHA256 -Path @('dist/windows/*.exe', $zipPath)
           $checksums | ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)" } |
             Set-Content -Encoding ascii 'dist/windows/SHA256SUMS.txt'
+      - name: Download the existing portable package for startup verification
+        if: ${{ inputs.windows_only && inputs.windows_smoke_source_run }}
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-x64-packages
+          path: ${{ runner.temp }}/windows-smoke-source
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.windows_smoke_source_run }}
+      - name: Recheck startup from the existing portable archive
+        if: ${{ inputs.windows_only && inputs.windows_smoke_source_run }}
+        run: |
+          $zip = (Resolve-Path "$env:RUNNER_TEMP/windows-smoke-source/*-portable.zip").Path
+          $directory = Join-Path $env:RUNNER_TEMP 'windows-portable-test'
+          Expand-Archive -LiteralPath $zip -DestinationPath $directory
+          .github/scripts/windows-agenda-smoke.ps1 -Executable "$directory/ChickenDay/ChickenDay.exe" -Diagnostics "$env:RUNNER_TEMP/windows-logs" 2>&1 |
+            Tee-Object "$env:RUNNER_TEMP/windows-logs/packaged-smoke.log"
       - name: Exercise the packaged Windows executable
         if: ${{ !cancelled() && inputs.windows_only && steps.windows-packages.outcome == 'success' }}
         run: |
