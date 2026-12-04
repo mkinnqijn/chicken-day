@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -57,11 +58,17 @@ class NavigationSmokeTest {
     }
 
     private fun clickControl(label: String, selector: BySelector) {
-        var control: UiObject2? = waitFor(label, selector)
-        while (control != null && !control.isClickable) {
-            control = control.parent
+        repeat(4) { attempt ->
+            try {
+                var control: UiObject2? = waitFor(label, selector)
+                while (control != null && !control.isClickable) control = control.parent
+                requireNotNull(control) { "No clickable control for $label" }.click()
+                return
+            } catch (stale: StaleObjectException) {
+                if (attempt == 3) throw stale
+                device.waitForIdle(1_000)
+            }
         }
-        requireNotNull(control) { "No clickable control for $label" }.click()
     }
 
     private fun waitFor(label: String, selector: BySelector): UiObject2 {
