@@ -89,7 +89,7 @@ class AgendaWidgetInteractionTest {
                     })
                 }
                 val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
-                val row = device.wait(Until.findObject(By.text(title)), 20_000)
+                val row = device.awaitSmokeControl(By.text(title))
                 if (row == null && output != null) {
                     device.takeScreenshot(File(output, "agenda-widget-failure.png"))
                     device.dumpWindowHierarchy(File(output, "agenda-widget-failure.xml"))

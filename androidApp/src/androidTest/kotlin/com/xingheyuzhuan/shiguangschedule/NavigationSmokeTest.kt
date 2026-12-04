@@ -11,7 +11,6 @@ import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
-import androidx.test.uiautomator.Until
 import java.io.File
 import java.util.regex.Pattern
 import org.junit.Assert.assertTrue
@@ -72,7 +71,7 @@ class NavigationSmokeTest {
     }
 
     private fun waitFor(label: String, selector: BySelector): UiObject2 {
-        val element = device.wait(Until.findObject(selector), 20_000)
+        val element = device.awaitSmokeControl(selector)
         if (element != null) return element
         screenshot("failure")
         device.dumpWindowHierarchy(File(output, "failure-ui.xml"))
