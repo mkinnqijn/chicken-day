@@ -244,7 +244,11 @@ jobs:
               --console=plain 2>&1 | tee "$log"; then
               exit 0
             fi
-            if [[ "$attempt" -eq 3 ]] || ! grep -q 'status code 429' "$log"; then
+            if [[ "$attempt" -eq 3 ]]; then
+              exit 1
+            fi
+            if ! grep -Eq 'status code 429|response code: 429' "$log" &&
+                ! grep -Rqs 'HTTP response code: 429' androidApp/build/test-results/testDebugUnitTest; then
               exit 1
             fi
             sleep "$((attempt * 20))"

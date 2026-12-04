@@ -184,6 +184,11 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
         afterTodoEdit()
     }
 
+    suspend fun snoozeAgendaReminder(id: Long) {
+        todos.refresh()
+        todos.snapshot.value.todos.firstOrNull { it.id == id }?.let { agendaNotifications.snooze(it) }
+    }
+
     suspend fun changeWidgetCompletion(id: Long, complete: Boolean, token: String) {
         if (!complete && token.isBlank()) return
         todos.complete(id, complete, widgetUndoToken = token.takeUnless { complete })

@@ -3,6 +3,7 @@ import BackgroundTasks
 import Network
 import Shared
 import SwiftUI
+import Shared
 import UIKit
 import UserNotifications
 import WidgetKit
@@ -19,7 +20,12 @@ final class ScheduleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        UNUserNotificationCenter.current().delegate = self
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories([UNNotificationCategory(identifier: "chicken-agenda-reminder", actions: [
+            UNNotificationAction(identifier: "agenda-complete", title: String(localized: "完成"), options: [.authenticationRequired]),
+            UNNotificationAction(identifier: "agenda-snooze", title: String(localized: "稍后提醒"), options: [.authenticationRequired])
+        ], intentIdentifiers: [], options: [])])
         if let url = Bundle.main.url(forResource: "agenda-complete", withExtension: "wav"),
            AudioServicesCreateSystemSoundID(url as CFURL, &completionSound) == kAudioServicesNoError {
             completionObserver = NotificationCenter.default.addObserver(
@@ -95,6 +101,30 @@ final class ScheduleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         completionHandler([.banner, .list, .sound])
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let content = response.notification.request.content
+        guard content.categoryIdentifier == "chicken-agenda-reminder",
+              let value = content.userInfo["todoId"] as? String, let id = Int64(value), id > 0 else {
+            completionHandler()
+            return
+        }
+        Task { @MainActor in
+            defer { completionHandler() }
+            switch response.actionIdentifier {
+            case "agenda-complete":
+                try? await MainViewControllerKt.changeWidgetTodoCompletion(id: id, completed: true, token: "")
+            case "agenda-snooze":
+                try? await MainViewControllerKt.snoozeAgendaReminder(id: id)
+            default:
+                break
+            }
+        }
     }
 
     deinit {

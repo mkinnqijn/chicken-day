@@ -12,6 +12,15 @@ import kotlinx.serialization.json.longOrNull
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
+internal data class AgendaBackupPreview(
+    val titles: List<String>,
+    val todoCount: Int,
+    val duplicateCount: Int,
+    val groupCount: Int,
+    val childCount: Int,
+    val ruleCount: Int
+)
+
 internal class IosAgendaBackup(private val store: IosTodoStore) {
     suspend fun export(): ByteArray = store.transaction { database ->
         val values = sections.entries.associate { (name, table) ->
@@ -31,18 +40,22 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
         ))).encodeToByteArray()
     }
 
-    suspend fun restore(bytes: ByteArray): Int {
-        require(bytes.size <= 32 * 1024 * 1024)
-        val root = syncJson.parseToJsonElement(bytes.decodeToString()).jsonObject
-        val version = (root["schemaVersion"] as? JsonPrimitive)?.longOrNull ?: 1
-        require(version in 1L..8L && root["todos"] is JsonArray)
-        val groups = root.rows("groups")
-        val rules = root.rows("repeatRules")
-        val tasks = root.rows("todos")
-        val children = root.rows("subTodos")
+    suspend fun preview(bytes: ByteArray): AgendaBackupPreview {
+        val payload = parse(bytes)
+        val known = store.transaction { database ->
+            database.query("SELECT title,dueDate,endDate,creationDateTime FROM todo_items")
+                .mapTo(mutableSetOf()) { it.fingerprint() }
+        }
+        val duplicates = payload.tasks.count { !known.add(it.fingerprint()) }
+        return AgendaBackupPreview(payload.tasks.take(12).map { it.getValue("title") as String }, payload.tasks.size,
+            duplicates, payload.groups.size, payload.children.size, payload.rules.size)
+    }
+
+    suspend fun restore(bytes: ByteArray, skipDuplicates: Boolean = true): Int {
+        val (groups, rules, tasks, children) = parse(bytes)
         val inserted = store.transaction { database ->
-            val existingTodos = database.query("SELECT id,title,dueDate,endDate,creationDateTime FROM todo_items")
-            val known = existingTodos.associate { it.fingerprint() to (it["id"] as Long) }.toMutableMap()
+            val existingTodos = database.query("SELECT id,title,dueDate,endDate,creationDateTime,repeatRuleId,seriesId FROM todo_items")
+            val known = existingTodos.associateBy { it.fingerprint() }.toMutableMap()
             val mappedGroups = mutableMapOf<Long, Long>()
             for (group in groups) {
                 val name = requireNotNull(group["name"] as? String).trim()
@@ -59,15 +72,24 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
             val mappedTasks = mutableMapOf<Long, Long>()
             val newTasks = mutableSetOf<Long>()
             val parents = mutableMapOf<Long, Long>()
+            if (skipDuplicates) {
+                for (row in tasks) {
+                    val previous = known[row.fingerprint()] ?: continue
+                    val oldRule = (row["repeatRuleId"] as? String)?.let(rulesById::get) ?: continue
+                    val existingRule = previous["repeatRuleId"] as? String ?: continue
+                    val existingSeries = previous["seriesId"] as? String ?: continue
+                    newSeriesIds.getOrPut(oldRule["seriesId"] as String) { existingSeries }
+                    newRuleIds.getOrPut(oldRule["id"] as String) { existingRule }
+                }
+            }
             for (row in tasks) {
                 val key = row.fingerprint()
                 val original = row.longId()
-                val knownId = known[key]
-                if (knownId != null) {
-                    mappedTasks[original] = knownId
+                val duplicate = known[key].takeIf { skipDuplicates }
+                if (duplicate != null) {
+                    mappedTasks[original] = duplicate["id"] as Long
                     continue
                 }
-                require(!((row["title"] as? String).isNullOrBlank()) && row["creationDateTime"] is String)
                 val rule = (row["repeatRuleId"] as? String)?.let(rulesById::get)
                 val attachedRule = rule?.let {
                     val old = it["id"] as String
@@ -91,7 +113,7 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
                     "reminderStrong" to (row["reminderStrong"] ?: 0L)
                 ))
                 mappedTasks[original] = newId
-                known[key] = newId
+                known[key] = mapOf("id" to newId, "repeatRuleId" to attachedRule?.first, "seriesId" to attachedRule?.second)
                 newTasks.add(original)
                 (row["generatedFromTodoId"] as? Long)?.let { parents[newId] = it }
             }
@@ -110,6 +132,24 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
         }
         store.refresh()
         return inserted
+    }
+
+    private data class Payload(
+        val groups: List<Map<String, Any?>>,
+        val rules: List<Map<String, Any?>>,
+        val tasks: List<Map<String, Any?>>,
+        val children: List<Map<String, Any?>>
+    )
+
+    private fun parse(bytes: ByteArray): Payload {
+        require(bytes.size <= 32 * 1024 * 1024)
+        val root = syncJson.parseToJsonElement(bytes.decodeToString()).jsonObject
+        val version = (root["schemaVersion"] as? JsonPrimitive)?.longOrNull ?: 1
+        require(version in 1L..8L && root["todos"] is JsonArray)
+        val tasks = root.rows("todos")
+        require(tasks.all { !((it["title"] as? String).isNullOrBlank()) && it["creationDateTime"] is String })
+        require(tasks.map { it.longId() }.distinct().size == tasks.size)
+        return Payload(root.rows("groups"), root.rows("repeatRules"), tasks, root.rows("subTodos"))
     }
 
     private fun JsonObject.rows(key: String): List<Map<String, Any?>> =

@@ -1,6 +1,13 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.Alignment
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaBackupPreview
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,13 +53,16 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
     var automatic by remember(cloud) { mutableStateOf(cloud.agendaCalendar.automatic) }
     var widget by remember(cloud) { mutableStateOf(cloud.todoWidget.widgetPreferences()) }
     var busy by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<Pair<ByteArray, AgendaBackupPreview>?>(null) }
+    var skipDuplicates by remember { mutableStateOf(true) }
     val files = rememberFileManager(FileManagerCallbacks(onFileImported = { bytes, _ ->
         if (bytes != null) scope.launch {
             busy = true
             try {
-                val count = cloud.agendaBackup.restore(bytes)
-                cloud.afterTodoEdit()
-                notice = if (count == 0) "文件中的待办已存在。" else "已导入 $count 项待办。"
+                val preview = cloud.agendaBackup.preview(bytes)
+                skipDuplicates = true
+                backupOptions = false
+                pendingImport = bytes to preview
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -115,6 +125,45 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
             )
             notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
         }
+    }
+    pendingImport?.let { (bytes, preview) ->
+        val dismiss = { if (!busy) pendingImport = null }
+        AlertDialog(onDismissRequest = dismiss, title = { Text("导入预览") }, text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                Text("${preview.todoCount} 项待办 · ${preview.childCount} 项子待办 · ${preview.groupCount} 个分组 · ${preview.ruleCount} 条重复规则")
+                if (preview.duplicateCount > 0) Text("发现 ${preview.duplicateCount} 项重复待办")
+                preview.titles.forEach { Text(it, maxLines = 1) }
+                if (preview.todoCount > preview.titles.size) Text("另有 ${preview.todoCount - preview.titles.size} 项")
+                Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { skipDuplicates = true },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(skipDuplicates, null, modifier = Modifier.padding(12.dp))
+                    Text("跳过重复")
+                }
+                Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { skipDuplicates = false },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(!skipDuplicates, null, modifier = Modifier.padding(12.dp))
+                    Text("全部导入")
+                }
+            }
+        }, confirmButton = {
+            TextButton(enabled = !busy && preview.todoCount != 0, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        val count = cloud.agendaBackup.restore(bytes, skipDuplicates)
+                        cloud.afterTodoEdit()
+                        notice = if (count == 0) "文件中的待办已存在。" else "已导入 $count 项待办。"
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        notice = "导入失败，待办未写入。"
+                    } finally {
+                        pendingImport = null
+                        busy = false
+                    }
+                }
+            }) { Text("导入") }
+        }, dismissButton = { TextButton(dismiss, enabled = !busy) { Text("取消") } })
     }
     if (aiOptions) AgendaAiSettingsDialog { aiOptions = false }
     if (backupOptions) AlertDialog(

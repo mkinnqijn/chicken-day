@@ -38,7 +38,9 @@ struct AgendaWidgetCompletionIntent: AppIntent {
     }
 }
 
+#if !WIDGET_EXTENSION
 // Run with the app's existing database and recurrence transaction in the background.
 @available(iOS 17.0, *)
 @available(*, deprecated)
 extension AgendaWidgetCompletionIntent: ForegroundContinuableIntent {}
+#endif

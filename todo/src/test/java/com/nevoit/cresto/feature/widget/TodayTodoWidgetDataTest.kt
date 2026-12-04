@@ -18,6 +18,29 @@ class TodayTodoWidgetDataTest {
         creationDateTime = today.atStartOfDay(), startTime = time?.let(LocalTime::parse)
     )
 
+    @Test fun `a completed row fits a 48 dp hide control at minimum widget size`() {
+        val row = todo(1).copy(isCompleted = true, completedDateTime = today.atTime(9, 0))
+        assertEquals(48, HIDE_COMPLETED_TOUCH_TARGET_DP)
+        val estimate = estimateWidgetTodoRowHeight(row, 250f, expanded = false, spacious = false, compact = true)
+        assertEquals(56f, estimate, 0f)
+        val sections = upcomingWidgetSections(listOf(row), today, today.atTime(9, 1))
+        val fit = fitWidgetSections(sections, availableHeightDp = 140f - 59f,
+            fullRowHeightDp = { estimate }, compactRowHeightDp = { estimate }, sectionHeaderHeightDp = 17f)
+        assertEquals(listOf(1), fit.flatMap { it.todos }.map { it.id })
+    }
+
+    @Test fun `a stale token neither hides a reopened row nor its later completion`() {
+        val now = today.atTime(9, 0)
+        val item = todo(2)
+        val first = item.copy(isCompleted = true, completedDateTime = now)
+        val hidden = setOf(first.widgetCompletionToken())
+        val second = first.copy(completedDateTime = now.plusMinutes(1))
+        for (state in listOf(item, second)) {
+            val current = upcomingWidgetSections(listOf(state), today, now.plusMinutes(2), hidden)
+            assertEquals(listOf(2), current.flatMap { it.todos }.map { it.id })
+        }
+    }
+
     @Test fun `only dated incomplete non-deleted todos from today onward are included`() {
         val input = listOf(todo(1), todo(2).copy(isCompleted = true),
             todo(3).copy(deletedAt = today.atStartOfDay()),

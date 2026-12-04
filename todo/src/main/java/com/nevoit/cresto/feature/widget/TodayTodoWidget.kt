@@ -57,7 +57,7 @@ internal val WidgetTodoIdKey = ActionParameters.Key<Int>(EXTRA_TODO_ID)
 internal val WidgetTodoCompletedKey = ActionParameters.Key<Boolean>("widget_todo_completed")
 internal val WidgetTodoCompletionTokenKey = ActionParameters.Key<String>("widget_todo_completion_token")
 private const val WIDGET_LAYOUT_LOG_TAG = "CrestoWidgetLayout"
-private const val HIDE_COMPLETED_TOUCH_TARGET_DP = 48
+internal const val HIDE_COMPLETED_TOUCH_TARGET_DP = 48
 
 private data class TodayTodoWidgetColors(
     val background: ColorProvider,
@@ -334,6 +334,7 @@ private fun TodayTodoWidgetContent(
                                             colors = colors,
                                             spacious = spacious,
                                             expanded = expanded,
+                                            widgetWidthDp = widgetWidth.value,
                                             compact = todo.id in section.compactTodoIds
                                         )
                                     }
@@ -419,6 +420,7 @@ private fun TodayTodoRow(
     colors: TodayTodoWidgetColors,
     spacious: Boolean,
     expanded: Boolean,
+    widgetWidthDp: Float,
     compact: Boolean
 ) {
     val location = todo.location.trim()
@@ -439,122 +441,123 @@ private fun TodayTodoRow(
     ) {
         Row(
             modifier = GlanceModifier.fillMaxWidth()
-                .clickable(actionStartActivity<DetailActivity>(actionParametersOf(WidgetTodoIdKey to todo.id)))
                 .padding(vertical = if (expanded) 8.dp else if (spacious) 6.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-        Box(
-            modifier = GlanceModifier.size(if (expanded) 30.dp else 26.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                provider = ImageProvider(
-                    if (todo.isCompleted) R.drawable.widget_checkbox_background_checked
-                    else R.drawable.widget_checkbox_background_unchecked
-                ),
-                contentDescription = context.getString(
-                    if (todo.isCompleted) R.string.restore else R.string.done
-                ),
-                modifier = GlanceModifier.size(24.dp),
-                colorFilter = ColorFilter.tint(
-                    if (todo.isCompleted) colors.primary else colors.checkboxOutline
-                )
-            )
-            if (todo.isCompleted) {
-                Image(
-                    provider = ImageProvider(R.drawable.widget_checkbox_checkmark_checked),
-                    contentDescription = null,
-                    modifier = GlanceModifier.size(24.dp),
-                    colorFilter = ColorFilter.tint(colors.onPrimary)
-                )
-            }
-        }
-        Spacer(GlanceModifier.width(if (expanded) 11.dp else 9.dp))
-        Text(
-            text = todo.title,
-            modifier = GlanceModifier.defaultWeight(),
-            style = TextStyle(
-                color = if (todo.isCompleted) colors.secondary else colors.content,
-                fontSize = if (expanded) 16.sp else 14.sp,
-                textDecoration = if (todo.isCompleted) TextDecoration.LineThrough
-                else TextDecoration.None
-            ),
-            maxLines = titleMaxLines
-        )
-        if (hasDateRange || hasTime || hasLocation) {
-            Spacer(GlanceModifier.width(8.dp))
-            Column(
-                GlanceModifier.width(
-                    when {
-                        expanded -> 148.dp
-                        spacious -> 126.dp
-                        else -> 112.dp
-                    }
-                )
-            ) {
-                if (hasDateRange) {
-                    WidgetMetadata(
-                        icon = R.drawable.ic_calendar,
-                        text = dateRange,
-                        colors = colors,
-                        expanded = expanded,
-                        maxLines = 1
-                    )
-                }
-                if (hasDateRange && (hasTime || hasLocation)) {
-                    Spacer(GlanceModifier.height(2.dp))
-                }
-                if (hasTime) {
-                    WidgetMetadata(
-                        icon = R.drawable.ic_clock,
-                        text = todo.widgetTime(),
-                        colors = colors,
-                        expanded = expanded,
-                        maxLines = 1
-                    )
-                }
-                if (hasTime && hasLocation) {
-                    Spacer(GlanceModifier.height(2.dp))
-                }
-                if (hasLocation) {
-                    WidgetMetadata(
-                        icon = R.drawable.ic_location,
-                        text = location,
-                        colors = colors,
-                        expanded = expanded,
-                        maxLines = metadataMaxLines
-                    )
-                }
-            }
-        }
-        if (todo.isCompleted) {
-            Spacer(GlanceModifier.width(4.dp))
             Box(
-                modifier = GlanceModifier
-                    .size(HIDE_COMPLETED_TOUCH_TARGET_DP.dp)
-                    .clickable(
-                        actionRunCallback<HideCompletedTodoFromWidgetAction>(
-                            actionParametersOf(
-                                WidgetTodoCompletionTokenKey to todo.widgetCompletionToken()
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.CenterEnd
+                modifier = GlanceModifier.size(if (expanded) 30.dp else 26.dp),
+                contentAlignment = Alignment.Center
             ) {
-                // Keep the glyph centered in its original trailing footprint.
-                Box(
-                    modifier = GlanceModifier.width(if (expanded) 32.dp else 28.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+                Image(
+                    provider = ImageProvider(
+                        if (todo.isCompleted) R.drawable.widget_checkbox_background_checked
+                        else R.drawable.widget_checkbox_background_unchecked
+                    ),
+                    contentDescription = context.getString(
+                        if (todo.isCompleted) R.string.restore else R.string.done
+                    ),
+                    modifier = GlanceModifier.size(24.dp),
+                    colorFilter = ColorFilter.tint(
+                        if (todo.isCompleted) colors.primary else colors.checkboxOutline
+                    )
+                )
+                if (todo.isCompleted) {
                     Image(
-                        provider = ImageProvider(R.drawable.ic_delete_outlined),
-                        contentDescription = context.getString(R.string.hide_completed_from_widget),
-                        modifier = GlanceModifier.size(if (expanded) 17.dp else 15.dp),
-                        colorFilter = ColorFilter.tint(colors.secondary)
+                        provider = ImageProvider(R.drawable.widget_checkbox_checkmark_checked),
+                        contentDescription = null,
+                        modifier = GlanceModifier.size(24.dp),
+                        colorFilter = ColorFilter.tint(colors.onPrimary)
                     )
                 }
             }
-        }
+            Spacer(GlanceModifier.width(if (expanded) 11.dp else 9.dp))
+            Row(
+                modifier = GlanceModifier.defaultWeight()
+                    .clickable(actionStartActivity<DetailActivity>(actionParametersOf(WidgetTodoIdKey to todo.id))),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = todo.title,
+                    modifier = GlanceModifier.defaultWeight(),
+                    style = TextStyle(
+                        color = if (todo.isCompleted) colors.secondary else colors.content,
+                        fontSize = if (expanded) 16.sp else 14.sp,
+                        textDecoration = if (todo.isCompleted) TextDecoration.LineThrough
+                        else TextDecoration.None
+                    ),
+                    maxLines = titleMaxLines
+                )
+                if (hasDateRange || hasTime || hasLocation) {
+                    Spacer(GlanceModifier.width(8.dp))
+                    Column(
+                        GlanceModifier.width(
+                            widgetMetadataWidth(widgetWidthDp, expanded, spacious, todo.isCompleted).dp
+                        )
+                    ) {
+                        if (hasDateRange) {
+                            WidgetMetadata(
+                                icon = R.drawable.ic_calendar,
+                                text = dateRange,
+                                colors = colors,
+                                expanded = expanded,
+                                maxLines = 1
+                            )
+                        }
+                        if (hasDateRange && (hasTime || hasLocation)) {
+                            Spacer(GlanceModifier.height(2.dp))
+                        }
+                        if (hasTime) {
+                            WidgetMetadata(
+                                icon = R.drawable.ic_clock,
+                                text = todo.widgetTime(),
+                                colors = colors,
+                                expanded = expanded,
+                                maxLines = 1
+                            )
+                        }
+                        if (hasTime && hasLocation) {
+                            Spacer(GlanceModifier.height(2.dp))
+                        }
+                        if (hasLocation) {
+                            WidgetMetadata(
+                                icon = R.drawable.ic_location,
+                                text = location,
+                                colors = colors,
+                                expanded = expanded,
+                                maxLines = metadataMaxLines
+                            )
+                        }
+                    }
+                }
+            }
+            if (todo.isCompleted) {
+                Spacer(GlanceModifier.width(4.dp))
+                Box(
+                    modifier = GlanceModifier
+                        .size(HIDE_COMPLETED_TOUCH_TARGET_DP.dp)
+                        .clickable(
+                            actionRunCallback<HideCompletedTodoFromWidgetAction>(
+                                actionParametersOf(
+                                    WidgetTodoCompletionTokenKey to todo.widgetCompletionToken()
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    // Keep the glyph centered in its original trailing footprint.
+                    Box(
+                        modifier = GlanceModifier.width(if (expanded) 32.dp else 28.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            provider = ImageProvider(R.drawable.ic_delete_outlined),
+                            contentDescription = context.getString(R.string.hide_completed_from_widget),
+                            modifier = GlanceModifier.size(if (expanded) 17.dp else 15.dp),
+                            colorFilter = ColorFilter.tint(colors.secondary)
+                        )
+                    }
+                }
+            }
         }
         Box(
             modifier = GlanceModifier
@@ -596,7 +599,18 @@ private fun WidgetMetadata(
     }
 }
 
-private fun estimateWidgetTodoRowHeight(
+private fun widgetMetadataWidth(widgetWidthDp: Float, expanded: Boolean, spacious: Boolean, completed: Boolean): Float {
+    val maximum = when {
+        expanded -> 148f
+        spacious -> 126f
+        else -> 112f
+    }
+    val fixedWidth = (if (expanded) 40f + 41f else 32f + 35f) + 8f +
+        if (completed) HIDE_COMPLETED_TOUCH_TARGET_DP + 4f else 0f
+    return (widgetWidthDp - fixedWidth - 56f).coerceIn(0f, maximum)
+}
+
+internal fun estimateWidgetTodoRowHeight(
     todo: TodoItem,
     widgetWidthDp: Float,
     expanded: Boolean,
@@ -605,11 +619,7 @@ private fun estimateWidgetTodoRowHeight(
 ): Float {
     val horizontalPadding = if (expanded) 40f else 32f
     val checkboxAndSpacing = if (expanded) 41f else 35f
-    val metadataWidth = when {
-        expanded -> 156f
-        spacious -> 134f
-        else -> 120f
-    }
+    val metadataWidth = widgetMetadataWidth(widgetWidthDp, expanded, spacious, todo.isCompleted) + 8f
     val hideButtonWidth = if (todo.isCompleted) {
         HIDE_COMPLETED_TOUCH_TARGET_DP + 4f
     } else {
@@ -624,11 +634,7 @@ private fun estimateWidgetTodoRowHeight(
     val titleLines = estimateTextLines(todo.title, titleWidth, titleFontSize, titleMaxLines)
     val titleHeight = titleLines * if (expanded) 20f else 18f
 
-    val metadataTextWidth = when {
-        expanded -> 128f
-        spacious -> 108f
-        else -> 94f
-    }
+    val metadataTextWidth = metadataWidth - 8f - if (expanded) 20f else 18f
     val metadataFontSize = if (expanded) 14f else 12f
     val locationLines = if (todo.location.isBlank()) {
         0

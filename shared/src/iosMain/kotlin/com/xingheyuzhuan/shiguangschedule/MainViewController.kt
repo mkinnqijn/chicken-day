@@ -78,6 +78,17 @@ suspend fun changeWidgetTodoCompletion(id: Long, completed: Boolean, token: Stri
     }
 }
 
+suspend fun snoozeAgendaReminder(id: Long) {
+    try {
+        initKoin()
+        dayCloud.snoozeAgendaReminder(id)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // A deleted task or unavailable database cannot be snoozed.
+    }
+}
+
 suspend fun runBackgroundCloudSync(): Boolean {
     initKoin()
     return dayCloud.runBackgroundRefresh()
