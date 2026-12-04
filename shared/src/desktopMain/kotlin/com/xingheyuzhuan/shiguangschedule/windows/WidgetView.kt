@@ -23,6 +23,11 @@ internal enum class WidgetMode(val title:String) {
 internal fun DesktopTodo.widgetCompletionToken(): String? =
     completedAt?.takeIf { completed }?.let { "$id:$it" }
 
+private fun DesktopTodo.completedWithinWidgetWindow(now: LocalDateTime): Boolean =
+    completedAt?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }?.let {
+        it <= now && it.isAfter(now.minusMinutes(3))
+    } == true
+
 internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses:List<WidgetCourse>,
     tasks:List<DesktopTodo>,options:WidgetPreferences, hidden: Set<String> = emptySet()):List<Pair<String,List<DayRow>>> {
     val key=day.toString()
@@ -38,9 +43,7 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
     fun task(t:DesktopTodo) = DayRow("t-"+t.id,t.title,t.startTime ?: t.endTime,listOfNotNull(t.location.takeIf(String::isNotBlank),t.group).joinToString(" · "),t)
     val now = day.atTime(time)
     val visible = tasks.filter { todo ->
-        val completedAt = todo.completedAt?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
-        !todo.deleted && (!todo.completed || (completedAt != null && completedAt <= now &&
-            completedAt.isAfter(now.minusMinutes(3)) && todo.widgetCompletionToken() !in hidden))
+        !todo.deleted && (!todo.completed || (todo.completedWithinWidgetWindow(now) && todo.widgetCompletionToken() !in hidden))
     }
     fun deadline(todo: DesktopTodo): LocalDateTime? {
         val end = todo.endDate ?: todo.dueDate ?: return null
@@ -107,8 +110,12 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
                 items(rows, key = { row -> "$title/${row.key}" }) { row ->
                     DayItem(row, true, { open(row.key) }, hideCompleted = { todo ->
                         todo.widgetCompletionToken()?.let { token ->
-                            val live = todos.visibleTodos().mapNotNull(DesktopTodo::widgetCompletionToken).toSet()
-                            WindowsPrefs.put("widget.hidden-completions", ((hidden intersect live) + token).joinToString("\n"))
+                            val now = LocalDateTime.now()
+                            val live = todos.visibleTodos().filter { it.completedWithinWidgetWindow(now) }
+                                .mapNotNull(DesktopTodo::widgetCompletionToken).toSet()
+                            if (token in live) {
+                                WindowsPrefs.put("widget.hidden-completions", ((hidden intersect live) + token).joinToString("\n"))
+                            }
                         }
                     }) { todo ->
                         scope.launch {

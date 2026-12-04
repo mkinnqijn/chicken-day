@@ -2,6 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.agenda
 
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.widthIn
@@ -26,10 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
@@ -55,8 +53,7 @@ import com.xingheyuzhuan.shiguangschedule.cloud.DesktopAgendaReminder
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodo
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodoDraft
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopRepeatScope
-import java.time.Instant
-import java.time.ZoneOffset
+import com.xingheyuzhuan.shiguangschedule.windows.MonthPanel
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaInts
 import kotlinx.datetime.DayOfWeek
@@ -105,7 +102,7 @@ internal fun DesktopAgendaEditor(
     var strong by remember(initial) { mutableStateOf(initial.reminder?.strong == true) }
     var persistent by remember(initial) { mutableStateOf(initial.reminder?.persistent == true) }
     fun pickDate(label: String, selected: String?, apply: (String) -> Unit) {
-        picker = DesktopSchedulePicker(label, selected ?: today.toString(), false, apply)
+        picker = DesktopSchedulePicker(label, selected?.agendaDate()?.toString() ?: today.toString(), false, apply)
     }
     fun pickTime(label: String, selected: String?, apply: (String) -> Unit) {
         picker = DesktopSchedulePicker(label, selected ?: "09:00", true, apply)
@@ -188,7 +185,7 @@ internal fun DesktopAgendaEditor(
                     background = if (canSave) colors.primary else colors.surface,
                     tint = if (canSave) colors.onPrimary else colors.onSurfaceVariant)
             }
-            Column(Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState())
+            Column(Modifier.heightIn(max = 620.dp).testTag("agenda-editor-form").verticalScroll(rememberScrollState())
                 .padding(top = 8.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -297,8 +294,7 @@ internal fun DesktopAgendaEditor(
                         FilterChip(reminderMode == "BeforeDueDate", {
                             reminderMode = "BeforeDueDate"
                             reminderOffset = "0"
-                        },
-                            { Text("截止日提醒") })
+                        }, { Text("截止日提醒") }, modifier = Modifier.testTag("agenda-due-reminder"))
                     }
                     if (reminderMode != null) {
                         AgendaField(if (reminderMode == "BeforeStart") "提前（分钟）" else "提前（天）", reminderOffset) {
@@ -419,18 +415,13 @@ private fun DesktopPickerDialog(request: DesktopSchedulePicker, close: () -> Uni
                 close()
             }) { Text("确定") } })
     } else {
-        val initial = java.time.LocalDate.parse(request.initial).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        val date = rememberDatePickerState(initialSelectedDateMillis = initial)
-        DatePickerDialog(onDismissRequest = close,
+        var date by remember(request.initial) { mutableStateOf(java.time.LocalDate.parse(request.initial)) }
+        AlertDialog(onDismissRequest = close, title = { Text(request.label) },
+            text = { MonthPanel(date, yearControls = true) { date = it } },
             dismissButton = { TextButton(close) { Text("取消") } },
             confirmButton = {
-                TextButton(enabled = date.selectedDateMillis != null, onClick = {
-                    date.selectedDateMillis?.let {
-                        request.select(Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate().toString())
-                        close()
-                    }
-                }) { Text("确定") }
+                TextButton({ request.select(date.toString()); close() }) { Text("确定") }
             }
-        ) { DatePicker(date, title = { Text(request.label, Modifier.padding(16.dp)) }, showModeToggle = false) }
+        )
     }
 }

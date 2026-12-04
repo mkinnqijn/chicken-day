@@ -1,6 +1,10 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -170,15 +174,19 @@ internal fun DesktopAgendaBackupReview(cloud: DesktopCloudSync, bytes: ByteArray
                     Text("${content.children} 项子待办 · ${content.rules} 条重复规则")
                     content.titles.forEach { Text(it, maxLines = 1) }
                     if (content.total > content.titles.size) Text("另有 ${content.total - content.titles.size} 项")
-                    Row(Modifier.fillMaxWidth().clickable(enabled = !importing) { skipDuplicates = true },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(skipDuplicates, { skipDuplicates = true }, enabled = !importing)
-                        Text("跳过重复")
-                    }
-                    Row(Modifier.fillMaxWidth().clickable(enabled = !importing) { skipDuplicates = false },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(!skipDuplicates, { skipDuplicates = false }, enabled = !importing)
-                        Text("全部导入")
+                    Column(Modifier.selectableGroup()) {
+                        Row(Modifier.fillMaxWidth().testTag("backup-skip")
+                            .selectable(skipDuplicates, enabled = !importing, role = Role.RadioButton) { skipDuplicates = true }
+                            .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(skipDuplicates, null, enabled = !importing)
+                            Text("跳过重复", Modifier.padding(start = 10.dp))
+                        }
+                        Row(Modifier.fillMaxWidth().testTag("backup-all")
+                            .selectable(!skipDuplicates, enabled = !importing, role = Role.RadioButton) { skipDuplicates = false }
+                            .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(!skipDuplicates, null, enabled = !importing)
+                            Text("全部导入", Modifier.padding(start = 10.dp))
+                        }
                     }
                 }
             }

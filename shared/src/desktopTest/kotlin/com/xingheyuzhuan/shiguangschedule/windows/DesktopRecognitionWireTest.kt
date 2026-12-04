@@ -47,7 +47,7 @@ class DesktopRecognitionWireTest {
                     Json.parseToJsonElement(exchange.requestBody.readAllBytes().decodeToString()).jsonObject
                 val response = buildJsonObject {
                     putJsonArray("choices") { add(buildJsonObject {
-                        putJsonObject("message") { put("content", """{"quantity":1,"items":[{"title":"CI 待办","date":"2027-01-15","location":"CI 地点","subTasks":["CI 子事项"]}]}""") }
+                        putJsonObject("message") { put("role", "assistant"); put("content", """{"quantity":1,"items":[{"title":"CI 待办","date":"2027-01-15","location":"CI 地点","subTasks":["CI 子事项"]}]}""") }
                     }) }
                 }.toString().encodeToByteArray()
                 exchange.sendResponseHeaders(200, response.size.toLong())

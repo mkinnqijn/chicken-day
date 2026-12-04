@@ -40,6 +40,7 @@ class DesktopPageInteractionTest {
         var searchSignal by mutableLongStateOf(0L)
         var newTask by mutableStateOf(false)
         var selectedDay by mutableStateOf(day)
+        val shortcutFocus = FocusRequester()
         val koin = KoinPlatform.getKoin()
         val repo = koin.get<CourseTableRepository>()
         val settings = koin.get<AppSettingsRepository>()
@@ -60,17 +61,16 @@ class DesktopPageInteractionTest {
             setContent {
                 val palette = desktopChickenDayColors(false, 0xffff8a30L)
                 ShiguangScheduleTheme(palette,false) {
-                    val focus = remember { FocusRequester() }
                     Surface(Modifier.fillMaxSize()
                         .onPreviewKeyEvent { event ->
                             windowsWindowShortcut(event, { dest.value = Destination.TodaySchedule; newTask = true },
                                 { dest.value = Destination.TodaySchedule; searchSignal++ }, { dest.value = it })
-                        }.focusRequester(focus).focusable(), color = palette.background) {
+                        }.focusRequester(shortcutFocus).focusable(), color = palette.background) {
                         DesktopPage(dest.value, cloud, selectedDay, { selectedDay = it }, "",
                             { key -> windowsRowDestination(key)?.let { dest.value = it } }, {}, { dest.value = it }, {},
                             newTask, day.toString(), { newTask = false }, null, {}, searchSignal, {}, { searchSignal = 0L })
                     }
-                    LaunchedEffect(Unit) { focus.requestFocus() }
+                    LaunchedEffect(Unit) { shortcutFocus.requestFocus() }
                 }
             }
             fun capture(page: String) {
@@ -80,7 +80,12 @@ class DesktopPageInteractionTest {
                     image.encodeToData(EncodedImageFormat.PNG)?.use { Files.write(dir.resolve("$page.png"),it.bytes) }
                 }
             }
-            fun shortcut(key: Key) = onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(key) } }
+            fun shortcut(key: Key) {
+                runOnIdle { shortcutFocus.requestFocus() }
+                onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(key) } }
+                waitForIdle()
+                windowsTabForKey(key)?.let { assertEquals(it, dest.value) }
+            }
             onNodeWithContentDescription("添加新待办事项").assertExists()
             shortcut(Key.Three)
             onAllNodesWithText("今天").onFirst().assertExists()
@@ -98,7 +103,7 @@ class DesktopPageInteractionTest {
             waitUntilAtLeastOneExists(desktopSettings, timeoutMillis = 30_000)
             onNode(desktopSettings).assertHasClickAction()
             capture("settings")
-            onNodeWithText("待办识别 API").performClick()
+            onNodeWithText("待办识别 API").performScrollTo().performClick()
             onNodeWithText("图像模型").assertExists()
             onNodeWithText("API Key").assertExists()
             onNodeWithText("取消").performClick()

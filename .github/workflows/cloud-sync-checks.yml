@@ -12,9 +12,13 @@ on:
         type: boolean
         default: false
       windows_test_filter:
-        description: Gradle test filter for a targeted Windows rerun
+        description: Semicolon-separated Gradle test filters for a targeted Windows rerun
         type: string
         default: ''
+      windows_package_smoke:
+        description: Package and exercise the desktop app during a targeted Windows rerun
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -344,12 +348,14 @@ jobs:
         run: |
           New-Item -ItemType Directory "$env:RUNNER_TEMP/windows-logs" -Force | Out-Null
           $testArguments = @(':shared:desktopTest', '--console=plain')
-          if ($env:WINDOWS_TEST_FILTER) { $testArguments += @('--tests', $env:WINDOWS_TEST_FILTER) }
+          foreach ($filter in ($env:WINDOWS_TEST_FILTER -split ';')) {
+            if ($filter) { $testArguments += @('--tests', $filter) }
+          }
           .\gradlew.bat @testArguments 2>&1 | Tee-Object "$env:RUNNER_TEMP/windows-logs/tests.log"
           exit $LASTEXITCODE
       - name: Build and package the Windows app
         id: windows-packages
-        if: ${{ !cancelled() && steps.windows-tools.outcome == 'success' && !inputs.windows_test_filter }}
+        if: ${{ !cancelled() && steps.windows-tools.outcome == 'success' && (!inputs.windows_test_filter || inputs.windows_package_smoke) }}
         run: |
           .\gradlew.bat :desktopApp:createDistributable --console=plain 2>&1 | Tee-Object "$env:RUNNER_TEMP/windows-logs/build.log"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -366,7 +372,7 @@ jobs:
           $checksums | ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)" } |
             Set-Content -Encoding ascii 'dist/windows/SHA256SUMS.txt'
       - name: Exercise the packaged Windows executable
-        if: ${{ inputs.windows_only && steps.windows-packages.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.windows_only && steps.windows-packages.outcome == 'success' }}
         run: |
           .github/scripts/windows-agenda-smoke.ps1 -Executable 'desktopApp/build/compose/binaries/main/app/ChickenDay/ChickenDay.exe' -Diagnostics "$env:RUNNER_TEMP/windows-logs" |
             Tee-Object "$env:RUNNER_TEMP/windows-logs/packaged-smoke.log"

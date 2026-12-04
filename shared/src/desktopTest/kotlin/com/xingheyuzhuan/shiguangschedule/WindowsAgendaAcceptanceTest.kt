@@ -1,6 +1,9 @@
 package com.xingheyuzhuan.shiguangschedule
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -74,16 +77,20 @@ class WindowsAgendaAcceptanceTest {
                 }
             }
             onNodeWithText("日期  2027-01-15").performClick()
-            onNode(hasClickAction() and (hasText("18") or hasContentDescription("January 18", substring = true)
-                or hasContentDescription("1月18日", substring = true))).performClick()
+            onNodeWithContentDescription("2027-01-18").performClick()
             onNodeWithText("确定").performClick()
             onNodeWithText("日期  2027-01-18").assertExists()
             onNodeWithText("开始时间").performClick()
             onNodeWithText("确定").performClick()
             onNodeWithText("开始时间  09:00").assertExists()
-            onNodeWithText("截止日提醒").performScrollTo().performClick()
-            onNodeWithText("强提醒").performScrollTo().performClick()
-            onNodeWithText("持续提醒").performScrollTo().performClick()
+            val dueReminder = onNodeWithTag("agenda-due-reminder")
+            dueReminder.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            dueReminder.assertIsSelected()
+            onNodeWithTag("agenda-editor-form").performMouseInput { moveTo(center); scroll(700f) }
+            onNodeWithText("强提醒").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            onNodeWithText("强提醒").assertIsSelected()
+            onNodeWithText("持续提醒").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            onNodeWithText("持续提醒").assertIsSelected()
             capture("windows-reminder-editor", "待办详情")
             onNodeWithContentDescription("完成").performClick()
             onNodeWithText("只改这次").performClick()
@@ -158,23 +165,35 @@ class WindowsAgendaAcceptanceTest {
         val bytes = """{"schemaVersion":1,"todos":[{"id":1,"title":"CI 旧版待办","creationDateTime":"2026-01-01T12:00:00"}],"subTodos":[{"id":2,"parentId":1,"description":"CI 子待办","isCompleted":true}]}""".encodeToByteArray()
         assertEquals(1, runBlocking { cloud.agendaBackup.restore(bytes) })
         val before = runBlocking { SqlSyncStore.todos(store).snapshot() }
-        var show by mutableStateOf(true)
+        assertEquals(1, runBlocking { cloud.agendaBackup.preview(bytes) }.duplicates)
+        var show by mutableStateOf(false)
         var message: String? = null
         runComposeUiTest {
             setContent {
                 ShiguangScheduleTheme(desktopChickenDayColors(false, 0xffff8a30L), false) {
-                    if (show) DesktopAgendaBackupReview(cloud, bytes) { show = false; message = it }
+                    Box(Modifier.fillMaxSize()) {
+                        TextButton({ show = true }) { Text("选择备份") }
+                        if (show) DesktopAgendaBackupReview(cloud, bytes) { show = false; message = it }
+                    }
                 }
             }
-            waitUntilAtLeastOneExists(hasText("跳过重复"), 15_000)
+            onNodeWithText("选择备份").performClick()
+            onNodeWithText("待办导入预览").assertExists()
+            try {
+                waitUntilAtLeastOneExists(hasTestTag("backup-skip"), 15_000)
+            } catch (failure: ComposeTimeoutException) {
+                onAllNodes(isRoot()).printToLog("BACKUP_PREVIEW")
+                capture("windows-backup-preview-failure")
+                throw failure
+            }
             onNodeWithText("1 项待办 · 1 项重复 · 0 个分组").assertExists()
             capture("windows-backup-preview", "待办导入预览")
             onNodeWithText("取消").performClick()
             assertNull(message)
             assertEquals(before, runBlocking { SqlSyncStore.todos(store).snapshot() })
-            runOnIdle { show = true }
-            waitUntilAtLeastOneExists(hasText("全部导入"), 15_000)
-            onNodeWithText("全部导入").performClick()
+            onNodeWithText("选择备份").performClick()
+            waitUntilAtLeastOneExists(hasTestTag("backup-all"), 15_000)
+            onNodeWithTag("backup-all").performClick()
             onNodeWithText("导入").performClick()
             waitUntil { !show }
         }
@@ -220,7 +239,7 @@ class WindowsAgendaAcceptanceTest {
                 val snapshot = runBlocking { SqlSyncStore.todos(store).snapshot() }
                 capture("windows-widget-hide-target")
                 hide.performMouseInput { click(Offset(1f, height - 2f)) }
-                onNodeWithText(title).assertDoesNotExist()
+                waitUntilDoesNotExist(hasText(title), 15_000)
                 assertNull(opened)
                 assertEquals(row, store.snapshot.value.todos.single())
                 assertEquals(snapshot, runBlocking { SqlSyncStore.todos(store).snapshot() })

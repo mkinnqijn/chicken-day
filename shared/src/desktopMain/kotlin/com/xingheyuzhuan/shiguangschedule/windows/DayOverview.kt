@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import shiguangschedule.shared.generated.resources.Res
 import shiguangschedule.shared.generated.resources.agenda_trash
 import org.jetbrains.compose.resources.painterResource
@@ -83,7 +84,7 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
                     }
                 }
             }
-            if(showCalendar) MonthPanel(day,setDay)
+            if(showCalendar) MonthPanel(day, setDay = setDay)
         }
     }
 }
@@ -115,8 +116,12 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
                     contentDescription = if (todo.completed) "撤销完成" else "完成待办"
                 })
                 if (todo.completed && hideCompleted != null) {
-                    IconButton({ hideCompleted(todo) }, modifier = Modifier.size(48.dp)) {
-                        Icon(painterResource(Res.drawable.agenda_trash), "从小组件隐藏已完成待办",
+                    Box(Modifier.size(48.dp)
+                        .clickable(role = Role.Button) { hideCompleted(todo) }
+                        .semantics { contentDescription = "从小组件隐藏已完成待办" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(painterResource(Res.drawable.agenda_trash), null,
                             Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                     }
                 }
@@ -125,15 +130,23 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
     }
 }
 
-@Composable private fun MonthPanel(selected: LocalDate, setDay:(LocalDate)->Unit) {
+@Composable internal fun MonthPanel(
+    selected: LocalDate, yearControls: Boolean = false, setDay: (LocalDate) -> Unit
+) {
     var month by remember(selected) { mutableStateOf(YearMonth.from(selected)) }
     val c=MaterialTheme.colorScheme
-    Surface(Modifier.width(265.dp),shape=RoundedCornerShape(16.dp),color=c.surface) {
+    Surface(Modifier.width(if (yearControls) 318.dp else 265.dp),shape=RoundedCornerShape(16.dp),color=c.surface) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text("${month.year}年${month.monthValue}月",Modifier.weight(1f),fontWeight=FontWeight.Bold)
+                if (yearControls) TextButton({ month = month.minusYears(1) },
+                    modifier = Modifier.width(32.dp).semantics { contentDescription = "上一年" },
+                    contentPadding = PaddingValues(1.dp)) { Text("«") }
                 TextButton({month=month.minusMonths(1)},contentPadding=PaddingValues(1.dp),modifier=Modifier.width(32.dp)) { Text("‹") }
                 TextButton({month=month.plusMonths(1)},contentPadding=PaddingValues(1.dp),modifier=Modifier.width(32.dp)) { Text("›") }
+                if (yearControls) TextButton({ month = month.plusYears(1) },
+                    modifier = Modifier.width(32.dp).semantics { contentDescription = "下一年" },
+                    contentPadding = PaddingValues(1.dp)) { Text("»") }
             }
             Row { "一二三四五六日".forEach { Box(Modifier.weight(1f),contentAlignment=Alignment.Center) { Text(it.toString(),color=c.onSurfaceVariant,fontSize=12.sp) } } }
             val start=month.atDay(1).minusDays((month.atDay(1).dayOfWeek.value-1).toLong())
