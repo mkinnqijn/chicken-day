@@ -69,9 +69,6 @@ jobs:
           sleep 2
           xcrun simctl io "$uuid" screenshot "$RUNNER_TEMP/ios-zh-Hans-dark.png"
           xcrun simctl ui "$uuid" appearance light
-          xcrun simctl openurl "$uuid" 'chickenday://agenda?action=add'
-          sleep 2
-          xcrun simctl io "$uuid" screenshot "$RUNNER_TEMP/ios-widget-add-link.png"
           ditto -c -k --keepParent "$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app" \
             "$RUNNER_TEMP/chicken-day-iphonesimulator.zip"
       - uses: actions/upload-artifact@v4
@@ -128,7 +125,6 @@ jobs:
             ${{ runner.temp }}/ios-logs/
             ${{ runner.temp }}/ios-zh-Hans.png
             ${{ runner.temp }}/ios-zh-Hans-dark.png
-            ${{ runner.temp }}/ios-widget-add-link.png
       - name: Package unsigned iOS device build
         id: ios-device-build
         if: ${{ !cancelled() && steps.ios-core-tests.outcome == 'success' }}

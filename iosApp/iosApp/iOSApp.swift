@@ -141,6 +141,31 @@ struct iOSApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .onOpenURL { url in openWidgetURL(url) }
+        }
+    }
+
+    private func openWidgetURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "chickenday" else { return }
+        switch url.host?.lowercased() {
+        case "sync":
+            MainViewControllerKt.requestCloudSync()
+            if url.path == "/schedule" { MainViewControllerKt.openCourseSchedulePage() }
+            if url.path == "/agenda" { MainViewControllerKt.openTodayTodoPage() }
+        case "schedule":
+            MainViewControllerKt.openCourseSchedulePage()
+        case "agenda":
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if query.contains(where: { $0.name == "action" && $0.value == "add" }) {
+                MainViewControllerKt.openTodayTodoAdd()
+            } else if let value = query.first(where: { $0.name == "todo" })?.value,
+                      let id = Int64(value), id > 0 {
+                MainViewControllerKt.openTodayTodoItem(id: id)
+            } else {
+                MainViewControllerKt.openTodayTodoPage()
+            }
+        default:
+            break
         }
     }
 }

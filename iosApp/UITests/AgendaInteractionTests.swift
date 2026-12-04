@@ -24,6 +24,23 @@ final class AgendaInteractionTests: XCTestCase {
         recordScreenshot("english-settings", app)
     }
 
+    func testWidgetAddLinkOpensEditorFromOtherTabAndColdStart() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        let url = try XCTUnwrap(URL(string: "chickenday://agenda?action=add"))
+        app.launch()
+        element("课表", "课程表", "Courses", in: app).tap()
+        XCTAssertTrue(element("添加新待办事项", "Add a new to-do", in: app).waitForNonExistence(timeout: 10))
+        app.open(url)
+        let editor = element("新建待办事项", "New to-do", in: app)
+        XCTAssertTrue(editor.waitForExistence(timeout: 15))
+        recordScreenshot("widget-add-link", app)
+        app.terminate()
+        app.open(url)
+        XCTAssertTrue(editor.waitForExistence(timeout: 15))
+        recordScreenshot("widget-add-link-cold", app)
+    }
+
     func testAgendaNavigationAndAnimatedEditor() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
