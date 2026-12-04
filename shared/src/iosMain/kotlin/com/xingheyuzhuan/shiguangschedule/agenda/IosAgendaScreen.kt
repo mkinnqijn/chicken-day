@@ -19,6 +19,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.roundToInt
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -38,7 +43,14 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +69,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.layout.navigationBarsPadding
+import kotlinx.datetime.daysUntil
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -291,9 +304,9 @@ internal fun IosAgendaScreen(
         val rendered = if (preview == null || preview == row.completed) row else row.copy(completed = preview)
         Box(Modifier.animateItem(placementSpec = agendaSpring(300, .1f))) {
             AgendaHomeCard(
-                rendered, selected?.contains(row.id), today, now.time, overview == null && agendaPrefs.markToday, agendaPrefs.markOverdue,
+                rendered, selected?.contains(row.id), today, now.time, overview == null && !row.deleted && agendaPrefs.markToday, !row.deleted && agendaPrefs.markOverdue,
                 openSwipe, { openSwipe = it },
-                onOpen = { if (selected != null) toggleRow(row) else editRequest = AgendaEdit(row, row.draft) },
+                onOpen = { if (selected != null) toggleRow(row) else if (!row.deleted) editRequest = AgendaEdit(row, row.draft) },
                 onLongClick = { openSwipe = null; toggleRow(row) },
                 onComplete = { state, center ->
                     if (state && overview == null) {
@@ -307,10 +320,13 @@ internal fun IosAgendaScreen(
                         error = "操作失败，请重试。"
                     }
                 },
-                onDelete = { openSwipe = null; change { store.delete(row.id, false) } },
+                onDelete = {
+                    openSwipe = null
+                    if (row.deleted) askingDelete = listOf(row) else change { store.delete(row.id, false) }
+                },
                 onPin = {
                     openSwipe = null
-                    change { store.setPinned(row.id, !row.draft.pinned) }
+                    change { if (row.deleted) store.restore(row.id) else store.setPinned(row.id, !row.draft.pinned) }
                 },
                 allowPin = overview == null,
                 showDate = overview == null || AgendaTimelineRow.Task(row, dayKey).time != null
@@ -412,35 +428,6 @@ internal fun IosAgendaScreen(
                     })
                 }
             }
-            if (selected != null) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-                    if (showTrash) TextButton(enabled = selectedRows.isNotEmpty(), onClick = {
-                        change { selectedRows.forEach { store.restore(it.id) } }
-                        selected = null
-                    }) { Text("恢复") }
-                    else {
-                        TextButton(enabled = selectedRows.isNotEmpty(), onClick = {
-                            change { selectedRows.forEach { store.complete(it.id, true) } }
-                            selected = null
-                        }) { Text("完成") }
-                        TextButton(enabled = selectedRows.isNotEmpty(), onClick = {
-                            change { selectedRows.forEach { store.complete(it.id, false) } }
-                            selected = null
-                        }) { Text("取消完成") }
-                        TextButton(enabled = selectedRows.any { it.dueDate != null }, onClick = {
-                            sendCalendar(selectedRows)
-                        }) { Text("系统日历") }
-                        TextButton(enabled = selectedRows.isNotEmpty(), onClick = {
-                            change { store.duplicate(selectedRows.map(IosTodo::id)) }
-                            selected = null
-                        }) { Text("复制") }
-                        TextButton(enabled = selectedRows.size > 1, onClick = { mergeTitle = "" }) { Text("合并") }
-                    }
-                    TextButton(enabled = selectedRows.isNotEmpty(), onClick = { askingDelete = selectedRows }) {
-                        Text(if (showTrash) "彻底删除" else "删除")
-                    }
-                }
-            }
             error?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = color.error) }
             notice?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall) }
             if (overview != null && !showTrash) {
@@ -455,10 +442,21 @@ internal fun IosAgendaScreen(
                 contentPadding = PaddingValues(top = 12.dp, bottom = 104.dp)
             ) {
                 when {
-                    showTrash -> items(displayed, key = { it.id }) { row ->
-                        Box(Modifier.padding(horizontal = 12.dp)) {
-                            AgendaTaskCard(row, selected?.contains(row.id), { if (selected != null) toggleRow(row) },
-                                {}, { _, _ -> }, { change { store.restore(row.id) } }, { askingDelete = listOf(row) })
+                    showTrash -> {
+                        val deletedGroups = displayed.sortedByDescending { it.deletedAt }.groupBy { row ->
+                            val date = row.deletedAt?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                            date?.let { (30 - it.daysUntil(today)).coerceIn(0, 30) }
+                        }
+                        if (displayed.isEmpty()) item("trash-empty") {
+                            Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Image(painterResource(Res.drawable.agenda_no_recently_deleted), null, Modifier.size(115.dp),
+                                    colorFilter = ColorFilter.tint(color.primary))
+                                Text("没有最近删除的待办事项")
+                            }
+                        }
+                        deletedGroups.forEach { (days, rows) ->
+                            item("trash-days/$days") { AgendaSectionHeader(days?.let { "$it 天" } ?: "最近删除") }
+                            items(rows, key = { it.id }) { homeCard(it) }
                         }
                     }
                     overview != null -> {
@@ -517,6 +515,24 @@ internal fun IosAgendaScreen(
                     }
                 }
             }
+        }
+        AnimatedVisibility(visible = selected != null, modifier = Modifier.align(Alignment.BottomCenter)
+            .navigationBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp),
+            enter = fadeIn(tween(300)), exit = fadeOut(tween(300))) {
+            AgendaSelectionBar(
+                trash = showTrash, rows = selectedRows, background = actionBackground,
+                duplicate = { change { store.duplicate(selectedRows.map(IosTodo::id)) }; selected = null },
+                merge = { mergeTitle = "" },
+                flag = { value -> change { store.flagSelected(selectedRows.map(IosTodo::id), value) }; selected = null },
+                calendar = { sendCalendar(selectedRows) },
+                complete = {
+                    val checked = selectedRows.any { !it.completed }
+                    change { selectedRows.forEach { store.complete(it.id, checked) } }
+                    selected = null
+                },
+                restore = { change { selectedRows.forEach { store.restore(it.id) } }; selected = null },
+                delete = { askingDelete = selectedRows }
+            )
         }
         burst?.let { current -> AgendaConfetti(current) { if (burst === current) burst = null } }
     }
@@ -597,44 +613,6 @@ internal fun IosAgendaScreen(
         save = { group, name -> change { store.saveGroup(group?.id, name, group?.color ?: 0L) } },
         delete = { id -> change { store.deleteGroup(id) } },
         move = { id, step -> change { store.moveGroup(id, step) } })
-}
-
-@Composable
-private fun AgendaTaskCard(
-    item: IosTodo,
-    selected: Boolean?,
-    onOpen: () -> Unit,
-    onComplete: (Boolean) -> Unit,
-    onChild: (Long, Boolean) -> Unit,
-    onRestore: () -> Unit,
-    onDelete: () -> Unit
-) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (selected != null) Checkbox(selected, { onOpen() })
-                else if (!item.deleted) Checkbox(item.completed, onComplete)
-                Column(Modifier.weight(1f).clickable(enabled = selected != null || !item.deleted) { onOpen() }) {
-                    Text(item.title, style = MaterialTheme.typography.bodyLarge)
-                    val date = listOfNotNull(item.dueDate, item.endDate, item.startTime, item.endTime,
-                        item.location.takeIf(String::isNotBlank)).joinToString(" · ")
-                    if (date.isNotEmpty()) Text(date, style = MaterialTheme.typography.bodySmall)
-                    val tags = listOfNotNull(item.group, item.rule?.frequency?.label, "置顶".takeIf { item.draft.pinned })
-                    if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.labelSmall)
-                }
-                if (selected == null) {
-                    if (item.deleted) TextButton(onRestore) { Text("恢复") }
-                    TextButton(onDelete) { Text(if (item.deleted) "彻底删除" else "删除") }
-                }
-            }
-            if (!item.deleted && selected == null) for (child in item.children) {
-                Row(Modifier.padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(child.completed, { onChild(child.id, it) })
-                    Text(child.description, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-    }
 }
 
 private sealed interface AgendaTimelineRow {
@@ -789,8 +767,49 @@ private fun AgendaGroupEditor(
     var deleting by remember { mutableStateOf<IosAgendaGroup?>(null) }
     val counts = remember(todos) { todos.groupingBy { it.draft.groupId }.eachCount() }
 
+    var dragId by remember { mutableStateOf<Long?>(null) }
+    var originalOrder by remember { mutableStateOf(emptyList<IosAgendaGroup>()) }
+    var travel by remember { mutableFloatStateOf(0f) }
+    val scroll = rememberScrollState()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val rowStride = with(density) { 56.dp.toPx() }
+    val edge = with(density) { 48.dp.toPx() }
+    var top by remember { mutableFloatStateOf(0f) }
+    var bottom by remember { mutableFloatStateOf(0f) }
+    var fingerY by remember { mutableFloatStateOf(0f) }
+    val from = originalOrder.indexOfFirst { it.id == dragId }
+    val to = if (from >= 0) (from + (travel / rowStride).roundToInt()).coerceIn(originalOrder.indices) else -1
+    val ordered = remember(groups, dragId, originalOrder, to) {
+        if (dragId == null || from < 0 || originalOrder != groups) groups
+        else originalOrder.toMutableList().apply { add(to, removeAt(from)) }
+    }
+    val latestGroups by rememberUpdatedState(groups)
+    val latestMove by rememberUpdatedState(move)
+    val edgeSpeed = if (dragId == null) 0f else when {
+        fingerY < top + edge -> -((top + edge - fingerY) / edge).coerceIn(0f, 1f)
+        fingerY > bottom - edge -> ((fingerY - bottom + edge) / edge).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    val speed by rememberUpdatedState(edgeSpeed)
+    LaunchedEffect(dragId, edgeSpeed != 0f) {
+        if (dragId != null && edgeSpeed != 0f) {
+            var previous = androidx.compose.runtime.withFrameMillis { it }
+            while (true) {
+                val frame = androidx.compose.runtime.withFrameMillis { it }
+                val delta = speed * rowStride * 6 * (frame - previous).coerceAtMost(32) / 1000f
+                val consumed = scroll.scrollBy(delta)
+                travel += consumed
+                if (consumed == 0f && delta != 0f) break
+                previous = frame
+            }
+        }
+    }
     AgendaSheet(groups = true, dismiss = dismiss) { close ->
-        Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).onGloballyPositioned {
+            top = it.positionInRoot().y
+            bottom = top + it.size.height
+        }.verticalScroll(scroll).padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
@@ -806,13 +825,43 @@ private fun AgendaGroupEditor(
                 AgendaMenuRow("全部       ${todos.size}", Res.drawable.agenda_folder, currentFilter == null) { close { onFilter(null) } }
                 AgendaMenuRow("未分组       ${counts[null] ?: 0}", Res.drawable.agenda_folder, currentFilter == 0L) { close { onFilter(0L) } }
             }
-            for ((index, entry) in groups.withIndex()) {
-                Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = color.surface)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            for ((index, entry) in ordered.withIndex()) key(entry.id) {
+                val dragging = dragId == entry.id
+                Card(Modifier.zIndex(if (dragging) 1f else 0f).graphicsLayer {
+                    translationY = if (dragging) travel - (to - from) * rowStride else 0f
+                }, colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = color.surface)) {
+                    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
                             AgendaMenuRow("${entry.name}       ${counts[entry.id] ?: 0}", Res.drawable.agenda_folder,
                                 currentFilter == entry.id) { close { onFilter(entry.id) } }
                         }
+                        var handleTop by remember { mutableFloatStateOf(0f) }
+                        Box(Modifier.size(40.dp, 48.dp).onGloballyPositioned { handleTop = it.positionInRoot().y }
+                            .semantics { contentDescription = "拖动排序 ${entry.name}" }
+                            .pointerInput(entry.id, rowStride) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { point ->
+                                        originalOrder = latestGroups
+                                        travel = 0f
+                                        fingerY = handleTop + point.y
+                                        dragId = entry.id
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                    onDragCancel = { dragId = null },
+                                    onDragEnd = {
+                                        val start = originalOrder.indexOfFirst { it.id == entry.id }
+                                        if (start >= 0 && latestGroups == originalOrder) {
+                                            val target = (start + (travel / rowStride).roundToInt()).coerceIn(originalOrder.indices)
+                                            if (target != start) latestMove(entry.id, target - start)
+                                        }
+                                        dragId = null
+                                    }
+                                ) { change, distance ->
+                                    change.consume()
+                                    fingerY += distance.y
+                                    travel += distance.y
+                                }
+                            }, contentAlignment = Alignment.Center) { Text("≡", color = color.onSurfaceVariant, fontSize = 24.sp) }
                         Box {
                             AgendaIconButton(Res.drawable.agenda_ellipsis, "管理 ${entry.name}", { actionsFor = entry.id })
                             DropdownMenu(actionsFor == entry.id, { actionsFor = null }) {

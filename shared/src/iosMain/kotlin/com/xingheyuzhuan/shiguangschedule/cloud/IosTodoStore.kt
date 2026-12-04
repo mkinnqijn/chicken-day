@@ -86,7 +86,7 @@ internal class IosTodoStore(private val path: String) : SyncSql {
                     row["isCompleted"] == 1L, row["creationDateTime"] as String, row["completedDateTime"] as? String,
                     row["deletedAt"] != null, row["groupName"] as? String, children[id].orEmpty().map {
                         IosSubTodo(it["id"] as Long, it["description"] as String, it["isCompleted"] == 1L)
-                    }, row["repeatRuleId"] as? String, row["seriesId"] as? String, row["occurrenceDate"] as? String)
+                    }, row["repeatRuleId"] as? String, row["seriesId"] as? String, row["occurrenceDate"] as? String, row["deletedAt"] as? String)
             }, groups)
         }
     }
@@ -129,6 +129,14 @@ internal class IosTodoStore(private val path: String) : SyncSql {
         }
         refresh()
         return identity
+    }
+
+    suspend fun flagSelected(ids: List<Long>, flag: Long) {
+        require(flag in 0L..7L)
+        transaction { sql ->
+            for (id in ids) sql.execute("UPDATE todo_items SET flag=? WHERE id=? AND deletedAt IS NULL", listOf(flag, id))
+        }
+        refresh()
     }
 
     suspend fun setPinned(id: Long, pinned: Boolean) {
