@@ -2,10 +2,16 @@ package com.xingheyuzhuan.shiguangschedule
 
 import android.Manifest
 import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetProviderInfo
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.ComponentName
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.widget.RemoteViews
 import android.util.SizeF
 import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
@@ -13,6 +19,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -44,7 +51,7 @@ class AgendaWidgetInteractionTest {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
         val manager = AppWidgetManager.getInstance(context)
-        val host = AppWidgetHost(context, 971)
+        val host = AgendaTestHost(context)
         val widgetId = host.allocateAppWidgetId()
         val provider = ComponentName(context, TodayTodoWidgetReceiver::class.java)
         val width = 250
@@ -91,8 +98,26 @@ class AgendaWidgetInteractionTest {
                 val done = context.getString(com.nevoit.cresto.R.string.done)
                 val undo = context.getString(com.nevoit.cresto.R.string.restore)
                 val hide = context.getString(com.nevoit.cresto.R.string.hide_completed_from_widget)
+                fun renderedBounds(label: String, clickableAncestor: Boolean = false): Rect {
+                    val deadline = SystemClock.uptimeMillis() + 15_000
+                    while (SystemClock.uptimeMillis() < deadline) {
+                        val update = host.renderedAt
+                        if (update != 0L && SystemClock.uptimeMillis() - update >= 650) {
+                            try {
+                                var node: UiObject2? = device.findObject(By.desc(label))
+                                if (clickableAncestor) while (node != null && !node.isClickable) node = node.parent
+                                val bounds = node?.visibleBounds
+                                if (bounds != null && host.renderedAt == update) return bounds
+                            } catch (_: StaleObjectException) {
+                                // WidgetHost can replace the RemoteViews between accessibility queries.
+                            }
+                        }
+                        SystemClock.sleep(50)
+                    }
+                    error("The widget host never settled with a visible control for $label")
+                }
                 fun clickIcon(label: String) {
-                    val bounds = requireNotNull(device.wait(Until.findObject(By.desc(label)), 12_000)).visibleBounds
+                    val bounds = renderedBounds(label)
                     assertTrue(device.click(bounds.centerX(), bounds.centerY()))
                 }
                 fun waitForCompletion(completed: Boolean) = runBlocking {
@@ -106,18 +131,26 @@ class AgendaWidgetInteractionTest {
                 waitForCompletion(false)
                 clickIcon(done)
                 waitForCompletion(true)
-                var control: UiObject2? = device.wait(Until.findObject(By.desc(hide)), 12_000)
-                while (control != null && !control.isClickable) control = control.parent
-                val bounds = requireNotNull(control) { "Hide icon has no dedicated clickable view" }.visibleBounds
                 val expected = (48 * density).roundToInt()
-                assertTrue("Hide target width was ${bounds.width()}px", abs(bounds.width() - expected) <= 1)
-                assertTrue("Hide target height was ${bounds.height()}px", abs(bounds.height() - expected) <= 1)
+                fun tapHideCorner() {
+                    val bounds = renderedBounds(hide, clickableAncestor = true)
+                    assertTrue("Hide target width was ${bounds.width()}px", abs(bounds.width() - expected) <= 1)
+                    assertTrue("Hide target height was ${bounds.height()}px", abs(bounds.height() - expected) <= 1)
+                    assertTrue(device.click(bounds.left + 1, bounds.bottom - 2))
+                }
                 output?.let { path ->
+                    renderedBounds(hide, clickableAncestor = true)
                     assertTrue(device.takeScreenshot(File(path, "agenda-widget-hide-target.png")))
                 }
                 val completed = runBlocking { requireNotNull(repository.getTodoByIdSnapshot(id)) }
-                assertTrue(device.click(bounds.left + 1, bounds.bottom - 2))
-                assertTrue(device.wait(Until.gone(By.text(title)), 12_000))
+                val beforeTap = host.renderedAt
+                tapHideCorner()
+                if (!device.wait(Until.gone(By.text(title)), 3_000) &&
+                    host.renderedAt != beforeTap && scenario.state == Lifecycle.State.RESUMED) {
+                    // Retry the same corner only if a RemoteViews redraw may have interrupted the tap.
+                    tapHideCorner()
+                }
+                assertTrue("The corner tap did not hide the completed row", device.wait(Until.gone(By.text(title)), 12_000))
                 assertEquals(Lifecycle.State.RESUMED, scenario.state)
                 assertEquals(completed, runBlocking { repository.getTodoByIdSnapshot(id) })
             }
@@ -126,5 +159,19 @@ class AgendaWidgetInteractionTest {
             host.deleteAppWidgetId(widgetId)
             runBlocking { repository.deletePermanentlyById(id) }
         }
+    }
+
+    private class AgendaTestHost(context: Context) : AppWidgetHost(context, 971) {
+        @Volatile
+        var renderedAt = 0L
+            private set
+
+        override fun onCreateView(context: Context, appWidgetId: Int, appWidget: AppWidgetProviderInfo): AppWidgetHostView =
+            object : AppWidgetHostView(context) {
+                override fun updateAppWidget(remoteViews: RemoteViews?) {
+                    super.updateAppWidget(remoteViews)
+                    renderedAt = SystemClock.uptimeMillis()
+                }
+            }
     }
 }
