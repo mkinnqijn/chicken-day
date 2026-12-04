@@ -121,6 +121,7 @@ import org.jetbrains.compose.resources.stringArrayResource
 import com.xingheyuzhuan.shiguangschedule.ui.today.CalendarCoursesViewModel
 import com.xingheyuzhuan.shiguangschedule.ui.today.CourseDisplayModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
@@ -134,7 +135,7 @@ import platform.Foundation.NSNotificationCenter
 import kotlin.time.Clock
 import shiguangschedule.shared.generated.resources.*
 
-private data class AgendaEdit(val item: IosTodo?, val draft: IosTodoDraft)
+private data class AgendaEdit(val item: IosTodo?, val draft: IosTodoDraft, val children: List<String> = emptyList())
 
 internal data class IosOverviewActions(val onCourse: (String) -> Unit, val onBack: () -> Unit)
 
@@ -171,6 +172,8 @@ internal fun IosAgendaScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var inputText by remember { mutableStateOf<String?>(null) }
+    var aiJob by remember { mutableStateOf<Job?>(null) }
+    var aiResults by remember { mutableStateOf(emptyList<RecognizedAgendaTodo>()) }
     var mergeTitle by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())) }
     val today = now.date
@@ -180,18 +183,28 @@ internal fun IosAgendaScreen(
             now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
         }
     }
-    val photoPicker = rememberFileManager(FileManagerCallbacks(onImagePicked = { image ->
-        if (image != null) scope.launch {
+    fun extractAgenda(text: String? = null, image: androidx.compose.ui.graphics.ImageBitmap? = null) {
+        if (aiJob != null) return
+        error = null
+        aiJob = scope.launch {
             try {
-                val text = recognizeAgendaImage(image)
-                if (text.isBlank()) error = "没有识别到文字。"
-                else inputText = text
+                val recognized = agendaAiClient.extract(IosAgendaAiPreferences.settings(), IosAgendaAiPreferences.key(),
+                    text, image?.let { agendaImageDataUrl(it) }, now, data.groups)
+                editRequest = null
+                aiResults = recognized
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (failure: AgendaAiError) {
+                error = failure.message
             } catch (_: Exception) {
-                error = "图片识别失败，请换一张图片重试。"
+                error = "AI 识别失败，请检查图片、网络或接口设置。"
+            } finally {
+                aiJob = null
             }
         }
+    }
+    val photoPicker = rememberFileManager(FileManagerCallbacks(onImagePicked = { image ->
+        if (image != null) extractAgenda(image = image)
     }))
     var dayKey by rememberSaveable { mutableStateOf(today.toString()) }
     val day = LocalDate.parse(dayKey)
@@ -444,8 +457,7 @@ internal fun IosAgendaScreen(
                 when {
                     showTrash -> {
                         val deletedGroups = displayed.sortedByDescending { it.deletedAt }.groupBy { row ->
-                            val date = row.deletedAt?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                            date?.let { (30 - it.daysUntil(today)).coerceIn(0, 30) }
+                            row.deletedAt?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                         }
                         if (displayed.isEmpty()) item("trash-empty") {
                             Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -454,8 +466,8 @@ internal fun IosAgendaScreen(
                                 Text("没有最近删除的待办事项")
                             }
                         }
-                        deletedGroups.forEach { (days, rows) ->
-                            item("trash-days/$days") { AgendaSectionHeader(days?.let { "$it 天" } ?: "最近删除") }
+                        deletedGroups.forEach { (deletedOn, rows) ->
+                            item("trash-date/$deletedOn") { AgendaSectionHeader(deletedOn?.let { "删除日期 $it" } ?: "最近删除") }
                             items(rows, key = { it.id }) { homeCard(it) }
                         }
                     }
@@ -539,31 +551,53 @@ internal fun IosAgendaScreen(
 
     editRequest?.let { request ->
         val item = request.item?.let { old -> data.todos.firstOrNull { it.id == old.id } ?: old }
-        IosAgendaEditor(item, request.draft, data.groups, today,
+        IosAgendaEditor(item, request.draft, data.groups, today, initialChildren = request.children,
             onCompleteChild = { id, checked -> change { store.completeChild(id, checked) } },
             onExtractText = { inputText = "" },
             onExtractImage = { photoPicker.pickImage() },
             onDismiss = { editRequest = null },
             onSendCalendar = request.item?.takeIf { it.dueDate != null }?.let { row -> { sendCalendar(listOf(row)) } },
-            onSave = { draft, children ->
+            onSave = { draft, children, editScope ->
                 editRequest = null
                 change {
-                    store.save(request.item?.id, draft, children)
+                    store.save(request.item?.id, draft, children, editScope)
                     if (draft.reminder != null && !requestCourseNotificationPermission()) {
                         error = "请在系统设置中允许通知。"
                     }
                 }
             })
     }
-    inputText?.let { recognized ->
-        AlertDialog(onDismissRequest = { inputText = null }, title = { Text("识别日程文字") }, text = {
-            OutlinedTextField(recognized, { inputText = it }, label = { Text("粘贴文字或核对图片识别结果") }, maxLines = 8)
+    inputText?.let { text ->
+        AlertDialog(onDismissRequest = { inputText = null }, title = { Text("从文本中提取") }, text = {
+            OutlinedTextField(text, { inputText = it }, label = { Text("粘贴待办文字") }, maxLines = 8)
         }, confirmButton = {
-            TextButton(enabled = recognized.isNotBlank(), onClick = {
-                editRequest = AgendaEdit(null, agendaDraftFromText(recognized, today))
+            TextButton(enabled = text.isNotBlank(), onClick = {
                 inputText = null
-            }) { Text("生成待办") }
+                extractAgenda(text = text)
+            }) { Text("提取") }
         }, dismissButton = { TextButton({ inputText = null }) { Text("取消") } })
+    }
+    aiJob?.let { job ->
+        AlertDialog(onDismissRequest = { job.cancel() }, title = { Text("正在识别") },
+            text = { Text("正在等待模型返回待办。") },
+            confirmButton = { TextButton({ job.cancel() }) { Text("取消") } })
+    }
+    if (aiResults.isNotEmpty() && editRequest == null) {
+        AlertDialog(onDismissRequest = { aiResults = emptyList() }, title = { Text("核对识别结果") },
+            text = {
+                Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
+                    aiResults.forEach { result ->
+                        TextButton(onClick = {
+                            aiResults = aiResults - result
+                            editRequest = AgendaEdit(null, result.draft, result.children)
+                        }) {
+                            Text(listOfNotNull(result.draft.title, result.draft.dueDate,
+                                result.draft.startTime, result.draft.location.takeIf(String::isNotBlank)).joinToString(" · "))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ aiResults = emptyList() }) { Text("关闭") } })
     }
     mergeTitle?.let { title ->
         AlertDialog(onDismissRequest = { mergeTitle = null }, title = { Text("合并为子待办") }, text = {
@@ -581,7 +615,7 @@ internal fun IosAgendaScreen(
     }
     if (askingDelete.isNotEmpty()) {
         val rows = askingDelete
-        val repeating = rows.singleOrNull()?.takeIf { !it.deleted && it.seriesId != null }
+        val repeating = rows.singleOrNull()?.takeIf { !it.deleted && it.ruleId != null }
         AlertDialog(onDismissRequest = { askingDelete = emptyList() },
             title = { Text(if (rows.all(IosTodo::deleted)) "彻底删除待办" else "删除待办") },
             text = {

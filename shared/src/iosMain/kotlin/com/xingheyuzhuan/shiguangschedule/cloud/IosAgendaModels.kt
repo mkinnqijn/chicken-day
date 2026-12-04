@@ -54,6 +54,8 @@ internal data class IosTodo(
 
 internal data class IosSubTodo(val id: Long, val description: String, val completed: Boolean)
 
+internal enum class RepeatEditScope { OnlyThis, EntireSeries }
+
 internal data class IosTodoDraft(
     val title: String = "",
     val dueDate: String? = null,

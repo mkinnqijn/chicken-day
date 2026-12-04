@@ -15,6 +15,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.toInstant
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
@@ -91,10 +94,18 @@ internal class IosTodoStore(private val path: String) : SyncSql {
         }
     }
 
-    suspend fun save(id: Long?, draft: IosTodoDraft, childEdits: Map<Long?, List<String>> = emptyMap()): Long {
+    suspend fun save(id: Long?, draft: IosTodoDraft, childEdits: Map<Long?, List<String>> = emptyMap(),
+                     repeatScope: RepeatEditScope = RepeatEditScope.OnlyThis): Long {
         require(draft.title.isNotBlank())
         val identity = transaction { sql ->
             val row = id?.let { sql.liveTodo(it) ?: error("Missing active todo") }
+            val series = row?.get("seriesId") as? String
+            val previousRule = sql.rule(row?.get("repeatRuleId") as? String)
+            val singleOccurrence = row != null && previousRule != null && series != null &&
+                repeatScope == RepeatEditScope.OnlyThis
+            if (singleOccurrence) {
+                sql.preserveSeriesTemplate(requireNotNull(row), requireNotNull(series), requireNotNull(previousRule))
+            }
             val reminder = draft.reminder
             val arguments = listOf(draft.title.trim(), draft.dueDate, draft.endDate, draft.startTime, draft.endTime,
                 draft.location, draft.notes, draft.pinned.sqlValue(), draft.flag, draft.groupId, reminder?.mode,
@@ -110,11 +121,22 @@ internal class IosTodoStore(private val path: String) : SyncSql {
                 sql.execute("""UPDATE todo_items SET title=?, dueDate=?, endDate=?, startTime=?, endTime=?, location=?,
                     notes=?, isPinned=?, flag=?, groupId=?, reminderMode=?, reminderOffsetMinutes=?, reminderDayOffset=?,
                     reminderTime=?, reminderPersistent=?, reminderStrong=?, occurrenceEditedAt=
-                    CASE WHEN generatedFromTodoId IS NOT NULL THEN COALESCE(occurrenceEditedAt, ?) ELSE occurrenceEditedAt END
+                    CASE WHEN seriesId IS NOT NULL THEN COALESCE(occurrenceEditedAt, ?) ELSE occurrenceEditedAt END
                     WHERE id=? AND deletedAt IS NULL""", arguments + listOf(now(), id))
                 id
             }
-            sql.updateRule(todoId, row, draft)
+            if (singleOccurrence) {
+                if (draft.rule == null) {
+                    // Reserve the old slot so calendar materialization cannot recreate this occurrence.
+                    sql.execute("UPDATE todo_items SET repeatRuleId=NULL WHERE id=?", listOf(todoId))
+                }
+            } else {
+                val seriesDraft = if (series != null && previousRule != null && row != null) {
+                    sql.updateSeriesDraft(todoId, series, row, draft, arguments)
+                } else draft
+                val ruleRow = if (row?.get("repeatRuleId") == null && series != null) null else row
+                sql.updateRule(todoId, ruleRow, seriesDraft)
+            }
             childEdits[null].orEmpty().map(String::trim).filter(String::isNotEmpty).forEach {
                 sql.execute("INSERT INTO sub_todo_items (parentId, description, isCompleted) VALUES (?, ?, 0)",
                     listOf(todoId, it))
@@ -147,10 +169,19 @@ internal class IosTodoStore(private val path: String) : SyncSql {
         refresh()
     }
 
-    suspend fun complete(id: Long, completed: Boolean) {
+    suspend fun complete(id: Long, completed: Boolean, widgetUndoToken: String? = null) {
         transaction { sql ->
             val row = sql.liveTodo(id) ?: return@transaction
             if ((row["isCompleted"] == 1L) == completed) return@transaction
+            if (!completed && widgetUndoToken != null) {
+                val value = row["completedDateTime"] as? String ?: return@transaction
+                val current = Clock.System.now()
+                val stamp = runCatching { LocalDateTime.parse(value).toInstant(TimeZone.currentSystemDefault()) }
+                    .getOrNull() ?: return@transaction
+                if (widgetUndoToken != "$id:$value" || stamp > current || stamp <= current - 3.minutes) {
+                    return@transaction
+                }
+            }
             sql.execute("UPDATE todo_items SET isCompleted=?, completedDateTime=? WHERE id=?",
                 listOf(completed.sqlValue(), if (completed) now() else null, id))
             if (completed) {
@@ -176,9 +207,10 @@ internal class IosTodoStore(private val path: String) : SyncSql {
             for (row in sql.query("SELECT * FROM repeat_rules")) {
                 val rule = row.agendaRule() ?: continue
                 if (rule.frequency == AgendaFrequency.Daily && rule.createsNextOnCompletion) continue
-                val template = sql.query("""SELECT * FROM todo_items WHERE seriesId=?
-                    ORDER BY generatedFromTodoId IS NOT NULL, COALESCE(occurrenceDate, dueDate), id LIMIT 1""",
-                    listOf(row["seriesId"])).firstOrNull() ?: continue
+                val template = sql.query("""SELECT * FROM todo_items WHERE repeatRuleId=?
+                    ORDER BY deletedAt IS NOT NULL, occurrenceEditedAt IS NOT NULL, generatedFromTodoId IS NOT NULL,
+                    COALESCE(occurrenceDate, dueDate), id LIMIT 1""",
+                    listOf(row["id"])).firstOrNull() ?: continue
                 for (occurrence in rule.startsBetween(date.plus(-template.spanDays(), DateTimeUnit.DAY), date)) {
                     if (sql.copyOccurrence(template, occurrence)) changed = true
                 }
@@ -300,6 +332,53 @@ internal class IosTodoStore(private val path: String) : SyncSql {
         query("SELECT * FROM repeat_rules WHERE id=?", listOf(it)).firstOrNull()?.agendaRule()
     }
 
+    private suspend fun SyncSqlConnection.preserveSeriesTemplate(
+        row: Map<String, Any?>, series: String, rule: AgendaRecurrence
+    ) {
+        val anotherTemplate = query("""SELECT id FROM todo_items WHERE repeatRuleId=? AND id<>?
+            AND deletedAt IS NULL AND occurrenceEditedAt IS NULL LIMIT 1""", listOf(row["repeatRuleId"], row["id"]))
+        if (anotherTemplate.isNotEmpty()) return
+        val date = ((row["occurrenceDate"] ?: row["dueDate"]) as? String)?.agendaDate() ?: return
+        val count = query("SELECT count(*) AS n FROM todo_items WHERE seriesId=?", listOf(series)).single()["n"] as Long
+        val next = rule.copy(createsNextOnCompletion = true).nextAfterCompletion(date, count.toInt()) ?: return
+        copyOccurrence(row, next)
+    }
+
+    private suspend fun SyncSqlConnection.updateSeriesDraft(
+        id: Long, series: String, row: Map<String, Any?>, draft: IosTodoDraft, arguments: List<Any?>
+    ): IosTodoDraft {
+        val oldDate = (row["dueDate"] as? String)?.agendaDate()
+        val start = draft.dueDate?.agendaDate()
+        val shift = if (oldDate != null && start != null) oldDate.daysUntil(start) else 0
+        val span = if (start != null) start.daysUntil(draft.endDate?.agendaDate() ?: start) else 0
+        val occurrences = query("SELECT id, dueDate, occurrenceDate FROM todo_items WHERE repeatRuleId=? AND deletedAt IS NULL",
+            listOf(row["repeatRuleId"]))
+        if (shift != 0) {
+            for (item in occurrences) execute("UPDATE todo_items SET occurrenceDate=NULL WHERE id=?", listOf(item["id"]))
+        }
+        for (item in occurrences) {
+            val due = (item["dueDate"] as? String)?.agendaDate()?.plus(shift, DateTimeUnit.DAY)
+            val original = (item["occurrenceDate"] as? String)?.agendaDate()
+            val slot = original?.plus(shift, DateTimeUnit.DAY)
+            val end = due?.plus(span, DateTimeUnit.DAY)?.takeIf { draft.endDate != null }
+            if (item["id"] == id) {
+                if (shift != 0) execute("UPDATE todo_items SET occurrenceDate=? WHERE id=?", listOf(slot?.toString(), id))
+            } else {
+                val fields = arguments.toMutableList().apply {
+                    this[1] = due?.toString()
+                    this[2] = end?.toString()
+                }
+                execute("""UPDATE todo_items SET title=?, dueDate=?, endDate=?, startTime=?, endTime=?, location=?,
+                    notes=?, isPinned=?, flag=?, groupId=?, reminderMode=?, reminderOffsetMinutes=?, reminderDayOffset=?,
+                    reminderTime=?, reminderPersistent=?, reminderStrong=?, occurrenceDate=?, occurrenceEditedAt=?
+                    WHERE id=? AND seriesId=?""", fields + listOf(slot?.toString(), now(), item["id"], series))
+            }
+        }
+        return draft.copy(rule = draft.rule?.let {
+            it.copy(anchor = it.anchor.plus(shift, DateTimeUnit.DAY), end = it.end?.plus(shift, DateTimeUnit.DAY))
+        })
+    }
+
     private suspend fun SyncSqlConnection.updateRule(id: Long, row: Map<String, Any?>?, draft: IosTodoDraft) {
         val previousId = row?.get("repeatRuleId") as? String
         val previous = rule(previousId)
@@ -313,7 +392,8 @@ internal class IosTodoStore(private val path: String) : SyncSql {
         }
         val ruleId = previousId ?: Uuid.random().toString()
         val series = row?.get("seriesId") as? String ?: Uuid.random().toString()
-        val occurrence = row?.get("occurrenceDate") ?: draft.dueDate ?: requested.anchor.toString()
+        val occurrence = if (previousId == null) draft.dueDate ?: requested.anchor.toString()
+            else query("SELECT occurrenceDate FROM todo_items WHERE id=?", listOf(id)).single()["occurrenceDate"]
         execute("""INSERT INTO repeat_rules (id, seriesId, frequency, interval, weekdays, monthDays, months,
             endDate, maxOccurrences, anchorDate, createNextOnCompletion) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET frequency=excluded.frequency, interval=excluded.interval,

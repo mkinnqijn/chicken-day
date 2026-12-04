@@ -10,6 +10,21 @@ struct AgendaWidgetItem: Decodable, Identifiable {
     let completed: Bool
     let completedAt: String?
 
+    let location: String?
+
+    init(id: Int64, title: String, dueDate: String, endDate: String, startTime: String?,
+         endTime: String?, completed: Bool, completedAt: String?, location: String? = nil) {
+        self.id = id
+        self.title = title
+        self.dueDate = dueDate
+        self.endDate = endDate
+        self.startTime = startTime
+        self.endTime = endTime
+        self.completed = completed
+        self.completedAt = completedAt
+        self.location = location
+    }
+
     var completionToken: String? {
         guard completed, let completedAt, !completedAt.isEmpty else { return nil }
         return "\(id):\(completedAt)"

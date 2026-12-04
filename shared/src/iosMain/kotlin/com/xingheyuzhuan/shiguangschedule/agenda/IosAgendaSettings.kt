@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -37,6 +39,7 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
     val preference by cloud.agendaPreferences.state.collectAsState()
     val colors = MaterialTheme.colorScheme
     val rowColors = ListItemDefaults.colors(containerColor = colors.surface)
+    var aiOptions by remember { mutableStateOf(false) }
     var widgetOptions by remember { mutableStateOf(false) }
     var backupOptions by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -101,6 +104,11 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
                 modifier = Modifier.clickable(enabled = widget.showOverdue) { widgetOptions = true }
             )
             ListItem(
+                headlineContent = { Text("AI 识别设置") },
+                colors = rowColors,
+                modifier = Modifier.clickable { aiOptions = true }
+            )
+            ListItem(
                 headlineContent = { Text("待办数据") },
                 colors = rowColors,
                 modifier = Modifier.clickable { backupOptions = true }
@@ -108,6 +116,7 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
             notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
         }
     }
+    if (aiOptions) AgendaAiSettingsDialog { aiOptions = false }
     if (backupOptions) AlertDialog(
         onDismissRequest = { backupOptions = false },
         title = { Text("待办数据") },
@@ -139,4 +148,40 @@ private fun AgendaSettingToggle(label: String, checked: Boolean, toggle: (Boolea
         trailingContent = { ChickenDaySettingsToggle(checked, toggle) },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
     )
+}
+
+
+@Composable
+private fun AgendaAiSettingsDialog(dismiss: () -> Unit) {
+    var settings by remember { mutableStateOf(IosAgendaAiPreferences.settings()) }
+    var key by remember { mutableStateOf("") }
+    var keyExists by remember { mutableStateOf(IosAgendaAiPreferences.key() != null) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("AI 识别设置") }, text = {
+        Column {
+            Text("识别时，选择的图片或输入的文字会发送到此接口。")
+            OutlinedTextField(settings.address, { settings = settings.copy(address = it) },
+                label = { Text("HTTPS 接口地址") }, singleLine = true)
+            OutlinedTextField(settings.textModel, { settings = settings.copy(textModel = it) },
+                label = { Text("文字模型") }, singleLine = true)
+            OutlinedTextField(settings.imageModel, { settings = settings.copy(imageModel = it) },
+                label = { Text("图片模型") }, singleLine = true)
+            OutlinedTextField(key, { key = it }, label = { Text(if (keyExists) "更换 API Key" else "API Key") },
+                singleLine = true, visualTransformation = PasswordVisualTransformation())
+            if (keyExists) TextButton(onClick = {
+                runCatching { IosAgendaAiPreferences.save(IosAgendaAiPreferences.settings(), "") }
+                    .onSuccess { keyExists = false; key = "" }
+                    .onFailure { failure = "无法删除钥匙串中的 API Key。" }
+            }) { Text("清除已保存的 API Key") }
+            failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }, confirmButton = {
+        TextButton(onClick = {
+            if (settings.address.isNotBlank() && settings.endpoint() == null) {
+                failure = "请输入有效的 HTTPS 接口地址。"
+            } else runCatching { IosAgendaAiPreferences.save(settings, key.takeIf(String::isNotBlank)) }
+                .onSuccess { key = ""; dismiss() }
+                .onFailure { failure = "无法保存 API Key，请检查钥匙串权限。" }
+        }) { Text("保存") }
+    }, dismissButton = { TextButton(dismiss) { Text("取消") } })
 }

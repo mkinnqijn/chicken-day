@@ -184,6 +184,13 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
         afterTodoEdit()
     }
 
+    suspend fun changeWidgetCompletion(id: Long, complete: Boolean, token: String) {
+        if (!complete && token.isBlank()) return
+        todos.complete(id, complete, widgetUndoToken = token.takeUnless { complete })
+        todoWidget.export(todos.snapshot.value.visibleTodos())
+        afterTodoEdit()
+    }
+
     fun afterTodoEdit() {
         agendaChanges.trySend(Unit)
     }

@@ -1,79 +1,189 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
-
 package com.xingheyuzhuan.shiguangschedule.agenda
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
+import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaGroup
+import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaReminder
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoDraft
-import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.usePinned
+import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
+import com.xingheyuzhuan.shiguangschedule.tool.SecureCrypto
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.darwin.Darwin
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Url
+import io.ktor.http.URLProtocol
+import io.ktor.http.contentType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
-import kotlinx.datetime.plus
+import kotlinx.serialization.json.*
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
-import platform.Foundation.NSData
-import platform.Foundation.create
-import platform.Vision.VNImageRequestHandler
-import platform.Vision.VNRecognizeTextRequest
-import platform.Vision.VNRecognizedTextObservation
+import platform.Foundation.NSUserDefaults
+import kotlin.io.encoding.Base64
 
-internal suspend fun recognizeAgendaImage(bitmap: ImageBitmap): String = withContext(Dispatchers.Default) {
-    val image = Image.makeFromBitmap(bitmap.asSkiaBitmap())
-    val encoded = requireNotNull(image.encodeToData(EncodedImageFormat.JPEG, 82)).bytes
-    require(encoded.isNotEmpty())
-    val data = encoded.usePinned { NSData.create(bytes = it.addressOf(0), length = encoded.size.toULong()) }
-    var result = ""
-    var failed = false
-    val request = VNRecognizeTextRequest(completionHandler = { response, error ->
-        failed = error != null
-        result = response?.results.orEmpty().filterIsInstance<VNRecognizedTextObservation>().mapNotNull {
-            it.topCandidates(1u).firstOrNull()?.let { candidate ->
-                (candidate as? platform.Vision.VNRecognizedText)?.string
-            }
-        }.joinToString("\n")
+internal data class AgendaAiSettings(
+    val address: String = "",
+    val textModel: String = "",
+    val imageModel: String = ""
+) {
+    fun endpoint(): String? {
+        val value = address.trim().trimEnd('/')
+        val url = runCatching { Url(value) }.getOrNull() ?: return null
+        if (!value.startsWith("https://", ignoreCase = true) || url.protocol != URLProtocol.HTTPS ||
+            url.host.isBlank() || url.user != null || url.password != null || '?' in value || '#' in value
+        ) return null
+        return when {
+            value.endsWith("/chat/completions") -> value
+            value.endsWith("/v1") -> "$value/chat/completions"
+            else -> "$value/v1/chat/completions"
+        }
+    }
+}
+
+internal object IosAgendaAiPreferences {
+    private val defaults = NSUserDefaults.standardUserDefaults
+    private val secure = SecureCrypto()
+    fun settings() = AgendaAiSettings(
+        defaults.stringForKey("agenda-ai.address").orEmpty(),
+        defaults.stringForKey("agenda-ai.text-model").orEmpty(),
+        defaults.stringForKey("agenda-ai.image-model").orEmpty()
+    )
+    fun key(): String? = secure.readAgendaAiKey()
+    fun save(settings: AgendaAiSettings, replacementKey: String?) {
+        if (replacementKey != null) secure.writeAgendaAiKey(replacementKey.trim().ifEmpty { null })
+        defaults.setObject(settings.address.trim(), forKey = "agenda-ai.address")
+        defaults.setObject(settings.textModel.trim(), forKey = "agenda-ai.text-model")
+        defaults.setObject(settings.imageModel.trim(), forKey = "agenda-ai.image-model")
+    }
+}
+
+internal data class RecognizedAgendaTodo(val draft: IosTodoDraft, val children: List<String>)
+internal class AgendaAiError(message: String) : Exception(message)
+
+internal val agendaAiClient by lazy {
+    AgendaAiClient(HttpClient(Darwin) {
+        followRedirects = false
+        install(HttpTimeout) {
+            requestTimeoutMillis = 45_000
+            connectTimeoutMillis = 15_000
+        }
     })
-    request.recognitionLanguages = listOf("zh-Hans", "en-US")
-    request.usesLanguageCorrection = true
-    val handler = VNImageRequestHandler(data = data, options = emptyMap<Any?, Any>())
-    check(handler.performRequests(listOf(request), error = null) && !failed) { "Image text recognition failed" }
-    result
 }
 
-internal fun agendaDraftFromText(input: String, today: LocalDate): IosTodoDraft {
-    val text = input.trim().take(40_000)
-    val dates = explicitDate.findAll(text).mapNotNull { match ->
-        runCatching {
-            LocalDate(match.groupValues[1].toIntOrNull() ?: today.year,
-                match.groupValues[2].toInt(), match.groupValues[3].toInt())
-        }.getOrNull()
-    }.distinct().toList()
-    val due = dates.firstOrNull() ?: relativeDay.find(text)?.let {
-        today.plus(when (it.value) {
-            "今天", "今日" -> 0
-            "明天", "明日" -> 1
-            else -> 2
-        }, DateTimeUnit.DAY)
+internal suspend fun agendaImageDataUrl(bitmap: ImageBitmap): String = withContext(Dispatchers.Default) {
+    val bytes = Image.makeFromBitmap(bitmap.asSkiaBitmap()).use { image ->
+        requireNotNull(image.encodeToData(EncodedImageFormat.JPEG, 82)).use { it.bytes }
     }
-    val clocks = writtenTime.findAll(text).mapNotNull { match ->
-        runCatching { LocalTime(match.groupValues[1].toInt(), match.groupValues[2].toInt()) }.getOrNull()
-    }.toList()
-    val title = text.lineSequence()
-        .map { line -> explicitDate.replace(writtenTime.replace(relativeDay.replace(line, ""), ""), "") }
-        .map { it.trim(' ', '，', '、', '：', ':', '。', '；', '-', '—', '至') }
-        .firstOrNull { it.isNotBlank() } ?: text.lineSequence().firstOrNull().orEmpty()
-    val startTime = clocks.firstOrNull()
-    val endDate = dates.getOrNull(1)?.takeIf { due != null && it >= due }
-    val endTime = clocks.getOrNull(1)?.takeIf {
-        startTime == null || it >= startTime || endDate != null && endDate != due
-    }
-    return IosTodoDraft(title.take(100), due?.toString(), endDate?.toString(), startTime?.toString().takeIf { due != null },
-        endTime?.toString().takeIf { due != null }, notes = text.takeIf { it != title }.orEmpty())
+    require(bytes.isNotEmpty() && bytes.size <= 12_000_000)
+    "data:image/jpeg;base64," + Base64.encode(bytes)
 }
 
-private val explicitDate = Regex("""(?:(\d{4})[-/年.])?(\d{1,2})[-/月.](\d{1,2})(?:日|号)?""")
-private val writtenTime = Regex("""(?<!\d)(\d{1,2})[：:](\d{2})(?!\d)""")
-private val relativeDay = Regex("今天|今日|明天|明日|后天|後天")
+internal class AgendaAiClient(private val client: HttpClient) {
+    suspend fun extract(
+        settings: AgendaAiSettings,
+        key: String?,
+        text: String?,
+        imageDataUrl: String?,
+        now: LocalDateTime,
+        groups: List<IosAgendaGroup>
+    ): List<RecognizedAgendaTodo> {
+        val endpoint = settings.endpoint() ?: throw AgendaAiError("请在日程设置中填写有效的 HTTPS 接口地址。")
+        val model = (if (imageDataUrl == null) settings.textModel else settings.imageModel).trim()
+        if (model.isBlank() || key.isNullOrBlank()) {
+            throw AgendaAiError("请在日程设置中填写对应的模型和 API Key。")
+        }
+        val instruction = """
+            当前本地时间 $now。请从用户提供的文字或图片中提取待办事项。
+            只返回 JSON 对象，包含 quantity（数量）和 items（待办数组）。
+            每项必须包含 title（不含时间和地点）和 date（yyyy-MM-dd，没有日期用今天）。
+            有明确时间或地点时填写 startTime、endTime（HH:mm）与 location。
+            若提及分组，仅可使用这些名称：${groups.joinToString("、") { it.name }}。
+            若明确提到提醒，可填写 reminderMode（BeforeStart 或 BeforeDueDate），
+            reminderOffsetMinutes、reminderDayOffset、reminderTime（HH:mm）。
+            子待办用 subTasks 字符串数组。无待办时返回空 items 数组。
+        """.trimIndent()
+        val input: JsonElement = if (imageDataUrl == null) {
+            JsonPrimitive(requireNotNull(text).trim().take(40_000))
+        } else buildJsonArray {
+            add(buildJsonObject { put("type", "text"); put("text", "请提取图片中的待办事项") })
+            add(buildJsonObject {
+                put("type", "image_url")
+                putJsonObject("image_url") { put("url", imageDataUrl) }
+            })
+        }
+        val request = buildJsonObject {
+            put("model", model)
+            put("temperature", 0.1)
+            putJsonArray("messages") {
+                add(buildJsonObject { put("role", "system"); put("content", instruction) })
+                add(buildJsonObject { put("role", "user"); put("content", input) })
+            }
+        }
+        val response = client.post(endpoint) {
+            contentType(ContentType.Application.Json)
+            bearerAuth(key)
+            setBody(request.toString())
+        }
+        if (response.status.value !in 200..299) throw AgendaAiError("模型请求失败（HTTP ${response.status.value}）。")
+        val responseBody = response.bodyAsText()
+        val result = runCatching { parseResponse(responseBody, groups) }.getOrElse {
+            throw AgendaAiError("模型返回的待办格式无效，请重试。")
+        }
+        if (result.isEmpty()) throw AgendaAiError("模型没有提取到可用的待办。")
+        return result
+    }
+
+    private fun parseResponse(body: String, groups: List<IosAgendaGroup>): List<RecognizedAgendaTodo> {
+        val envelope = Json.parseToJsonElement(body).jsonObject
+        val content = envelope["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+            ?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+        if (content == "Error: No tasks") return emptyList()
+        val payload = content.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        return Json.parseToJsonElement(payload).jsonObject.getValue("items").jsonArray.take(50).mapNotNull { item ->
+            val row = item as? JsonObject ?: return@mapNotNull null
+            fun field(vararg keys: String) = keys.firstNotNullOfOrNull { key ->
+                (row[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeUnless(String::isBlank)
+            }
+            fun time(key: String) = field(key)?.let {
+                runCatching { LocalTime.parse(it.padStart(5, '0')) }.getOrNull()
+            }
+            val date = field("date")?.agendaDate() ?: return@mapNotNull null
+            val title = field("title") ?: return@mapNotNull null
+            val start = time("startTime")
+            val end = time("endTime")?.takeIf { start != null && it >= start }
+            val reminder = when (field("reminderMode")) {
+                "BeforeStart" -> field("reminderOffsetMinutes")?.toLongOrNull()?.takeIf { start != null && it >= 0 }
+                    ?.let { IosAgendaReminder("BeforeStart", offsetMinutes = it) }
+                "BeforeDueDate" -> time("reminderTime")?.let {
+                    IosAgendaReminder("BeforeDueDate", dayOffset = field("reminderDayOffset")?.toLongOrNull()
+                        ?.coerceIn(0, 366) ?: 0, time = it.toString())
+                }
+                else -> null
+            }
+            val group = field("group", "groupName", "group_name")
+            val children = (row["subTasks"] ?: row["subtasks"] ?: row["sub_tasks"]) as? JsonArray
+            RecognizedAgendaTodo(
+                IosTodoDraft(title = title.take(300), dueDate = date.toString(), startTime = start?.toString(),
+                    endTime = end?.toString(), groupId = groups.firstOrNull { it.name == group }?.id,
+                    location = field("location", "place", "address").orEmpty(), reminder = reminder),
+                children.orEmpty().mapNotNull { child ->
+                    val text = when (child) {
+                        is JsonPrimitive -> child.contentOrNull
+                        is JsonObject -> listOf("title", "text", "description", "name").firstNotNullOfOrNull {
+                            (child[it] as? JsonPrimitive)?.contentOrNull
+                        }
+                        else -> null
+                    }
+                    text?.trim()?.takeIf(String::isNotEmpty)
+                }.distinct()
+            )
+        }
+    }
+}

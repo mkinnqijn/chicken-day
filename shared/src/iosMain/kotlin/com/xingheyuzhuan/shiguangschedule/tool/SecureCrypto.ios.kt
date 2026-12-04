@@ -59,8 +59,13 @@ private const val TOKEN_BYTES = 32
 actual class SecureCrypto {
     internal fun readCloudSession(): String? = loadPassword("cloud-session")?.toUtf8String()
 
-    internal fun writeCloudSession(value: String?) {
-        val account = "cloud-session"
+    internal fun readAgendaAiKey(): String? = loadPassword("agenda-ai-key")?.toUtf8String()
+
+    internal fun writeAgendaAiKey(value: String?) = writeNamedPassword("agenda-ai-key", value)
+
+    internal fun writeCloudSession(value: String?) = writeNamedPassword("cloud-session", value)
+
+    private fun writeNamedPassword(account: String, value: String?) {
         val query = keychainQuery(account)
         try {
             if (value == null) {

@@ -26,7 +26,7 @@ final class AgendaInteractionTests: XCTestCase {
 
         element("高级选项", in: app).tap()
         let collapse = element("收起高级选项", in: app)
-        let dateField = element("日期（YYYY-MM-DD）", in: app)
+        let dateField = element("开始时间", in: app)
         XCTAssertTrue(dateField.waitForExistence(timeout: 10))
         recordScreenshot("advanced-options", app)
 

@@ -67,6 +67,17 @@ fun requestCloudSync() {
     dayCloud.requestSync()
 }
 
+suspend fun changeWidgetTodoCompletion(id: Long, completed: Boolean, token: String) {
+    try {
+        initKoin()
+        dayCloud.changeWidgetCompletion(id, completed, token)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // Keep the existing snapshot when storage is unavailable.
+    }
+}
+
 suspend fun runBackgroundCloudSync(): Boolean {
     initKoin()
     return dayCloud.runBackgroundRefresh()

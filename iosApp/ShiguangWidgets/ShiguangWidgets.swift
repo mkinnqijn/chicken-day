@@ -20,8 +20,16 @@ private enum AgendaWidgetStorage {
 
     static var defaults: UserDefaults? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "ScheduleAppGroup") as? String,
-              !group.isEmpty else { return nil }
+              FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil else { return nil }
         return UserDefaults(suiteName: group)
+    }
+
+    static func payload() -> AgendaWidgetPayload? {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "ScheduleAppGroup") as? String,
+              let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
+              let data = try? Data(contentsOf: directory.appendingPathComponent("todo-widget.json"))
+        else { return nil }
+        return try? AgendaWidgetPayload.decode(data)
     }
 
     static func hiddenTokens(at date: Date) -> Set<String> {
@@ -30,6 +38,7 @@ private enum AgendaWidgetStorage {
     }
 }
 
+@available(iOS 17.0, *)
 struct HideCompletedAgendaWidgetItemIntent: AppIntent {
     static var title: LocalizedStringResource = "从小组件隐藏已完成待办"
     static var isDiscoverable: Bool = false
@@ -45,7 +54,8 @@ struct HideCompletedAgendaWidgetItemIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard !completionToken.isEmpty, let defaults = AgendaWidgetStorage.defaults else {
+        guard let defaults = AgendaWidgetStorage.defaults,
+              AgendaWidgetStorage.payload()?.items.contains(where: { $0.completionToken == completionToken }) == true else {
             return .result()
         }
         AgendaWidgetHiddenCompletions.hide(completionToken, in: defaults, now: Date())
@@ -83,7 +93,7 @@ private struct TodoProvider: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (TodoEntry) -> Void) {
         let now = Date()
         completion(context.isPreview ? placeholder(in: context) : entry(
-            for: now, payload: loadPayload(), calendar: WidgetDate.calendar(),
+            for: now, payload: AgendaWidgetStorage.payload(), calendar: WidgetDate.calendar(),
             hiddenTokens: AgendaWidgetStorage.hiddenTokens(at: now)
         ))
     }
@@ -91,7 +101,7 @@ private struct TodoProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<TodoEntry>) -> Void) {
         let calendar = WidgetDate.calendar()
         let now = Date()
-        let payload = loadPayload()
+        let payload = AgendaWidgetStorage.payload()
         let hiddenTokens = AgendaWidgetStorage.hiddenTokens(at: now)
         let items = (payload?.items ?? []).filter { item in
             item.completionToken.map { !hiddenTokens.contains($0) } ?? true
@@ -100,14 +110,6 @@ private struct TodoProvider: TimelineProvider {
         let entries = dates.map { entry(for: $0, payload: payload, calendar: calendar, hiddenTokens: hiddenTokens) }
         let refresh = payload == nil ? now.addingTimeInterval(15 * 60) : (dates.last ?? now)
         completion(Timeline(entries: entries, policy: .after(refresh)))
-    }
-
-    private func loadPayload() -> AgendaWidgetPayload? {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "ScheduleAppGroup") as? String,
-              let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
-              let data = try? Data(contentsOf: directory.appendingPathComponent("todo-widget.json"))
-        else { return nil }
-        return try? AgendaWidgetPayload.decode(data)
     }
 
     private func entry(for date: Date, payload: AgendaWidgetPayload?, calendar: Calendar,
@@ -133,6 +135,7 @@ private struct TodayTodoWidget: Widget {
 
 private struct TodoWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var colorScheme
     let entry: TodoEntry
 
     private var large: Bool { family == .systemLarge }
@@ -147,6 +150,16 @@ private struct TodoWidgetView: View {
     }
 
     var body: some View {
+        let destination = URL(string: family == .systemSmall ? "chickenday://agenda?action=add" : "chickenday://agenda")
+        let background = colorScheme == .dark ? Color(red: 0.10, green: 0.10, blue: 0.12) : Color.white
+        if #available(iOSApplicationExtension 17.0, *) {
+            layout.containerBackground(for: .widget) { background }.widgetURL(destination)
+        } else {
+            layout.background(background).widgetURL(destination)
+        }
+    }
+
+    private var layout: some View {
         GeometryReader { geometry in
             let sections = visibleSections(height: geometry.size.height - headerHeight - headerGap)
             VStack(alignment: .leading, spacing: 0) {
@@ -181,19 +194,23 @@ private struct TodoWidgetView: View {
         }
         .padding(.horizontal, large ? 18 : 16)
         .padding(.vertical, large ? 14 : 10)
-        .modifier(WhiteWidgetSurface())
-        .widgetURL(URL(string: family == .systemSmall ? "chickenday://sync/agenda" : "chickenday://agenda"))
     }
 
     private var header: some View {
         HStack(spacing: 0) {
             Text("待办事项")
                 .font(.system(size: large ? 22 : 19, weight: .bold))
-                .foregroundStyle(Color.black)
+                .foregroundStyle(Color.primary)
                 .lineLimit(1)
             Spacer(minLength: 0)
-            WidgetCloudSyncControl(family: family)
-            if family != .systemSmall {
+            if family != .systemSmall { WidgetCloudSyncControl(family: family) }
+            if family == .systemSmall {
+                Image(systemName: "plus")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(WidgetColors.todoAccent)
+                    .frame(width: headerHeight, height: headerHeight)
+                    .accessibilityLabel("添加新待办事项")
+            } else {
                 Link(destination: URL(string: "chickenday://agenda?action=add")!) {
                     Image(systemName: "plus")
                         .font(.system(size: large ? 19 : 17, weight: .medium))
@@ -222,8 +239,18 @@ private struct TodoWidgetView: View {
 
     private func todoRow(_ item: AgendaWidgetItem) -> some View {
         HStack(spacing: 0) {
+            if #available(iOS 17.0, *) {
+                Button(intent: AgendaWidgetCompletionIntent(todoID: item.id, completed: !item.completed,
+                                                             completionToken: item.completionToken ?? "")) {
+                    completionIcon(item)
+                        .frame(width: large ? 40 : 32, height: height(for: item))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.completed ? "撤销完成" : "完成待办")
+            }
             todoDetailLink(item)
-            if let token = item.completionToken {
+            if #available(iOS 17.0, *), let token = item.completionToken {
                 Button(intent: HideCompletedAgendaWidgetItemIntent(completionToken: token)) {
                     Image(systemName: "trash")
                         .font(.system(size: large ? 17 : 15))
@@ -238,32 +265,32 @@ private struct TodoWidgetView: View {
         .frame(height: height(for: item))
     }
 
+    private func completionIcon(_ item: AgendaWidgetItem) -> some View {
+        Image(systemName: item.completed ? "checkmark.circle.fill" : "circle")
+            .font(.system(size: large ? 22 : 19))
+            .foregroundStyle(item.completed ? WidgetColors.todoAccent : WidgetColors.todoCheckbox)
+    }
+
     private func todoDetailLink(_ item: AgendaWidgetItem) -> some View {
         Link(destination: URL(string: "chickenday://agenda?todo=\(item.id)")!) {
             HStack(spacing: large ? 10 : 8) {
-                ZStack {
-                    if item.completed {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: large ? 22 : 19))
-                            .foregroundStyle(WidgetColors.todoAccent)
-                    } else {
-                        Circle()
-                            .strokeBorder(WidgetColors.todoCheckbox, lineWidth: 1.8)
-                            .frame(width: large ? 21 : 18, height: large ? 21 : 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title)
+                        .font(.system(size: large ? 16 : 14))
+                        .lineLimit(2)
+                        .foregroundStyle(item.completed ? WidgetColors.todoSecondary : Color.primary)
+                        .strikethrough(item.completed)
+                    if family == .systemSmall, let location = item.location, !location.isEmpty {
+                        metadataLine(icon: "location", text: location)
                     }
                 }
-                .frame(width: large ? 27 : 24)
-                Text(item.title)
-                    .font(.system(size: large ? 16 : 14))
-                    .lineLimit(2)
-                    .foregroundStyle(item.completed ? WidgetColors.todoSecondary : Color.black)
-                    .strikethrough(item.completed)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if family != .systemSmall {
                     metadata(item)
                 }
             }
             .frame(height: height(for: item))
+            .contentShape(Rectangle())
         }
     }
 
@@ -277,6 +304,9 @@ private struct TodoWidgetView: View {
             if let start = item.startTime {
                 let time = item.endTime.map { "\(start.prefix(5)) - \($0.prefix(5))" } ?? String(start.prefix(5))
                 metadataLine(icon: "clock", text: time)
+            }
+            if let location = item.location, !location.isEmpty {
+                metadataLine(icon: "location", text: location)
             }
         }
         .frame(width: large ? 130 : 106, alignment: .leading)
