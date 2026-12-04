@@ -1,3 +1,4 @@
+import AppIntents
 import Foundation
 import SwiftUI
 import WidgetKit
@@ -11,6 +12,45 @@ struct ShiguangWidgetBundle: WidgetBundle {
         ScheduleWidget(layout: .doubleDays)
         ScheduleWidget(layout: .vertical)
         TodayTodoWidget()
+    }
+}
+
+private enum AgendaWidgetStorage {
+    static let kind = "TodayTodoWidget"
+
+    static var defaults: UserDefaults? {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "ScheduleAppGroup") as? String,
+              !group.isEmpty else { return nil }
+        return UserDefaults(suiteName: group)
+    }
+
+    static func hiddenTokens(at date: Date) -> Set<String> {
+        guard let defaults else { return [] }
+        return AgendaWidgetHiddenCompletions.tokens(in: defaults, now: date)
+    }
+}
+
+struct HideCompletedAgendaWidgetItemIntent: AppIntent {
+    static var title: LocalizedStringResource = "从小组件隐藏已完成待办"
+    static var isDiscoverable: Bool = false
+
+    @Parameter(title: "完成记录")
+    var completionToken: String
+
+    init() {}
+
+    init(completionToken: String) {
+        self.completionToken = completionToken
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard !completionToken.isEmpty, let defaults = AgendaWidgetStorage.defaults else {
+            return .result()
+        }
+        AgendaWidgetHiddenCompletions.hide(completionToken, in: defaults, now: Date())
+        WidgetCenter.shared.reloadTimelines(ofKind: AgendaWidgetStorage.kind)
+        return .result()
     }
 }
 
@@ -41,15 +81,23 @@ private struct TodoProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (TodoEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : entry(for: Date(), payload: loadPayload(), calendar: WidgetDate.calendar()))
+        let now = Date()
+        completion(context.isPreview ? placeholder(in: context) : entry(
+            for: now, payload: loadPayload(), calendar: WidgetDate.calendar(),
+            hiddenTokens: AgendaWidgetStorage.hiddenTokens(at: now)
+        ))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<TodoEntry>) -> Void) {
         let calendar = WidgetDate.calendar()
         let now = Date()
         let payload = loadPayload()
-        let dates = AgendaWidgetSection.timelineDates(after: now, items: payload?.items ?? [], calendar: calendar)
-        let entries = dates.map { entry(for: $0, payload: payload, calendar: calendar) }
+        let hiddenTokens = AgendaWidgetStorage.hiddenTokens(at: now)
+        let items = (payload?.items ?? []).filter { item in
+            item.completionToken.map { !hiddenTokens.contains($0) } ?? true
+        }
+        let dates = AgendaWidgetSection.timelineDates(after: now, items: items, calendar: calendar)
+        let entries = dates.map { entry(for: $0, payload: payload, calendar: calendar, hiddenTokens: hiddenTokens) }
         let refresh = payload == nil ? now.addingTimeInterval(15 * 60) : (dates.last ?? now)
         completion(Timeline(entries: entries, policy: .after(refresh)))
     }
@@ -62,16 +110,18 @@ private struct TodoProvider: TimelineProvider {
         return try? AgendaWidgetPayload.decode(data)
     }
 
-    private func entry(for date: Date, payload: AgendaWidgetPayload?, calendar: Calendar) -> TodoEntry {
+    private func entry(for date: Date, payload: AgendaWidgetPayload?, calendar: Calendar,
+                       hiddenTokens: Set<String>) -> TodoEntry {
         guard let todo = payload else { return TodoEntry(date: date, sections: []) }
         return TodoEntry(date: date, sections: AgendaWidgetSection.make(items: todo.items, at: date,
-                         calendar: calendar, showOverdue: todo.showOverdue, overdueLimit: todo.overdueLimit))
+                         calendar: calendar, showOverdue: todo.showOverdue, overdueLimit: todo.overdueLimit,
+                         hiddenCompletionTokens: hiddenTokens))
     }
 }
 
 private struct TodayTodoWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "TodayTodoWidget", provider: TodoProvider()) { entry in
+        StaticConfiguration(kind: AgendaWidgetStorage.kind, provider: TodoProvider()) { entry in
             TodoWidgetView(entry: entry)
         }
         .configurationDisplayName("今天")
@@ -90,6 +140,11 @@ private struct TodoWidgetView: View {
     private var headerGap: CGFloat { large ? 7 : 2 }
     private var sectionTitleHeight: CGFloat { large ? 20 : 17 }
     private var rowHeight: CGFloat { large ? 46 : 34 }
+    private let hideTouchTarget: CGFloat = 44
+
+    private func height(for item: AgendaWidgetItem) -> CGFloat {
+        item.completionToken == nil ? rowHeight : max(rowHeight, hideTouchTarget)
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -165,6 +220,24 @@ private struct TodoWidgetView: View {
     }
 
     private func todoRow(_ item: AgendaWidgetItem) -> some View {
+        HStack(spacing: 0) {
+            todoDetailLink(item)
+            if let token = item.completionToken {
+                Button(intent: HideCompletedAgendaWidgetItemIntent(completionToken: token)) {
+                    Image(systemName: "trash")
+                        .font(.system(size: large ? 17 : 15))
+                        .foregroundStyle(WidgetColors.todoSecondary)
+                        .frame(width: hideTouchTarget, height: hideTouchTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("从小组件隐藏已完成待办")
+            }
+        }
+        .frame(height: height(for: item))
+    }
+
+    private func todoDetailLink(_ item: AgendaWidgetItem) -> some View {
         Link(destination: URL(string: "chickenday://agenda?todo=\(item.id)")!) {
             HStack(spacing: large ? 10 : 8) {
                 ZStack {
@@ -189,7 +262,7 @@ private struct TodoWidgetView: View {
                     metadata(item)
                 }
             }
-            .frame(height: rowHeight)
+            .frame(height: height(for: item))
         }
     }
 
@@ -236,11 +309,17 @@ private struct TodoWidgetView: View {
         for section in entry.sections {
             let spacing: CGFloat = visible.last.map { $0.section.isOverdue || section.isOverdue ? 4 : 3 } ?? 0
             let available = remaining - sectionTitleHeight - spacing
-            guard available >= rowHeight else { break }
-            let rows = Array(section.items.prefix(Int((available + 1) / (rowHeight + 1))))
+            var rows: [AgendaWidgetItem] = []
+            var used: CGFloat = 0
+            for item in section.items {
+                let cost = self.height(for: item) + (rows.isEmpty ? 0 : 1)
+                guard used + cost <= available else { break }
+                rows.append(item)
+                used += cost
+            }
             guard !rows.isEmpty else { break }
             visible.append(VisibleSection(section: section, rows: rows))
-            remaining = available - CGFloat(rows.count) * rowHeight - CGFloat(rows.count - 1)
+            remaining = available - used
             if rows.count < section.items.count { break }
         }
         return visible

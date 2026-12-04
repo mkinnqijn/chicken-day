@@ -45,6 +45,25 @@ struct WidgetSnapshotTests {
                                date("2026-12-01T00:00:00Z")], "Agenda refreshes at completion expiry, deadline and midnight")
         let hidden = AgendaWidgetSection.make(items: payload.items, at: now, calendar: calendar)
         expect(hidden.flatMap(\.items).map(\.id) == [3, 5, 4], "Overdue items are hidden by default")
+        let suite = "WidgetSnapshotTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let completed = payload.items[4]
+        let token = completed.completionToken!
+        AgendaWidgetHiddenCompletions.hide(token, in: defaults, now: now)
+        let hiddenTokens = AgendaWidgetHiddenCompletions.tokens(in: defaults, now: now)
+        let filtered = AgendaWidgetSection.make(items: payload.items, at: now, calendar: calendar,
+                                                hiddenCompletionTokens: hiddenTokens)
+        expect(filtered.flatMap(\.items).map(\.id) == [3, 4], "Only the hidden completion disappears")
+        expect(payload.items[4].completed, "Widget hiding must not change the todo snapshot")
+        let sameTaskCompletedAgain = AgendaWidgetItem(id: completed.id, title: completed.title,
+            dueDate: completed.dueDate, endDate: completed.endDate, startTime: nil, endTime: nil,
+            completed: true, completedAt: "2026-11-30T08:59")
+        let visibleAgain = AgendaWidgetSection.make(items: [sameTaskCompletedAgain], at: now,
+                                                   calendar: calendar, hiddenCompletionTokens: hiddenTokens)
+        expect(visibleAgain.flatMap(\.items).map(\.id) == [5], "A later completion is a different token")
+        expect(AgendaWidgetHiddenCompletions.tokens(in: defaults, now: now.addingTimeInterval(86_401)).isEmpty,
+               "Old hide markers expire")
         let legacy = try AgendaWidgetPayload.decode(Data("""
         [{"id":8,"title":"Prior snapshot","dueDate":"2026-11-30","endDate":"2026-11-30","completed":false}]
         """.utf8))
