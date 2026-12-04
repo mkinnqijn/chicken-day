@@ -30,17 +30,18 @@ final class AgendaInteractionTests: XCTestCase {
 
         element("高级选项", in: app).tap()
         let collapse = element("收起高级选项", in: app)
-        let dateField = element("开始时间", in: app)
-        XCTAssertTrue(dateField.waitForExistence(timeout: 10))
+        let startTime = button(startingWith: "开始时间", in: app)
+        XCTAssertTrue(startTime.waitForExistence(timeout: 10))
         recordScreenshot("advanced-options", app)
-        let date = element("日期", "Date", in: app)
+        let date = button(startingWith: "日期", in: app)
         XCTAssertTrue(date.waitForExistence(timeout: 8))
         date.tap()
         let confirmDate = element("确定", "Confirm", in: app)
         XCTAssertTrue(confirmDate.waitForExistence(timeout: 8))
         recordScreenshot("date-picker", app)
         confirmDate.tap()
-        dateField.tap()
+        XCTAssertTrue(confirmDate.waitForNonExistence(timeout: 10))
+        startTime.tap()
         let confirmTime = element("确定", "Confirm", in: app)
         XCTAssertTrue(confirmTime.waitForExistence(timeout: 8))
         recordScreenshot("time-picker", app)
@@ -59,7 +60,8 @@ final class AgendaInteractionTests: XCTestCase {
         XCTAssertTrue(element(title, in: app).waitForExistence(timeout: 10))
         recordScreenshot("saved-todo", app)
         element("总览", "總覽", "Overview", in: app).tap()
-        XCTAssertTrue(element("返回今天", "Return to today", in: app).waitForExistence(timeout: 10))
+        let resetCalendar = button(startingWith: "返回今天", in: app)
+        XCTAssertTrue(resetCalendar.waitForExistence(timeout: 10))
         XCTAssertTrue(element(title, in: app).waitForExistence(timeout: 10))
         recordScreenshot("overview", app)
         let now = Date()
@@ -70,11 +72,11 @@ final class AgendaInteractionTests: XCTestCase {
         formatter.calendar = calendar
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
-        let otherDay = element(formatter.string(from: alternateDate), in: app)
+        let otherDay = button(startingWith: formatter.string(from: alternateDate), in: app)
         XCTAssertTrue(otherDay.waitForExistence(timeout: 10))
         otherDay.tap()
         XCTAssertTrue(element(title, in: app).waitForNonExistence(timeout: 8))
-        element("返回今天", "Return to today", in: app).tap()
+        resetCalendar.tap()
         XCTAssertTrue(element(title, in: app).waitForExistence(timeout: 10))
         element(title, in: app).tap()
         XCTAssertTrue(element("待办详情", "To-do details", in: app).waitForExistence(timeout: 10))
@@ -95,6 +97,10 @@ final class AgendaInteractionTests: XCTestCase {
         let matchingLabel = NSPredicate(format: "label IN %@ OR identifier IN %@", labels, labels)
         let button = app.buttons.matching(matchingLabel).firstMatch
         return button.exists ? button : app.descendants(matching: .any).matching(matchingLabel).firstMatch
+    }
+
+    private func button(startingWith label: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
     }
 
     private func recordScreenshot(_ name: String, _ app: XCUIApplication) {

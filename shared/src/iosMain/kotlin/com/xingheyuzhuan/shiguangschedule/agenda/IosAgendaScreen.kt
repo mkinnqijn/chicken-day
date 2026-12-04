@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -413,7 +414,7 @@ internal fun IosAgendaScreen(
                                 AgendaIconButton(Res.drawable.agenda_back, "返回", overview.onBack,
                                     modifier = Modifier.rotate(180f), background = actionBackground)
                                 val todayLabel = stringResource(Res.string.agenda_overview_today)
-                                Text(monthNames[month.monthNumber - 1], Modifier.clickable {
+                                Text(monthNames[month.monthNumber - 1], Modifier.clickable(role = Role.Button) {
                                     dayKey = today.toString()
                                     calendarReset += 1
                                 }.semantics { contentDescription = todayLabel }
@@ -813,7 +814,7 @@ private fun AgendaCalendar(
                                     else -> Color.Transparent
                                 }
                                 Box(Modifier.weight(1f).fillMaxHeight().padding(2.dp).clip(CircleShape)
-                                    .background(background).clickable { onSelect(date) }.semantics {
+                                    .background(background).clickable(role = Role.Button) { onSelect(date) }.semantics {
                                         contentDescription = date.toString()
                                         this.selected = picked
                                     }, contentAlignment = Alignment.Center

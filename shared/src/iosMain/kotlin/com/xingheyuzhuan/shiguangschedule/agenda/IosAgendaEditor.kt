@@ -54,8 +54,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -572,9 +570,8 @@ private enum class RepeatEnd(val label: String) {
 @Composable
 private fun AgendaPickerRow(label: String, value: String?, open: () -> Unit, clear: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(open, modifier = Modifier.weight(1f).semantics { contentDescription = label }) {
-            Text(label)
-            value?.let { Text("  ${it.take(10)}") }
+        TextButton(open, modifier = Modifier.weight(1f)) {
+            Text(value?.let { "$label  ${it.take(10)}" } ?: label)
         }
         if (value != null && clear != null) TextButton(clear) { Text(stringResource(Res.string.ios_agenda_clear)) }
     }
