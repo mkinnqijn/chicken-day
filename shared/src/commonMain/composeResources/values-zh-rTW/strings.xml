@@ -549,4 +549,19 @@
     <string name="label_widget_short_name">課程簡稱</string>
     <string name="hint_widget_short_name">選填，僅用於窄版小工具；留空顯示正式名稱。同名課程的各上課方案共用。</string>
     <string name="nav_day_plan">總覽</string>
+    <string name="agenda_overview_today">返回今天</string>
+    <string-array name="agenda_overview_months">
+        <item>1月</item>
+        <item>2月</item>
+        <item>3月</item>
+        <item>4月</item>
+        <item>5月</item>
+        <item>6月</item>
+        <item>7月</item>
+        <item>8月</item>
+        <item>9月</item>
+        <item>10月</item>
+        <item>11月</item>
+        <item>12月</item>
+    </string-array>
 </resources>

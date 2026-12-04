@@ -551,4 +551,19 @@
     <string name="label_widget_short_name">Course short name</string>
     <string name="hint_widget_short_name">Optional, for narrow widgets only. Leave blank to use the full name. Shared by all sessions edited here.</string>
     <string name="nav_day_plan">Overview</string>
+    <string name="agenda_overview_today">Return to today</string>
+    <string-array name="agenda_overview_months">
+        <item>January</item>
+        <item>February</item>
+        <item>March</item>
+        <item>April</item>
+        <item>May</item>
+        <item>June</item>
+        <item>July</item>
+        <item>August</item>
+        <item>September</item>
+        <item>October</item>
+        <item>November</item>
+        <item>December</item>
+    </string-array>
 </resources>

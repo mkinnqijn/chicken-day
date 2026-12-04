@@ -1,5 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
+import shiguangschedule.shared.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -74,7 +76,7 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
     }))
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
         Column(Modifier.padding(8.dp)) {
-            Text("日程设置", style = MaterialTheme.typography.titleMedium,
+            Text(stringResource(Res.string.ios_agenda_agenda_settings), style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             AgendaSettingToggle("完成待办事项时播放提示音", preference.completionSound, cloud.agendaPreferences::setCompletionSound)
             AgendaSettingToggle("到期标记", preference.markToday, cloud.agendaPreferences::setMarkToday)
@@ -114,12 +116,12 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
                 modifier = Modifier.clickable(enabled = widget.showOverdue) { widgetOptions = true }
             )
             ListItem(
-                headlineContent = { Text("AI 识别设置") },
+                headlineContent = { Text(stringResource(Res.string.ios_agenda_ai_settings)) },
                 colors = rowColors,
                 modifier = Modifier.clickable { aiOptions = true }
             )
             ListItem(
-                headlineContent = { Text("待办数据") },
+                headlineContent = { Text(stringResource(Res.string.ios_agenda_agenda_backup)) },
                 colors = rowColors,
                 modifier = Modifier.clickable { backupOptions = true }
             )
@@ -128,7 +130,7 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
     }
     pendingImport?.let { (bytes, preview) ->
         val dismiss = { if (!busy) pendingImport = null }
-        AlertDialog(onDismissRequest = dismiss, title = { Text("导入预览") }, text = {
+        AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(Res.string.ios_agenda_import_preview)) }, text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 Text("${preview.todoCount} 项待办 · ${preview.childCount} 项子待办 · ${preview.groupCount} 个分组 · ${preview.ruleCount} 条重复规则")
                 if (preview.duplicateCount > 0) Text("发现 ${preview.duplicateCount} 项重复待办")
@@ -137,12 +139,12 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
                 Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { skipDuplicates = true },
                     verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(skipDuplicates, null, modifier = Modifier.padding(12.dp))
-                    Text("跳过重复")
+                    Text(stringResource(Res.string.ios_agenda_skip_duplicates))
                 }
                 Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { skipDuplicates = false },
                     verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(!skipDuplicates, null, modifier = Modifier.padding(12.dp))
-                    Text("全部导入")
+                    Text(stringResource(Res.string.ios_agenda_import_all))
                 }
             }
         }, confirmButton = {
@@ -162,16 +164,16 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
                         busy = false
                     }
                 }
-            }) { Text("导入") }
-        }, dismissButton = { TextButton(dismiss, enabled = !busy) { Text("取消") } })
+            }) { Text(stringResource(Res.string.ios_agenda_import)) }
+        }, dismissButton = { TextButton(dismiss, enabled = !busy) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
     }
     if (aiOptions) AgendaAiSettingsDialog { aiOptions = false }
     if (backupOptions) AlertDialog(
         onDismissRequest = { backupOptions = false },
-        title = { Text("待办数据") },
+        title = { Text(stringResource(Res.string.ios_agenda_agenda_backup)) },
         text = {
             Column {
-                TextButton(enabled = !busy, onClick = { files.importFile(listOf("json")) }) { Text("导入待办备份") }
+                TextButton(enabled = !busy, onClick = { files.importFile(listOf("json")) }) { Text(stringResource(Res.string.ios_agenda_import_backup)) }
                 TextButton(enabled = !busy, onClick = { scope.launch {
                     busy = true
                     try {
@@ -183,7 +185,7 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
                     } finally {
                         busy = false
                     }
-                } }) { Text("导出待办备份") }
+                } }) { Text(stringResource(Res.string.ios_agenda_export_backup)) }
             }
         },
         confirmButton = { TextButton({ backupOptions = false }) { Text("完成") } }
@@ -206,15 +208,15 @@ private fun AgendaAiSettingsDialog(dismiss: () -> Unit) {
     var key by remember { mutableStateOf("") }
     var keyExists by remember { mutableStateOf(IosAgendaAiPreferences.key() != null) }
     var failure by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("AI 识别设置") }, text = {
+    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(Res.string.ios_agenda_ai_settings)) }, text = {
         Column {
             Text("识别时，选择的图片或输入的文字会发送到此接口。")
             OutlinedTextField(settings.address, { settings = settings.copy(address = it) },
-                label = { Text("HTTPS 接口地址") }, singleLine = true)
+                label = { Text(stringResource(Res.string.ios_agenda_ai_endpoint)) }, singleLine = true)
             OutlinedTextField(settings.textModel, { settings = settings.copy(textModel = it) },
-                label = { Text("文字模型") }, singleLine = true)
+                label = { Text(stringResource(Res.string.ios_agenda_ai_text_model)) }, singleLine = true)
             OutlinedTextField(settings.imageModel, { settings = settings.copy(imageModel = it) },
-                label = { Text("图片模型") }, singleLine = true)
+                label = { Text(stringResource(Res.string.ios_agenda_ai_image_model)) }, singleLine = true)
             OutlinedTextField(key, { key = it }, label = { Text(if (keyExists) "更换 API Key" else "API Key") },
                 singleLine = true, visualTransformation = PasswordVisualTransformation())
             if (keyExists) TextButton(onClick = {
@@ -231,6 +233,6 @@ private fun AgendaAiSettingsDialog(dismiss: () -> Unit) {
             } else runCatching { IosAgendaAiPreferences.save(settings, key.takeIf(String::isNotBlank)) }
                 .onSuccess { key = ""; dismiss() }
                 .onFailure { failure = "无法保存 API Key，请检查钥匙串权限。" }
-        }) { Text("保存") }
-    }, dismissButton = { TextButton(dismiss) { Text("取消") } })
+        }) { Text(stringResource(Res.string.ios_agenda_save)) }
+    }, dismissButton = { TextButton(dismiss) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
 }

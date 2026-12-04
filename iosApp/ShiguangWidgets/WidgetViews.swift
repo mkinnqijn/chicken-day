@@ -3,15 +3,15 @@ import WidgetKit
 
 enum WidgetColors {
     static let background = Color.white
-    static let courseTitle = Color(widgetRGB: 0x2C3E50)
-    static let courseSecondary = Color(widgetRGB: 0x5D6D7E)
-    static let courseHint = Color(widgetRGB: 0x808B96)
-    static let courseDivider = Color(widgetRGB: 0xEAECEE)
+    static let courseTitle = Color.primary
+    static let courseSecondary = Color.secondary
+    static let courseHint = Color.secondary
+    static let courseDivider = Color.primary.opacity(0.12)
     static let todoSecondary = Color(widgetRGB: 0x8C8C8C)
-    static let todoDivider = Color(widgetRGB: 0xEBEBEB)
+    static let todoDivider = Color.primary.opacity(0.10)
     static let todoOverdue = Color(widgetRGB: 0xEFA0A7)
     static let todoOverdueDivider = Color(widgetRGB: 0xF5CDD1)
-    static let todoCheckbox = Color(widgetRGB: 0xCCCCCC)
+    static let todoCheckbox = Color.secondary.opacity(0.65)
     static let todoAccent = Color(widgetRGB: 0x3282DF)
 }
 
@@ -26,14 +26,16 @@ private extension Color {
     }
 }
 
-struct WhiteWidgetSurface: ViewModifier {
+struct CourseWidgetSurface: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
     @ViewBuilder
     func body(content: Content) -> some View {
-        let card = content.environment(\.colorScheme, .light)
+        let background = colorScheme == .dark ? Color(widgetRGB: 0x1A1D22) : WidgetColors.background
         if #available(iOSApplicationExtension 17.0, *) {
-            card.containerBackground(for: .widget) { WidgetColors.background }
+            content.containerBackground(for: .widget) { background }
         } else {
-            card.background(WidgetColors.background)
+            content.background(background)
         }
     }
 }
@@ -41,9 +43,10 @@ struct WhiteWidgetSurface: ViewModifier {
 struct WidgetCloudSyncControl: View {
     static let width: CGFloat = 28
     let family: WidgetFamily
+    var smallLink = false
 
     var body: some View {
-        if family == .systemSmall {
+        if family == .systemSmall && !smallLink {
             icon
         } else {
             Link(destination: URL(string: "chickenday://sync")!) { icon }
@@ -72,7 +75,7 @@ struct ScheduleWidgetView: View {
             }
             .padding(.horizontal, layout == .doubleDays ? 14 : 12)
             .padding(.vertical, layout == .doubleDays ? 10 : 12)
-            .modifier(WhiteWidgetSurface())
+            .modifier(CourseWidgetSurface())
             .widgetURL(URL(string: family == .systemSmall ? "chickenday://sync/schedule" : "chickenday://schedule"))
     }
 
@@ -147,7 +150,7 @@ private struct CompactCoursesView: View {
         let courses = isPreview ? tomorrowCourses : todayCourses
 
         VStack(alignment: .leading, spacing: 4) {
-            WidgetHeading(title: isPreview ? "明日预览" : "今日课程", week: week)
+            WidgetHeading(title: isPreview ? "明日预告" : LocalizedStringKey(entry.date.formatted(.dateTime.weekday(.wide))), week: week)
             if courses.isEmpty {
                 WidgetStatus(title: todayEmptyTitle(hasClasses: entry.today.hasClasses))
             } else {
@@ -170,36 +173,38 @@ private struct WideCoursesView: View {
     let entry: ScheduleEntry
     let layout: WidgetLayout
     let week: Int
-    @Environment(\.widgetFamily) private var family
 
     var body: some View {
         let isPreview = layout == .vertical && !entry.today.hasClasses && !entry.tomorrow.all.isEmpty
         let courses = isPreview ? entry.tomorrow.all : entry.today.remaining
-        let maxRows = family == .systemLarge ? 6 : 3
+        let weekday = entry.date.formatted(.dateTime.weekday(.wide))
+        let rowHeight: CGFloat = 24
+        let rowSpacing: CGFloat = 4
 
         GeometryReader { geometry in
-            let availableRows = max(1, Int((geometry.size.height - 33) / 28))
-            VStack(alignment: .leading, spacing: 4) {
-                WidgetHeading(
-                    title: isPreview ? "明日预览" : (layout == .vertical ? "课程列表" : "今日课程"),
-                    week: week
-                )
+            let availableRows = max(0, Int((geometry.size.height - 27 + rowSpacing) / (rowHeight + rowSpacing)))
+            VStack(alignment: .leading, spacing: rowSpacing) {
+                HStack(spacing: 4) {
+                    if isPreview {
+                        Text("明日预告").font(.system(size: 14, weight: .semibold))
+                    } else {
+                        Text("第 \(week) 周  \(weekday)").font(.system(size: 14, weight: .semibold))
+                    }
+                    Spacer(minLength: 2)
+                    if !courses.isEmpty {
+                        Text(isPreview ? "明天有 \(courses.count) 节课" : "今日还有 \(courses.count) 节课")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                .lineLimit(1)
+                .frame(height: 20)
+                .padding(.trailing, WidgetCloudSyncControl.width)
                 if courses.isEmpty {
                     WidgetStatus(title: todayEmptyTitle(hasClasses: entry.today.hasClasses))
                 } else {
-                    ForEach(courses.prefix(min(availableRows, maxRows))) { course in
+                    ForEach(courses.prefix(availableRows)) { course in
                         CourseRow(course: course, snapshot: entry.snapshot, narrow: false)
-                            .frame(height: 24)
-                    }
-                    Spacer(minLength: 0)
-                    if isPreview {
-                        Text("共 \(courses.count) 节")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("剩余 \(courses.count) 节")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .frame(height: rowHeight)
                     }
                 }
             }

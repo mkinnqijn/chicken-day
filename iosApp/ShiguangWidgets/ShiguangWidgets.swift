@@ -150,12 +150,14 @@ private struct TodoWidgetView: View {
     }
 
     var body: some View {
-        let destination = URL(string: family == .systemSmall ? "chickenday://agenda?action=add" : "chickenday://agenda")
+        let destination = URL(string: "chickenday://agenda")
         let background = colorScheme == .dark ? Color(red: 0.10, green: 0.10, blue: 0.12) : Color.white
         if #available(iOSApplicationExtension 17.0, *) {
             layout.containerBackground(for: .widget) { background }.widgetURL(destination)
         } else {
-            layout.background(background).widgetURL(destination)
+            layout.background(background).widgetURL(
+                family == .systemSmall ? URL(string: "chickenday://agenda?action=add") : destination
+            )
         }
     }
 
@@ -200,25 +202,22 @@ private struct TodoWidgetView: View {
         HStack(spacing: 0) {
             Text("待办事项")
                 .font(.system(size: large ? 22 : 19, weight: .bold))
+                .minimumScaleFactor(0.75)
                 .foregroundStyle(Color.primary)
                 .lineLimit(1)
             Spacer(minLength: 0)
-            if family != .systemSmall { WidgetCloudSyncControl(family: family) }
-            if family == .systemSmall {
-                Image(systemName: "plus")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(WidgetColors.todoAccent)
-                    .frame(width: headerHeight, height: headerHeight)
-                    .accessibilityLabel("添加新待办事项")
-            } else {
-                Link(destination: URL(string: "chickenday://agenda?action=add")!) {
-                    Image(systemName: "plus")
-                        .font(.system(size: large ? 19 : 17, weight: .medium))
-                        .foregroundStyle(WidgetColors.todoAccent)
-                        .frame(width: headerHeight, height: headerHeight)
-                }
-                .accessibilityLabel("添加新待办事项")
+            if family != .systemSmall {
+                WidgetCloudSyncControl(family: family)
+            } else if #available(iOSApplicationExtension 17.0, *) {
+                WidgetCloudSyncControl(family: family, smallLink: true)
             }
+            Link(destination: URL(string: "chickenday://agenda?action=add")!) {
+                Image(systemName: "plus")
+                    .font(.system(size: large ? 19 : 17, weight: .medium))
+                    .foregroundStyle(WidgetColors.todoAccent)
+                    .frame(width: family == .systemSmall ? 26 : headerHeight, height: headerHeight)
+            }
+            .accessibilityLabel("添加新待办事项")
         }
         .frame(height: headerHeight)
     }

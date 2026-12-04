@@ -192,13 +192,17 @@ class IosTodoSyncTest {
             assertEquals(2, restore.restore(file))
             assertEquals(2, restore.preview(file).duplicateCount)
             assertEquals(0, restore.restore(file))
-            assertEquals(2, restore.restore(file, skipDuplicates = false))
-            assertEquals(2, target.snapshot.value.todos.groupBy { it.seriesId }.size)
             val rows = target.snapshot.value.todos
             assertTrue(rows.all { it.notes == "练习第一段" && it.group == "个人" })
             assertTrue(rows.all { it.children.single().description == "指法" })
             target.complete(rows.single(IosTodo::completed).id, false)
             assertEquals(1, target.snapshot.value.todos.size)
+            assertEquals(2, restore.restore(file, skipDuplicates = false))
+            assertEquals(2, target.snapshot.value.todos.groupBy { it.seriesId }.size)
+            val legacy = """{"todos":[{"id":99,"title":"旧备份","creationDateTime":"2022-01-01T12:00:00","isCompleted":false}]}"""
+                .encodeToByteArray()
+            assertEquals(1, restore.preview(legacy).todoCount)
+            assertEquals(1, restore.restore(legacy))
         } finally {
             FileSystem.SYSTEM.deleteRecursively(dir)
         }

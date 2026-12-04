@@ -60,6 +60,10 @@ jobs:
           sleep 5
           xcrun simctl spawn "$uuid" launchctl list | grep 'UIKitApplication:com.mkinnqijn.chickenday' | awk '$1 ~ /^[0-9]+$/ { app_running = 1 } END { exit !app_running }'
           xcrun simctl io "$uuid" screenshot "$RUNNER_TEMP/ios-zh-Hans.png"
+          xcrun simctl ui "$uuid" appearance dark
+          sleep 2
+          xcrun simctl io "$uuid" screenshot "$RUNNER_TEMP/ios-zh-Hans-dark.png"
+          xcrun simctl ui "$uuid" appearance light
           ditto -c -k --keepParent "$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app" \
             "$RUNNER_TEMP/chicken-day-iphonesimulator.zip"
       - uses: actions/upload-artifact@v4
@@ -144,6 +148,7 @@ jobs:
             shared/build/reports/tests/iosSimulatorArm64Test/
             ${{ runner.temp }}/ios-logs/
             ${{ runner.temp }}/ios-zh-Hans.png
+            ${{ runner.temp }}/ios-zh-Hans-dark.png
 
   supabase:
     runs-on: ubuntu-latest

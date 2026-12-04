@@ -45,15 +45,17 @@ internal class IosAgendaNotifications {
             request.identifier.endsWith("-snooze") && eligible.any { request.identifier == snoozeId(it.id) }
         }.take(slots) else emptyList()
         val snoozed = existingSnoozes.mapTo(mutableSetOf()) { it.identifier }
-        val primary = if (authorized) eligible.filterNot { snoozeId(it.id) in snoozed }.mapNotNull { row ->
-            row.reminderTime(zone)?.takeIf { it > now }?.let { ScheduledReminder(row, it, id(row.id)) }
-        }.sortedBy { it.instant }.take(slots - snoozed.size) else emptyList()
+        val base = if (authorized) eligible.filterNot { snoozeId(it.id) in snoozed }.mapNotNull { row ->
+            row.reminderTime(zone)?.let { ScheduledReminder(row, it, id(row.id)) }
+        }.sortedBy { it.instant } else emptyList()
+        val primary = base.filter { it.instant > now }.take(slots - snoozed.size)
         val remaining = slots - snoozed.size - primary.size
-        val followUps = primary.filter { it.todo.draft.reminder?.persistent == true }.flatMap { request ->
+        val followUps = (base.filter { it.instant <= now && it.instant + 10.minutes > now } + primary)
+            .filter { it.todo.draft.reminder?.persistent == true }.flatMap { request ->
             listOf(5, 10).map { delay ->
                 ScheduledReminder(request.todo, request.instant + delay.minutes, "${request.identifier}-follow-$delay")
             }
-        }.sortedBy { it.instant }.take(remaining)
+        }.filter { it.instant > now }.sortedBy { it.instant }.take(remaining)
         val scheduled = primary + followUps
         val wanted = scheduled.mapTo(snoozed) { it.identifier }
         val obsolete = previous.map { it.identifier }.filterNot(wanted::contains)
