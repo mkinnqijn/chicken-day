@@ -139,7 +139,11 @@ import platform.Foundation.NSNotificationCenter
 import kotlin.time.Clock
 import shiguangschedule.shared.generated.resources.*
 
-private data class AgendaEdit(val item: IosTodo?, val draft: IosTodoDraft, val children: List<String> = emptyList())
+private data class AgendaEdit(
+    val item: IosTodo?,
+    val draft: IosTodoDraft,
+    val recognition: RecognizedAgendaTodo? = null
+)
 
 internal data class IosOverviewActions(val onCourse: (String) -> Unit, val onBack: () -> Unit)
 
@@ -177,6 +181,8 @@ internal fun IosAgendaScreen(
     var notice by remember { mutableStateOf<String?>(null) }
     var inputText by remember { mutableStateOf<String?>(null) }
     var aiJob by remember { mutableStateOf<Job?>(null) }
+    var aiFailure by remember { mutableStateOf<String?>(null) }
+    var savingRecognition by remember { mutableStateOf(false) }
     var aiResults by remember { mutableStateOf(emptyList<RecognizedAgendaTodo>()) }
     var mergeTitle by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())) }
@@ -189,7 +195,7 @@ internal fun IosAgendaScreen(
     }
     fun extractAgenda(text: String? = null, image: androidx.compose.ui.graphics.ImageBitmap? = null) {
         if (aiJob != null) return
-        error = null
+        aiFailure = null
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val recognized = agendaAiClient.extract(IosAgendaAiPreferences.settings(), IosAgendaAiPreferences.key(),
@@ -199,9 +205,9 @@ internal fun IosAgendaScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: AgendaAiError) {
-                error = failure.message
+                aiFailure = failure.message
             } catch (_: Exception) {
-                error = "AI 识别失败，请检查图片、网络或接口设置。"
+                aiFailure = "请检查图片、网络或接口设置。"
             } finally {
                 aiJob = null
             }
@@ -566,18 +572,24 @@ internal fun IosAgendaScreen(
 
     editRequest?.let { request ->
         val item = request.item?.let { old -> data.todos.firstOrNull { it.id == old.id } ?: old }
-        IosAgendaEditor(item, request.draft, data.groups, today, initialChildren = request.children,
+        IosAgendaEditor(item, request.draft, data.groups, today, initialChildren = request.recognition?.children.orEmpty(),
             onCompleteChild = { id, checked -> change { store.completeChild(id, checked) } },
             onExtractText = { inputText = "" },
             onExtractImage = { photoPicker.pickImage() },
             onDismiss = { editRequest = null },
             onSendCalendar = request.item?.takeIf { it.dueDate != null }?.let { row -> { sendCalendar(listOf(row)) } },
             onSave = { draft, children, editScope ->
+                savingRecognition = request.recognition != null
                 editRequest = null
                 change {
-                    store.save(request.item?.id, draft, children, editScope)
-                    if (draft.reminder != null && !requestCourseNotificationPermission()) {
-                        error = "请在系统设置中允许通知。"
+                    try {
+                        store.save(request.item?.id, draft, children, editScope)
+                        request.recognition?.let { aiResults = aiResults - it }
+                        if (draft.reminder != null && !requestCourseNotificationPermission()) {
+                            error = "请在系统设置中允许通知。"
+                        }
+                    } finally {
+                        if (request.recognition != null) savingRecognition = false
                     }
                 }
             })
@@ -597,14 +609,19 @@ internal fun IosAgendaScreen(
             text = { Text("正在等待模型返回待办。") },
             confirmButton = { TextButton({ job.cancel() }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
     }
-    if (aiResults.isNotEmpty() && editRequest == null) {
+    aiFailure?.let { failure ->
+        AlertDialog(onDismissRequest = { aiFailure = null },
+            title = { Text(stringResource(Res.string.ios_agenda_ai_failure)) },
+            text = { Text(failure) },
+            confirmButton = { TextButton({ aiFailure = null }) { Text(stringResource(Res.string.ios_agenda_confirm)) } })
+    }
+    if (aiResults.isNotEmpty() && editRequest == null && !savingRecognition) {
         AlertDialog(onDismissRequest = { aiResults = emptyList() }, title = { Text(stringResource(Res.string.ios_agenda_check_recognition)) },
             text = {
                 Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
                     aiResults.forEach { result ->
                         TextButton(onClick = {
-                            aiResults = aiResults - result
-                            editRequest = AgendaEdit(null, result.draft, result.children)
+                            editRequest = AgendaEdit(null, result.draft, result)
                         }) {
                             Text(listOfNotNull(result.draft.title, result.draft.dueDate,
                                 result.draft.startTime, result.draft.location.takeIf(String::isNotBlank)).joinToString(" · "))

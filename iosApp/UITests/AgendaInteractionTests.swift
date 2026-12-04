@@ -5,7 +5,7 @@ final class AgendaInteractionTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testAgendaNavigationAndAnimatedEditor() {
+    func testAgendaNavigationAndAnimatedEditor() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
@@ -50,8 +50,10 @@ final class AgendaInteractionTests: XCTestCase {
         XCTAssertTrue(collapse.waitForNonExistence(timeout: 10))
         element("今天", in: app).tap()
         titleField.tap()
+        dismissKeyboardIntroduction(in: app)
         let title = "CI task " + String(UUID().uuidString.prefix(8))
         app.typeText(title)
+        dismissKeyboardIntroduction(in: app)
         element("完成", in: app).tap()
         XCTAssertTrue(heading.waitForNonExistence(timeout: 10))
         XCTAssertTrue(element(title, in: app).waitForExistence(timeout: 10))
@@ -63,7 +65,7 @@ final class AgendaInteractionTests: XCTestCase {
         let now = Date()
         let calendar = Calendar(identifier: .gregorian)
         let offset = calendar.component(.weekday, from: now) == 1 ? -1 : 1
-        let alternateDate = try! XCTUnwrap(calendar.date(byAdding: .day, value: offset, to: now))
+        let alternateDate = try XCTUnwrap(calendar.date(byAdding: .day, value: offset, to: now))
         let formatter = DateFormatter()
         formatter.calendar = calendar
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -79,6 +81,14 @@ final class AgendaInteractionTests: XCTestCase {
         recordScreenshot("overview-todo-details", app)
         element("取消", "Cancel", in: app).tap()
         XCTAssertTrue(element(title, in: app).waitForExistence(timeout: 10))
+    }
+
+    private func dismissKeyboardIntroduction(in app: XCUIApplication) {
+        let button = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续", "繼續"])).firstMatch
+        if button.waitForExistence(timeout: 3) {
+            button.tap()
+            XCTAssertTrue(button.waitForNonExistence(timeout: 5))
+        }
     }
 
     private func element(_ labels: String..., in app: XCUIApplication) -> XCUIElement {

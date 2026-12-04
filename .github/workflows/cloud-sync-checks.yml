@@ -115,6 +115,20 @@ jobs:
             xcrun xcresulttool export attachments --path "$result" \
               --output-path "$RUNNER_TEMP/ios-logs/ui-screenshots"
           fi
+      - name: Stop the iOS simulator
+        if: always()
+        run: xcrun simctl shutdown booted || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-reports
+          path: |
+            shared/build/test-results/iosSimulatorArm64Test/
+            shared/build/reports/tests/iosSimulatorArm64Test/
+            ${{ runner.temp }}/ios-logs/
+            ${{ runner.temp }}/ios-zh-Hans.png
+            ${{ runner.temp }}/ios-zh-Hans-dark.png
+            ${{ runner.temp }}/ios-widget-add-link.png
       - name: Package unsigned iOS device build
         id: ios-device-build
         if: ${{ !cancelled() && steps.ios-core-tests.outcome == 'success' }}
@@ -144,20 +158,13 @@ jobs:
           name: ios-unsigned-ipa
           path: ${{ runner.temp }}/chicken-day-ios-unsigned.ipa
           if-no-files-found: error
-      - name: Stop the iOS simulator
-        if: always()
-        run: xcrun simctl shutdown booted || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-reports
-          path: |
-            shared/build/test-results/iosSimulatorArm64Test/
-            shared/build/reports/tests/iosSimulatorArm64Test/
-            ${{ runner.temp }}/ios-logs/
-            ${{ runner.temp }}/ios-zh-Hans.png
-            ${{ runner.temp }}/ios-zh-Hans-dark.png
-            ${{ runner.temp }}/ios-widget-add-link.png
+          name: ios-device-build-log
+          path: ${{ runner.temp }}/ios-logs/device-build.log
+          if-no-files-found: ignore
+
 
   supabase:
     runs-on: ubuntu-latest

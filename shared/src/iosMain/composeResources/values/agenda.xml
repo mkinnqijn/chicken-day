@@ -64,4 +64,5 @@
     <string name="ios_agenda_repeat_weekly">每周</string>
     <string name="ios_agenda_repeat_monthly">每月</string>
     <string name="ios_agenda_repeat_yearly">每年</string>
+    <string name="ios_agenda_ai_failure">AI 识别失败</string>
 </resources>
