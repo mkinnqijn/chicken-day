@@ -8,6 +8,8 @@ import com.xingheyuzhuan.shiguangschedule.tool.IcsExportTool
 import com.xingheyuzhuan.shiguangschedule.ui.formatCourseNameForDisplay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -32,6 +34,8 @@ import shiguangschedule.shared.generated.resources.notification_title_course_ale
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 import kotlin.time.Clock
+
+internal val iosNotificationQueueLock = Mutex()
 
 private const val COURSE_REMINDER_PREFIX = "course-reminder-"
 
@@ -66,7 +70,7 @@ internal class IosCourseNotificationScheduler(
 
     // Run by the serial iOS synchronization receiver so changed settings cannot
     // interleave two rebuilds of the same system queue.
-    suspend fun rebuildNotifications() {
+    suspend fun rebuildNotifications() = iosNotificationQueueLock.withLock {
         val pending = pendingRequests()
         val courseRequests = pending.filter { it.identifier.startsWith(COURSE_REMINDER_PREFIX) }
         val settings = appSettingsRepository.getAppSettingsOnce()
@@ -76,7 +80,7 @@ internal class IosCourseNotificationScheduler(
         val semesterStart = config?.semesterStartDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         if (config == null || semesterStart == null || !isAuthorized()) {
             removeObsolete(courseRequests, emptySet())
-            return
+            return@withLock
         }
 
         val now = Clock.System.now()

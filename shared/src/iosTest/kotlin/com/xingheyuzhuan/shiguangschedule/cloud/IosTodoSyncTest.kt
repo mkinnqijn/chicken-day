@@ -45,6 +45,15 @@ class IosTodoSyncTest {
             assertEquals(null, exception.rule)
             assertEquals(original.rule, next.rule)
             assertEquals("2026-12-02", next.dueDate)
+
+            val recovered = IosTodoStore((dir / "recovered.sqlite").toString())
+            assertEquals(2, IosAgendaBackup(recovered).restore(IosAgendaBackup(store).export()))
+            val restoredException = recovered.snapshot.value.todos.single { it.title == "仅此条改名" }
+            val restoredSeries = recovered.snapshot.value.todos.single { it.title == "系列原名" }
+            assertEquals(null, restoredException.rule)
+            assertEquals(restoredSeries.seriesId, restoredException.seriesId)
+            assertEquals("2026-12-01", restoredException.occurrenceDate)
+
             store.save(next.id, next.draft.copy(title = "整个系列改名"), repeatScope = RepeatEditScope.EntireSeries)
             assertEquals(setOf("仅此条改名", "整个系列改名"), store.snapshot.value.todos.map { it.title }.toSet())
         } finally {

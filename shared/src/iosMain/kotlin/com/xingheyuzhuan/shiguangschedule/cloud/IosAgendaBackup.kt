@@ -67,6 +67,7 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
             }
 
             val rulesById = rules.associateBy { requireNotNull(it["id"] as? String) }
+            val sourceSeries = rules.mapNotNull { it["seriesId"] as? String }.toSet()
             val newRuleIds = mutableMapOf<String, String>()
             val newSeriesIds = mutableMapOf<String, String>()
             val mappedTasks = mutableMapOf<Long, Long>()
@@ -75,11 +76,12 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
             if (skipDuplicates) {
                 for (row in tasks) {
                     val previous = known[row.fingerprint()] ?: continue
-                    val oldRule = (row["repeatRuleId"] as? String)?.let(rulesById::get) ?: continue
+                    val previousSeries = previous["seriesId"] as? String ?: continue
+                    val oldSeries = (row["seriesId"] as? String)?.takeIf(sourceSeries::contains) ?: continue
+                    newSeriesIds.getOrPut(oldSeries) { previousSeries }
+                    val oldRule = (row["repeatRuleId"] as? String)?.takeIf(rulesById::containsKey) ?: continue
                     val existingRule = previous["repeatRuleId"] as? String ?: continue
-                    val existingSeries = previous["seriesId"] as? String ?: continue
-                    newSeriesIds.getOrPut(oldRule["seriesId"] as String) { existingSeries }
-                    newRuleIds.getOrPut(oldRule["id"] as String) { existingRule }
+                    newRuleIds.getOrPut(oldRule) { existingRule }
                 }
             }
             for (row in tasks) {
@@ -104,16 +106,19 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
                     }
                     id to series
                 }
+                val series = attachedRule?.second ?: (row["seriesId"] as? String)
+                    ?.takeIf { it in sourceSeries && row["occurrenceDate"] is String }
+                    ?.let { oldSeries -> newSeriesIds.getOrPut(oldSeries) { Uuid.random().toString() } }
                 val newId = database.insert("todo_items", row - "id" + mapOf(
                     "isCompleted" to (row["isCompleted"] ?: 0L), "isPinned" to (row["isPinned"] ?: 0L),
                     "flag" to (row["flag"] ?: 0L), "notes" to (row["notes"] ?: ""), "location" to (row["location"] ?: ""),
                     "groupId" to (row["groupId"] as? Long)?.let(mappedGroups::get), "repeatRuleId" to attachedRule?.first,
-                    "seriesId" to attachedRule?.second, "occurrenceDate" to row["occurrenceDate"].takeIf { attachedRule != null },
+                    "seriesId" to series, "occurrenceDate" to row["occurrenceDate"].takeIf { series != null },
                     "generatedFromTodoId" to null, "reminderPersistent" to (row["reminderPersistent"] ?: 0L),
                     "reminderStrong" to (row["reminderStrong"] ?: 0L)
                 ))
                 mappedTasks[original] = newId
-                known[key] = mapOf("id" to newId, "repeatRuleId" to attachedRule?.first, "seriesId" to attachedRule?.second)
+                known[key] = mapOf("id" to newId, "repeatRuleId" to attachedRule?.first, "seriesId" to series)
                 newTasks.add(original)
                 (row["generatedFromTodoId"] as? Long)?.let { parents[newId] = it }
             }

@@ -2,7 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.agenda
 
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
-import kotlinx.coroutines.sync.Mutex
+import com.xingheyuzhuan.shiguangschedule.service.iosNotificationQueueLock
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDateTime
@@ -28,9 +28,8 @@ import kotlin.time.Duration.Companion.minutes
 
 internal class IosAgendaNotifications {
     private val center = UNUserNotificationCenter.currentNotificationCenter()
-    private val lock = Mutex()
 
-    suspend fun refresh(rows: List<IosTodo>) = lock.withLock {
+    suspend fun refresh(rows: List<IosTodo>) = iosNotificationQueueLock.withLock {
         val pending = pendingRequests()
         val previous = pending.filter { it.identifier.startsWith(agendaReminderPrefix) }
         val settings = notificationSettings()
@@ -64,7 +63,7 @@ internal class IosAgendaNotifications {
         scheduled.forEach { schedule(it, zone, timeSensitive && it in primary) }
     }
 
-    suspend fun snooze(todo: IosTodo) = lock.withLock {
+    suspend fun snooze(todo: IosTodo) = iosNotificationQueueLock.withLock {
         if (todo.completed || todo.deleted || todo.draft.reminder == null) return@withLock
         val settings = notificationSettings() ?: return@withLock
         if (settings.authorizationStatus != UNAuthorizationStatusAuthorized &&
@@ -114,7 +113,10 @@ internal class IosAgendaNotifications {
         val trigger = UNCalendarNotificationTrigger.triggerWithDateMatchingComponents(date, repeats = false)
         val request = UNNotificationRequest.requestWithIdentifier(identifier, content, trigger)
         suspendCoroutine { continuation ->
-            center.addNotificationRequest(request) { continuation.resume(Unit) }
+            center.addNotificationRequest(request) { error ->
+                if (error != null) println("Agenda notification scheduling failed: ${error.code}")
+                continuation.resume(Unit)
+            }
         }
     }
 
