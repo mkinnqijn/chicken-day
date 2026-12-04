@@ -478,8 +478,8 @@ internal fun DesktopAgendaScreen(
     }
     fun extract(action: suspend () -> List<EventItem>) {
         if (extractionJob != null) return
-        if (SettingsManager.recognitionUrl.isBlank() || SettingsManager.aiApiKey.isBlank()) {
-            extractionNotice = "请先在「设置 → 日程设置 → 待办识别 API」填写服务地址、模型和 API Key。"
+        if (SettingsManager.aiApiKey.isBlank()) {
+            extractionNotice = "请先在「设置 → 日程设置 → 待办识别 API」填写 API Key，并核对识别服务和模型。"
             return
         }
         val job = scope.launch(start = CoroutineStart.LAZY) {

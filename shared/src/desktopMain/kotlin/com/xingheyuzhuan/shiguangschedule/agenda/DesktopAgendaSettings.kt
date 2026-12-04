@@ -188,12 +188,20 @@ internal fun DesktopAgendaBackupReview(cloud: DesktopCloudSync, bytes: ByteArray
                 importing = true
                 scope.launch {
                     try {
-                        val count = cloud.exclusive {
+                        val (count, refreshed) = cloud.exclusive {
                             val imported = cloud.agendaBackup.restore(bytes, skipDuplicates)
-                            cloud.afterTodoEdit()
-                            imported
+                            val refreshed = try {
+                                cloud.afterTodoEdit()
+                                true
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                false
+                            }
+                            imported to refreshed
                         }
-                        close(if (count == 0) "文件中的待办已存在。" else "已导入 $count 项待办。")
+                        val result = if (count == 0) "文件中的待办已存在。" else "已导入 $count 项待办。"
+                        close(if (refreshed) result else "$result 日历导出失败。")
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {

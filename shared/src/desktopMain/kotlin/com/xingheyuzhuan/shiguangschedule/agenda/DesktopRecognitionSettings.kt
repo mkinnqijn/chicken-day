@@ -28,7 +28,7 @@ internal fun DesktopRecognitionSettings(close: () -> Unit) {
         title = { Text("待办识别 API") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("选择 API 识别时，文字或原图内容将发送到这里配置的服务。")
+                Text("选择 API 识别时，文字或图片将发送到这里配置的服务。留空地址时沿用默认服务。")
                 OutlinedTextField(address, { address = it }, label = { Text("HTTPS 服务地址") }, singleLine = true)
                 OutlinedTextField(textModel, { textModel = it }, label = { Text("文本模型") }, singleLine = true)
                 OutlinedTextField(imageModel, { imageModel = it }, label = { Text("图像模型") }, singleLine = true)
