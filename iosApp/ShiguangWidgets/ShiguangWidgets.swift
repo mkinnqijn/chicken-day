@@ -142,11 +142,10 @@ private struct TodoWidgetView: View {
     private var headerHeight: CGFloat { large ? 40 : 36 }
     private var headerGap: CGFloat { large ? 7 : 2 }
     private var sectionTitleHeight: CGFloat { large ? 20 : 17 }
-    private var rowHeight: CGFloat { large ? 46 : 34 }
     private let hideTouchTarget: CGFloat = 44
 
     private func height(for item: AgendaWidgetItem) -> CGFloat {
-        item.completionToken == nil ? rowHeight : max(rowHeight, hideTouchTarget)
+        CGFloat(item.rowHeight(large: large, compact: family == .systemSmall))
     }
 
     var body: some View {

@@ -25,6 +25,18 @@ struct AgendaWidgetItem: Decodable, Identifiable {
         self.location = location
     }
 
+    func rowHeight(large: Bool, compact: Bool) -> Double {
+        let base: Double = large ? 46 : 34
+        let hasLocation = location?.isEmpty == false
+        let metadataRows = compact
+            ? (hasLocation ? 1 : 0)
+            : (dueDate == endDate ? 0 : 1) + (startTime == nil ? 0 : 1) + (hasLocation ? 1 : 0)
+        let textHeight: Double = compact && hasLocation
+            ? 48
+            : Double(metadataRows) * (large ? 16 : 14) + Double(max(0, metadataRows - 1)) * 2 + 4
+        return max(base, textHeight, completionToken == nil ? 0 : 44)
+    }
+
     var completionToken: String? {
         guard completed, let completedAt, !completedAt.isEmpty else { return nil }
         return "\(id):\(completedAt)"

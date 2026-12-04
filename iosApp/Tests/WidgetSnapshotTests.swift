@@ -40,6 +40,12 @@ struct WidgetSnapshotTests {
         expect(sections.map { $0.items.map(\.id) } == [[2], [3, 5], [4]], "Agenda rows honor completion and overdue limits")
         let timed = AgendaWidgetItem(id: 7, title: "Due later", dueDate: "2026-11-30", endDate: "2026-11-30",
                                      startTime: "09:30", endTime: "10:00", completed: false, completedAt: nil)
+        let detailed = AgendaWidgetItem(id: 8, title: "Detailed", dueDate: "2026-11-29", endDate: "2026-12-02",
+                                      startTime: "09:30", endTime: "10:00", completed: false, completedAt: nil, location: "Library")
+        expect(detailed.rowHeight(large: false, compact: true) == 48, "Small row fits two title lines and location")
+        expect(detailed.rowHeight(large: false, compact: false) == 50, "Medium row fits three metadata lines")
+        expect(detailed.rowHeight(large: true, compact: false) == 56, "Large row fits larger metadata")
+        expect(payload.items[0].rowHeight(large: false, compact: false) == 34, "plain rows keep their original height")
         let transitions = AgendaWidgetSection.timelineDates(after: now, items: payload.items + [timed], calendar: calendar)
         expect(transitions == [now, date("2026-11-30T09:01:00Z"), date("2026-11-30T10:00:00Z"),
                                date("2026-12-01T00:00:00Z")], "Agenda refreshes at completion expiry, deadline and midnight")
