@@ -60,6 +60,20 @@ final class AgendaInteractionTests: XCTestCase {
         XCTAssertTrue(element("返回今天", "Return to today", in: app).waitForExistence(timeout: 10))
         XCTAssertTrue(element(title, in: app).waitForExistence(timeout: 10))
         recordScreenshot("overview", app)
+        let now = Date()
+        let calendar = Calendar(identifier: .gregorian)
+        let offset = calendar.component(.weekday, from: now) == 1 ? -1 : 1
+        let alternateDate = try! XCTUnwrap(calendar.date(byAdding: .day, value: offset, to: now))
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let otherDay = element(formatter.string(from: alternateDate), in: app)
+        XCTAssertTrue(otherDay.waitForExistence(timeout: 10))
+        otherDay.tap()
+        XCTAssertTrue(element(title, in: app).waitForNonExistence(timeout: 8))
+        element("返回今天", "Return to today", in: app).tap()
+        XCTAssertTrue(element(title, in: app).waitForExistence(timeout: 10))
         element(title, in: app).tap()
         XCTAssertTrue(element("待办详情", "To-do details", in: app).waitForExistence(timeout: 10))
         recordScreenshot("overview-todo-details", app)
