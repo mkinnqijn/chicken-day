@@ -119,6 +119,7 @@ import com.xingheyuzhuan.shiguangschedule.data.model.ScheduleGridStyle
 import com.xingheyuzhuan.shiguangschedule.ui.today.CalendarCourseCard
 import com.xingheyuzhuan.shiguangschedule.ui.theme.LocalIsDarkTheme
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.stringArrayResource
 import com.xingheyuzhuan.shiguangschedule.ui.today.CalendarCoursesViewModel
@@ -206,9 +207,9 @@ internal fun IosAgendaScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: AgendaAiError) {
-                aiFailure = failure.message
+                aiFailure = failure.status?.let { getString(failure.explanation, it) } ?: getString(failure.explanation)
             } catch (_: Exception) {
-                aiFailure = "请检查图片、网络或接口设置。"
+                aiFailure = getString(Res.string.ios_agenda_ai_retry)
             } finally {
                 aiJob = null
             }
@@ -249,7 +250,7 @@ internal fun IosAgendaScreen(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            error = "操作失败，请检查输入后重试。"
+            error = getString(Res.string.ios_agenda_operation_failed)
         }
     }
     fun change(update: suspend () -> Unit) { scope.launch { changeAndRefresh(update) } }
@@ -258,14 +259,14 @@ internal fun IosAgendaScreen(
             try {
                 val count = cloud.agendaCalendar.send(todos)
                 notice = when (count) {
-                    null -> "请在系统设置中允许访问日历。"
-                    0 -> "请选择有日期的待办。"
-                    else -> "已同步 $count 项至系统日历。"
+                    null -> getString(Res.string.ios_agenda_calendar_permission)
+                    0 -> getString(Res.string.ios_agenda_calendar_need_dates)
+                    else -> getString(Res.string.ios_agenda_calendar_exported, count)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                notice = "系统日历同步失败。"
+                notice = getString(Res.string.ios_agenda_calendar_failed)
             }
         }
     }
@@ -329,6 +330,7 @@ internal fun IosAgendaScreen(
     var lastSound by remember { mutableStateOf<kotlin.time.TimeMark?>(null) }
     val incompleteCount = remember(displayed) { displayed.count { !it.completed } }
     LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress) openSwipe = null }
+    val retryFailed = stringResource(Res.string.ios_agenda_retry_failed)
     val homeCard: @Composable LazyItemScope.(IosTodo) -> Unit = { row ->
         val preview = cloud.completion.previewCheckmarks[row.id]
         val rendered = if (preview == null || preview == row.completed) row else row.copy(completed = preview)
@@ -347,7 +349,7 @@ internal fun IosAgendaScreen(
                         if (incompleteCount == 1 && center.isSpecified) burst = AgendaBurst(center)
                     }
                     cloud.completion.update(row.id, state, delayed = overview == null && !row.completed) {
-                        error = "操作失败，请重试。"
+                        error = retryFailed
                     }
                 },
                 onDelete = {
@@ -398,20 +400,20 @@ internal fun IosAgendaScreen(
                 ) {
                     when {
                         selecting -> {
-                            AgendaIconButton(Res.drawable.agenda_cross, "退出选择模式", { selected = null }, background = actionBackground)
-                            Text("已选 ${selectedRows.size} 项", color = color.onSurface)
-                            AgendaIconButton(Res.drawable.agenda_square_dashed, "全选", {
+                            AgendaIconButton(Res.drawable.agenda_cross, stringResource(Res.string.ios_agenda_select_exit), { selected = null }, background = actionBackground)
+                            Text(stringResource(Res.string.ios_agenda_selected_count, selectedRows.size), color = color.onSurface)
+                            AgendaIconButton(Res.drawable.agenda_square_dashed, stringResource(Res.string.ios_agenda_select_all), {
                                 selected = if (selectedRows.size == displayed.size) emptySet() else displayed.map(IosTodo::id).toSet()
                             }, background = actionBackground)
                         }
                         showTrash -> {
-                            AgendaIconButton(Res.drawable.agenda_cross, "返回日程", { showTrash = false }, background = actionBackground)
+                            AgendaIconButton(Res.drawable.agenda_cross, stringResource(Res.string.ios_agenda_back_to_agenda), { showTrash = false }, background = actionBackground)
                             Text(stringResource(Res.string.ios_agenda_recently_deleted), color = color.onSurface, style = MaterialTheme.typography.titleLarge)
-                            AgendaIconButton(Res.drawable.agenda_square_dashed, "选择待办", { selected = emptySet() }, background = actionBackground)
+                            AgendaIconButton(Res.drawable.agenda_square_dashed, stringResource(Res.string.ios_agenda_select_todos), { selected = emptySet() }, background = actionBackground)
                         }
                         overview != null -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                AgendaIconButton(Res.drawable.agenda_back, "返回", overview.onBack,
+                                AgendaIconButton(Res.drawable.agenda_back, stringResource(Res.string.ios_agenda_back), overview.onBack,
                                     modifier = Modifier.rotate(180f), background = actionBackground)
                                 val todayLabel = stringResource(Res.string.agenda_overview_today)
                                 Text(monthNames[month.monthNumber - 1], Modifier.clickable(role = Role.Button) {
@@ -421,26 +423,26 @@ internal fun IosAgendaScreen(
                                     .padding(horizontal = 12.dp), color = color.onSurface,
                                     fontSize = 20.sp, fontWeight = FontWeight.Medium)
                             }
-                            AgendaIconButton(Res.drawable.agenda_add_large, "添加新待办事项", ::openNew, background = actionBackground)
+                            AgendaIconButton(Res.drawable.agenda_add_large, stringResource(Res.string.ios_agenda_add_todo), ::openNew, background = actionBackground)
                         }
                         else -> {
                             Box {
                                 Row(Modifier.background(actionBackground, CircleShape)) {
                                     Box(Modifier.width(48.dp * searchIconWidth.coerceAtLeast(0f)).clipToBounds()
                                         .wrapContentWidth(Alignment.End, unbounded = true).graphicsLayer { alpha = searchIconWidth }) {
-                                        AgendaIconButton(Res.drawable.agenda_magnifying_glass, "在全部待办事项中搜索", {
+                                        AgendaIconButton(Res.drawable.agenda_magnifying_glass, stringResource(Res.string.ios_agenda_search), {
                                             openSwipe = null
                                             searching = true
                                         })
                                     }
-                                    AgendaIconButton(Res.drawable.agenda_sort, "排序", { showMenu = true })
+                                    AgendaIconButton(Res.drawable.agenda_sort, stringResource(Res.string.ios_agenda_sort), { showMenu = true })
                                 }
                                 AgendaSortPopup(showMenu, sort, descending,
                                     { cloud.agendaPreferences.setSort(it) }, { cloud.agendaPreferences.setDescending(it) },
                                     { showMenu = false })
                             }
                             Box {
-                                AgendaIconButton(Res.drawable.agenda_add_large, "添加新待办事项", ::openNew, background = actionBackground)
+                                AgendaIconButton(Res.drawable.agenda_add_large, stringResource(Res.string.ios_agenda_add_todo), ::openNew, background = actionBackground)
                             }
                         }
                     }
@@ -489,7 +491,7 @@ internal fun IosAgendaScreen(
                             }
                         }
                         deletedGroups.forEach { (deletedOn, rows) ->
-                            item("trash-date/$deletedOn") { AgendaSectionHeader(deletedOn?.let { "删除日期 $it" } ?: "最近删除") }
+                            item("trash-date/$deletedOn") { AgendaSectionHeader(deletedOn?.let { stringResource(Res.string.ios_agenda_deleted_on, it) } ?: stringResource(Res.string.ios_agenda_recently_deleted)) }
                             items(rows, key = { it.id }) { homeCard(it) }
                         }
                     }
@@ -529,19 +531,19 @@ internal fun IosAgendaScreen(
                         if (pinned.isNotEmpty()) {
                             item("pinned") {
                                 Box(Modifier.animateItem(placementSpec = agendaSpring(300, .1f))) {
-                                    AgendaSectionHeader("置顶", showPinned) { showPinned = !showPinned
+                                    AgendaSectionHeader(stringResource(Res.string.ios_agenda_pinned), showPinned) { showPinned = !showPinned
                                 }
                             } }
                             if (showPinned) items(pinned, key = { it.id }) { homeCard(it) }
                         }
                         if (pinned.isNotEmpty() && incomplete.isNotEmpty()) item("incomplete") {
-                            Box(Modifier.animateItem(placementSpec = agendaSpring(300, .1f))) { AgendaSectionHeader("未完成") }
+                            Box(Modifier.animateItem(placementSpec = agendaSpring(300, .1f))) { AgendaSectionHeader(stringResource(Res.string.ios_agenda_uncompleted)) }
                         }
                         items(incomplete, key = { it.id }) { homeCard(it) }
                         if (completed.isNotEmpty()) {
                             item("completed") {
                                 Box(Modifier.animateItem(placementSpec = agendaSpring(300, .1f))) {
-                                    AgendaSectionHeader("已完成", showCompleted) { showCompleted = !showCompleted
+                                    AgendaSectionHeader(stringResource(Res.string.ios_agenda_completed), showCompleted) { showCompleted = !showCompleted
                                 }
                             } }
                             if (showCompleted) items(completed, key = { it.id }) { homeCard(it) }
@@ -587,7 +589,7 @@ internal fun IosAgendaScreen(
                         store.save(request.item?.id, draft, children, editScope)
                         request.recognition?.let { aiResults = aiResults - it }
                         if (draft.reminder != null && !requestCourseNotificationPermission()) {
-                            error = "请在系统设置中允许通知。"
+                            error = getString(Res.string.ios_agenda_notification_permission)
                         }
                     } finally {
                         if (request.recognition != null) savingRecognition = false
@@ -597,17 +599,17 @@ internal fun IosAgendaScreen(
     }
     inputText?.let { text ->
         AlertDialog(onDismissRequest = { inputText = null }, title = { Text(stringResource(Res.string.ios_agenda_extract_text)) }, text = {
-            OutlinedTextField(text, { inputText = it }, label = { Text("粘贴待办文字") }, maxLines = 8)
+            OutlinedTextField(text, { inputText = it }, label = { Text(stringResource(Res.string.ios_agenda_paste_text)) }, maxLines = 8)
         }, confirmButton = {
             TextButton(enabled = text.isNotBlank(), onClick = {
                 inputText = null
                 extractAgenda(text = text)
-            }) { Text("提取") }
+            }) { Text(stringResource(Res.string.ios_agenda_extract)) }
         }, dismissButton = { TextButton({ inputText = null }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
     }
     aiJob?.let { job ->
         AlertDialog(onDismissRequest = { job.cancel() }, title = { Text(stringResource(Res.string.ios_agenda_extracting)) },
-            text = { Text("正在等待模型返回待办。") },
+            text = { Text(stringResource(Res.string.ios_agenda_await_ai)) },
             confirmButton = { TextButton({ job.cancel() }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
     }
     aiFailure?.let { failure ->
@@ -633,32 +635,32 @@ internal fun IosAgendaScreen(
             confirmButton = { TextButton({ aiResults = emptyList() }) { Text(stringResource(Res.string.ios_agenda_close)) } })
     }
     mergeTitle?.let { title ->
-        AlertDialog(onDismissRequest = { mergeTitle = null }, title = { Text("合并为子待办") }, text = {
+        AlertDialog(onDismissRequest = { mergeTitle = null }, title = { Text(stringResource(Res.string.ios_agenda_merge_todos)) }, text = {
             Column {
-                OutlinedTextField(title, { mergeTitle = it }, label = { Text("新待办标题") }, singleLine = true)
-                Text("原待办会移到最近删除，仍可恢复。")
+                OutlinedTextField(title, { mergeTitle = it }, label = { Text(stringResource(Res.string.ios_agenda_merge_title)) }, singleLine = true)
+                Text(stringResource(Res.string.ios_agenda_merge_recoverable))
             }
         }, confirmButton = {
             TextButton(enabled = title.isNotBlank() && selectedRows.size > 1, onClick = {
                 change { store.merge(selectedRows.map(IosTodo::id), title) }
                 mergeTitle = null
                 selected = null
-            }) { Text("合并") }
+            }) { Text(stringResource(Res.string.ios_agenda_merge)) }
         }, dismissButton = { TextButton({ mergeTitle = null }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
     }
     if (askingDelete.isNotEmpty()) {
         val rows = askingDelete
         val repeating = rows.singleOrNull()?.takeIf { !it.deleted && it.ruleId != null }
         AlertDialog(onDismissRequest = { askingDelete = emptyList() },
-            title = { Text(if (rows.all(IosTodo::deleted)) "彻底删除待办" else "删除待办") },
+            title = { Text(if (rows.all(IosTodo::deleted)) stringResource(Res.string.ios_agenda_delete_permanently) else stringResource(Res.string.ios_agenda_delete_todos)) },
             text = {
                 Column {
-                    Text(if (rows.size == 1) rows.single().title else "删除已选择的 ${rows.size} 项待办？")
+                    Text(if (rows.size == 1) rows.single().title else stringResource(Res.string.ios_agenda_delete_selected, rows.size))
                     if (repeating != null) TextButton({
                         askingDelete = emptyList()
                         selected = null
                         change { store.deleteSeries(repeating.id) }
-                    }) { Text("删除整个重复系列") }
+                    }) { Text(stringResource(Res.string.ios_agenda_delete_series)) }
                 }
             },
             confirmButton = { TextButton({
@@ -907,21 +909,21 @@ private fun AgendaGroupEditor(
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
-                AgendaIconButton(Res.drawable.agenda_cross, "关闭分组", { close(dismiss) }, background = color.surface)
+                AgendaIconButton(Res.drawable.agenda_cross, stringResource(Res.string.ios_agenda_group_close), { close(dismiss) }, background = color.surface)
                 Text(stringResource(Res.string.ios_agenda_groups), style = MaterialTheme.typography.titleLarge)
-                AgendaIconButton(Res.drawable.agenda_folder_plus, "新建分组", {
+                AgendaIconButton(Res.drawable.agenda_folder_plus, stringResource(Res.string.ios_agenda_group_add), {
                     group = null
                     name = ""
                     editing = true
                 }, background = color.surface)
             }
             Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = color.surface)) {
-                AgendaMenuRow("全部       ${todos.size}", Res.drawable.agenda_folder, currentFilter == null) { close { onFilter(null) } }
-                AgendaMenuRow("未分组       ${counts[null] ?: 0}", Res.drawable.agenda_folder, currentFilter == 0L) { close { onFilter(0L) } }
+                AgendaMenuRow(stringResource(Res.string.ios_agenda_group_count, stringResource(Res.string.ios_agenda_all_groups), todos.size), Res.drawable.agenda_folder, currentFilter == null) { close { onFilter(null) } }
+                AgendaMenuRow(stringResource(Res.string.ios_agenda_group_count, stringResource(Res.string.ios_agenda_ungrouped), counts[null] ?: 0), Res.drawable.agenda_folder, currentFilter == 0L) { close { onFilter(0L) } }
             }
             Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = color.surface)) {
                 val trash = stringResource(Res.string.ios_agenda_recently_deleted)
-                AgendaMenuRow("$trash       $deletedCount", Res.drawable.agenda_trash, onClick = { close(onTrash) })
+                AgendaMenuRow(stringResource(Res.string.ios_agenda_group_count, trash, deletedCount), Res.drawable.agenda_trash, onClick = { close(onTrash) })
             }
             for ((index, entry) in ordered.withIndex()) key(entry.id) {
                 val dragging = dragId == entry.id
@@ -930,12 +932,13 @@ private fun AgendaGroupEditor(
                 }, colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = color.surface)) {
                     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            AgendaMenuRow("${entry.name}       ${counts[entry.id] ?: 0}", Res.drawable.agenda_folder,
+                            AgendaMenuRow(stringResource(Res.string.ios_agenda_group_count, entry.name, counts[entry.id] ?: 0), Res.drawable.agenda_folder,
                                 currentFilter == entry.id) { close { onFilter(entry.id) } }
                         }
                         var handleTop by remember { mutableFloatStateOf(0f) }
+                        val dragLabel = stringResource(Res.string.ios_agenda_group_drag, entry.name)
                         Box(Modifier.size(40.dp, 48.dp).onGloballyPositioned { handleTop = it.positionInRoot().y }
-                            .semantics { contentDescription = "拖动排序 ${entry.name}" }
+                            .semantics { contentDescription = dragLabel }
                             .pointerInput(entry.id, rowStride) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { point ->
@@ -961,7 +964,7 @@ private fun AgendaGroupEditor(
                                 }
                             }, contentAlignment = Alignment.Center) { Text("≡", color = color.onSurfaceVariant, fontSize = 24.sp) }
                         Box {
-                            AgendaIconButton(Res.drawable.agenda_ellipsis, "管理 ${entry.name}", { actionsFor = entry.id })
+                            AgendaIconButton(Res.drawable.agenda_ellipsis, stringResource(Res.string.ios_agenda_group_manage, entry.name), { actionsFor = entry.id })
                             DropdownMenu(actionsFor == entry.id, { actionsFor = null }) {
                                 DropdownMenuItem(text = { Text(stringResource(Res.string.ios_agenda_rename)) }, onClick = {
                                     actionsFor = null
@@ -990,8 +993,8 @@ private fun AgendaGroupEditor(
     }
     if (editing) AlertDialog(
         onDismissRequest = { editing = false },
-        title = { Text(if (group == null) "新建分组" else "重命名") },
-        text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("分组名称") }) },
+        title = { Text(if (group == null) stringResource(Res.string.ios_agenda_group_add) else stringResource(Res.string.ios_agenda_rename)) },
+        text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(Res.string.ios_agenda_group_name)) }) },
         confirmButton = {
             TextButton(
                 enabled = name.isNotBlank() && groups.none { it.id != group?.id && it.name == name.trim() },
@@ -1003,7 +1006,7 @@ private fun AgendaGroupEditor(
     deleting?.let { entry ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("删除分组") },
+            title = { Text(stringResource(Res.string.ios_agenda_group_delete)) },
             text = { Text(entry.name) },
             confirmButton = { TextButton({ delete(entry.id); deleting = null }) { Text(stringResource(Res.string.ios_agenda_remove)) } },
             dismissButton = { TextButton({ deleting = null }) { Text(stringResource(Res.string.ios_agenda_cancel)) } }

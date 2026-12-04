@@ -1,6 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
 import shiguangschedule.shared.generated.resources.*
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -68,7 +69,7 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                notice = "导入失败，请选择有效的待办 JSON 备份。"
+                notice = getString(Res.string.ios_agenda_invalid_backup)
             } finally {
                 busy = false
             }
@@ -78,30 +79,30 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
         Column(Modifier.padding(8.dp)) {
             Text(stringResource(Res.string.ios_agenda_agenda_settings), style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            AgendaSettingToggle("完成待办事项时播放提示音", preference.completionSound, cloud.agendaPreferences::setCompletionSound)
-            AgendaSettingToggle("到期标记", preference.markToday, cloud.agendaPreferences::setMarkToday)
-            AgendaSettingToggle("逾期标记", preference.markOverdue, cloud.agendaPreferences::setMarkOverdue)
-            AgendaSettingToggle("自动添加到系统日历", automatic) { enabled ->
+            AgendaSettingToggle(stringResource(Res.string.ios_agenda_completion_sound), preference.completionSound, cloud.agendaPreferences::setCompletionSound)
+            AgendaSettingToggle(stringResource(Res.string.ios_agenda_mark_due), preference.markToday, cloud.agendaPreferences::setMarkToday)
+            AgendaSettingToggle(stringResource(Res.string.ios_agenda_mark_overdue), preference.markOverdue, cloud.agendaPreferences::setMarkOverdue)
+            AgendaSettingToggle(stringResource(Res.string.ios_agenda_calendar_automatic), automatic) { enabled ->
                 scope.launch {
                     if (cloud.agendaCalendar.setAutomatic(enabled)) {
                         automatic = enabled
                         if (enabled) cloud.afterTodoEdit()
-                    } else notice = "请在系统设置中允许访问日历。"
+                    } else notice = getString(Res.string.ios_agenda_calendar_permission)
                 }
             }
-            AgendaSettingToggle("小组件显示逾期任务", widget.showOverdue) { enabled ->
+            AgendaSettingToggle(stringResource(Res.string.ios_agenda_widget_overdue), widget.showOverdue) { enabled ->
                 widget = widget.copy(showOverdue = enabled)
                 cloud.todoWidget.setWidgetPreferences(widget)
                 scope.launch { cloud.todoWidget.export(cloud.todos.snapshot.value.visibleTodos()) }
             }
             ListItem(
-                headlineContent = { Text("小组件逾期待办数量", color = if (widget.showOverdue) colors.onSurface else colors.onSurfaceVariant) },
+                headlineContent = { Text(stringResource(Res.string.ios_agenda_widget_overdue_limit), color = if (widget.showOverdue) colors.onSurface else colors.onSurfaceVariant) },
                 trailingContent = {
                     Box {
-                        Text("${widget.overdueLimit} 项", color = colors.onSurfaceVariant)
+                        Text(stringResource(Res.string.ios_agenda_item_count, widget.overdueLimit), color = colors.onSurfaceVariant)
                         DropdownMenu(widgetOptions, { widgetOptions = false }) {
                             for (count in 1..8) {
-                                DropdownMenuItem(text = { Text(if (count == widget.overdueLimit) "✓  $count 项" else "$count 项") },
+                                DropdownMenuItem(text = { Text((if (count == widget.overdueLimit) "✓  " else "") + stringResource(Res.string.ios_agenda_item_count, count)) },
                                     onClick = {
                                         widgetOptions = false
                                         widget = widget.copy(overdueLimit = count)
@@ -132,10 +133,10 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
         val dismiss = { if (!busy) pendingImport = null }
         AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(Res.string.ios_agenda_import_preview)) }, text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                Text("${preview.todoCount} 项待办 · ${preview.childCount} 项子待办 · ${preview.groupCount} 个分组 · ${preview.ruleCount} 条重复规则")
-                if (preview.duplicateCount > 0) Text("发现 ${preview.duplicateCount} 项重复待办")
+                Text(stringResource(Res.string.ios_agenda_backup_counts, preview.todoCount, preview.childCount, preview.groupCount, preview.ruleCount))
+                if (preview.duplicateCount > 0) Text(stringResource(Res.string.ios_agenda_backup_duplicates, preview.duplicateCount))
                 preview.titles.forEach { Text(it, maxLines = 1) }
-                if (preview.todoCount > preview.titles.size) Text("另有 ${preview.todoCount - preview.titles.size} 项")
+                if (preview.todoCount > preview.titles.size) Text(stringResource(Res.string.ios_agenda_backup_more, preview.todoCount - preview.titles.size))
                 Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { skipDuplicates = true },
                     verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(skipDuplicates, null, modifier = Modifier.padding(12.dp))
@@ -154,11 +155,11 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
                     try {
                         val count = cloud.agendaBackup.restore(bytes, skipDuplicates)
                         cloud.afterTodoEdit()
-                        notice = if (count == 0) "文件中的待办已存在。" else "已导入 $count 项待办。"
+                        notice = if (count == 0) getString(Res.string.ios_agenda_backup_all_existing) else getString(Res.string.ios_agenda_backup_imported, count)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        notice = "导入失败，待办未写入。"
+                        notice = getString(Res.string.ios_agenda_backup_failed)
                     } finally {
                         pendingImport = null
                         busy = false
@@ -181,14 +182,14 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        notice = "导出待办备份失败。"
+                        notice = getString(Res.string.ios_agenda_backup_export_failed)
                     } finally {
                         busy = false
                     }
                 } }) { Text(stringResource(Res.string.ios_agenda_export_backup)) }
             }
         },
-        confirmButton = { TextButton({ backupOptions = false }) { Text("完成") } }
+        confirmButton = { TextButton({ backupOptions = false }) { Text(stringResource(Res.string.ios_agenda_done)) } }
     )
 }
 
@@ -208,31 +209,34 @@ private fun AgendaAiSettingsDialog(dismiss: () -> Unit) {
     var key by remember { mutableStateOf("") }
     var keyExists by remember { mutableStateOf(IosAgendaAiPreferences.key() != null) }
     var failure by remember { mutableStateOf<String?>(null) }
+    val ai_delete_key_failed = stringResource(Res.string.ios_agenda_ai_delete_key_failed)
+    val ai_bad_url = stringResource(Res.string.ios_agenda_ai_bad_url)
+    val ai_save_key_failed = stringResource(Res.string.ios_agenda_ai_save_key_failed)
     AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(Res.string.ios_agenda_ai_settings)) }, text = {
         Column {
-            Text("识别时，选择的图片或输入的文字会发送到此接口。")
+            Text(stringResource(Res.string.ios_agenda_ai_data_destination))
             OutlinedTextField(settings.address, { settings = settings.copy(address = it) },
                 label = { Text(stringResource(Res.string.ios_agenda_ai_endpoint)) }, singleLine = true)
             OutlinedTextField(settings.textModel, { settings = settings.copy(textModel = it) },
                 label = { Text(stringResource(Res.string.ios_agenda_ai_text_model)) }, singleLine = true)
             OutlinedTextField(settings.imageModel, { settings = settings.copy(imageModel = it) },
                 label = { Text(stringResource(Res.string.ios_agenda_ai_image_model)) }, singleLine = true)
-            OutlinedTextField(key, { key = it }, label = { Text(if (keyExists) "更换 API Key" else "API Key") },
+            OutlinedTextField(key, { key = it }, label = { Text(if (keyExists) stringResource(Res.string.ios_agenda_ai_replace_key) else "API Key") },
                 singleLine = true, visualTransformation = PasswordVisualTransformation())
             if (keyExists) TextButton(onClick = {
                 runCatching { IosAgendaAiPreferences.save(IosAgendaAiPreferences.settings(), "") }
                     .onSuccess { keyExists = false; key = "" }
-                    .onFailure { failure = "无法删除钥匙串中的 API Key。" }
-            }) { Text("清除已保存的 API Key") }
+                    .onFailure { failure = ai_delete_key_failed }
+            }) { Text(stringResource(Res.string.ios_agenda_ai_clear_key)) }
             failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }, confirmButton = {
         TextButton(onClick = {
             if (settings.address.isNotBlank() && settings.endpoint() == null) {
-                failure = "请输入有效的 HTTPS 接口地址。"
+                failure = ai_bad_url
             } else runCatching { IosAgendaAiPreferences.save(settings, key.takeIf(String::isNotBlank)) }
                 .onSuccess { key = ""; dismiss() }
-                .onFailure { failure = "无法保存 API Key，请检查钥匙串权限。" }
+                .onFailure { failure = ai_save_key_failed }
         }) { Text(stringResource(Res.string.ios_agenda_save)) }
     }, dismissButton = { TextButton(dismiss) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
 }

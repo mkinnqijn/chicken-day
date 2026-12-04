@@ -23,9 +23,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.serialization.json.*
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import platform.Foundation.NSUserDefaults
+import shiguangschedule.shared.generated.resources.*
 import kotlin.io.encoding.Base64
 
 internal data class AgendaAiSettings(
@@ -65,7 +67,7 @@ internal object IosAgendaAiPreferences {
 }
 
 internal data class RecognizedAgendaTodo(val draft: IosTodoDraft, val children: List<String>)
-internal class AgendaAiError(message: String) : Exception(message)
+internal class AgendaAiError(val explanation: StringResource, val status: Int? = null) : Exception()
 
 internal val agendaAiClient by lazy {
     AgendaAiClient(HttpClient(Darwin) {
@@ -102,10 +104,10 @@ internal class AgendaAiClient(private val client: HttpClient) {
         now: LocalDateTime,
         groups: List<IosAgendaGroup>
     ): List<RecognizedAgendaTodo> {
-        val endpoint = settings.endpoint() ?: throw AgendaAiError("请在日程设置中填写有效的 HTTPS 接口地址。")
+        val endpoint = settings.endpoint() ?: throw AgendaAiError(Res.string.ios_agenda_ai_endpoint_missing)
         val model = (if (imageDataUrl == null) settings.textModel else settings.imageModel).trim()
         if (model.isBlank() || key.isNullOrBlank()) {
-            throw AgendaAiError("请在日程设置中填写对应的模型和 API Key。")
+            throw AgendaAiError(Res.string.ios_agenda_ai_model_or_key_missing)
         }
         val instruction = """
             当前本地时间 $now。请从用户提供的文字或图片中提取待办事项。
@@ -139,12 +141,12 @@ internal class AgendaAiClient(private val client: HttpClient) {
             bearerAuth(key)
             setBody(request.toString())
         }
-        if (response.status.value !in 200..299) throw AgendaAiError("模型请求失败（HTTP ${response.status.value}）。")
+        if (response.status.value !in 200..299) throw AgendaAiError(Res.string.ios_agenda_ai_http_error, response.status.value)
         val responseBody = response.bodyAsText()
         val result = runCatching { parseResponse(responseBody, groups) }.getOrElse {
-            throw AgendaAiError("模型返回的待办格式无效，请重试。")
+            throw AgendaAiError(Res.string.ios_agenda_ai_bad_response)
         }
-        if (result.isEmpty()) throw AgendaAiError("模型没有提取到可用的待办。")
+        if (result.isEmpty()) throw AgendaAiError(Res.string.ios_agenda_ai_no_results)
         return result
     }
 

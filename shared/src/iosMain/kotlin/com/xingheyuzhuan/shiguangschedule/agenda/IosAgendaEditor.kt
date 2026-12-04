@@ -2,6 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.agenda
 
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.stringArrayResource
+import org.jetbrains.compose.resources.StringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -192,16 +193,16 @@ internal fun IosAgendaEditor(
                         .background(colors.surfaceVariant, RoundedCornerShape(12.dp))
                         .clickable(onClick = onExtractText).padding(horizontal = 16.dp),
                         contentAlignment = Alignment.CenterStart) {
-                        Text("从文本中提取…", fontSize = 16.sp, color = colors.onSurfaceVariant)
+                        Text(stringResource(Res.string.ios_agenda_extract_text) + "…", fontSize = 16.sp, color = colors.onSurfaceVariant)
                     }
-                    AgendaIconButton(Res.drawable.agenda_photo, "从图像中提取", onExtractImage, background = colors.surface)
+                    AgendaIconButton(Res.drawable.agenda_photo, stringResource(Res.string.ios_agenda_extract_image), onExtractImage, background = colors.surface)
                 }
             }
             Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
-                AgendaIconButton(Res.drawable.agenda_cross, "取消", { close(onDismiss) }, background = colors.surface)
+                AgendaIconButton(Res.drawable.agenda_cross, stringResource(Res.string.ios_agenda_cancel), { close(onDismiss) }, background = colors.surface)
                 Text(stringResource(if (item == null) Res.string.ios_agenda_new_todo else Res.string.ios_agenda_todo_detail), style = MaterialTheme.typography.titleLarge)
-                AgendaIconButton(Res.drawable.agenda_checkmark, "完成", {
+                AgendaIconButton(Res.drawable.agenda_checkmark, stringResource(Res.string.ios_agenda_done), {
                     if (canSave) {
                         if (item?.ruleId != null) chooseScope = true
                         else close { save(RepeatEditScope.OnlyThis) }
@@ -226,12 +227,12 @@ internal fun IosAgendaEditor(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton({ advance = !advance }) { Text(stringResource(if (advance) Res.string.ios_agenda_collapse_advanced else Res.string.ios_agenda_advanced)) }
-                    TextButton({ flags = !flags }) { Text(if (draft.flag == 0L) "标记" else "标记 ${draft.flag}") }
+                    TextButton({ flags = !flags }) { Text(if (draft.flag == 0L) stringResource(Res.string.ios_agenda_flag) else stringResource(Res.string.ios_agenda_flag_number, draft.flag)) }
                 }
-                if (flags) AgendaChoices("标记") {
+                if (flags) AgendaChoices(stringResource(Res.string.ios_agenda_flag)) {
                     for (flag in 0L..7L) FilterChip(draft.flag == flag,
                         { draft = draft.copy(flag = flag); flags = false },
-                        { Text(listOf("无", "红", "橙", "黄", "绿", "蓝", "紫", "灰")[flag.toInt()]) })
+                        { Text(stringArrayResource(Res.array.ios_agenda_flag_colors)[flag.toInt()]) })
                 }
                 if (!advance && item == null) {
                     Row {
@@ -251,7 +252,7 @@ internal fun IosAgendaEditor(
                     enter = slideInHorizontally(agendaSpring(300)) { it },
                     exit = slideOutHorizontally(agendaSpring(300)) { it }) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (onSendCalendar != null) TextButton(onSendCalendar) { Text("同步到系统日历") }
+                        if (onSendCalendar != null) TextButton(onSendCalendar) { Text(stringResource(Res.string.ios_agenda_sync_calendar)) }
                         AgendaPickerRow(stringResource(Res.string.ios_agenda_date), draft.dueDate,
                             open = { datePicker = AgendaPickerRequest(dateLabel, draft.dueDate) { draft = draft.copy(dueDate = it) } },
                             clear = { draft = draft.copy(dueDate = null, endDate = null, startTime = null, endTime = null); reminderMode = null })
@@ -270,7 +271,7 @@ internal fun IosAgendaEditor(
                         AgendaField(stringResource(Res.string.ios_agenda_location), draft.location) { draft = draft.copy(location = it) }
                         AgendaField(stringResource(Res.string.ios_agenda_notes), draft.notes, singleLine = false) { draft = draft.copy(notes = it) }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(draft.pinned, { draft = draft.copy(pinned = !draft.pinned) }, { Text("置顶") })
+                            FilterChip(draft.pinned, { draft = draft.copy(pinned = !draft.pinned) }, { Text(stringResource(Res.string.ios_agenda_pinned)) })
                         }
                         AgendaChoices(stringResource(Res.string.ios_agenda_group)) {
                             FilterChip(draft.groupId == null, { draft = draft.copy(groupId = null) }, { Text(stringResource(Res.string.ios_agenda_ungrouped)) })
@@ -327,7 +328,7 @@ internal fun IosAgendaEditor(
                                 { Text(stringResource(Res.string.ios_agenda_due_reminder)) })
                         }
                         if (reminderMode != null) {
-                            AgendaField(if (reminderMode == "BeforeStart") "提前（分钟）" else "提前（天）", reminderOffset) {
+                            AgendaField(if (reminderMode == "BeforeStart") stringResource(Res.string.ios_agenda_minutes_early) else stringResource(Res.string.ios_agenda_days_early), reminderOffset) {
                                 reminderOffset = it
                             }
                             if (reminderMode == "BeforeDueDate") AgendaPickerRow(stringResource(Res.string.ios_agenda_reminder_time), reminderTime, open = {
@@ -343,7 +344,7 @@ internal fun IosAgendaEditor(
                                 Text(stringResource(Res.string.ios_agenda_persistent))
                                 Switch(persistent, { persistent = it })
                             }
-                            if (strong || persistent) Text("强提醒由系统控制。持续提醒会尝试追加有限次数的普通通知。",
+                            if (strong || persistent) Text(stringResource(Res.string.ios_agenda_reminder_system_limits),
                                 style = MaterialTheme.typography.bodySmall)
                         }
                 }
@@ -356,14 +357,14 @@ internal fun IosAgendaEditor(
                                 onCompleteChild(id, state)
                             }
                             Box(Modifier.weight(1f)) {
-                                AgendaField("子待办（清空可移除）", text) { children = children + (id to it) }
+                                AgendaField(stringResource(Res.string.ios_agenda_child_clear), text) { children = children + (id to it) }
                             }
                         }
                     }
-                    AgendaField("新增子待办（每行一项）", additionalChildren, singleLine = false) { additionalChildren = it }
+                    AgendaField(stringResource(Res.string.ios_agenda_child_add), additionalChildren, singleLine = false) { additionalChildren = it }
                 }
                 if (!validRange || !validRepeat || !validReminder) {
-                    Text("请检查日期、时间、重复范围和提醒设置。", color = colors.error)
+                    Text(stringResource(Res.string.ios_agenda_invalid_schedule), color = colors.error)
                 }
             }
         }
@@ -398,18 +399,19 @@ internal fun IosAgendaEditor(
                         }
                     }
                     AgendaStepper(stringResource(Res.string.ios_agenda_repeat_interval), interval, 10_000) { interval = it }
-                    if (frequency == AgendaFrequency.Weekly) AgendaChoices("星期（空白为与起始日一致）") {
+                    val weekdayLabels = stringArrayResource(Res.array.week_days_short_names)
+                    if (frequency == AgendaFrequency.Weekly) AgendaChoices(stringResource(Res.string.ios_agenda_repeat_weekdays)) {
                         DayOfWeek.entries.forEach { day ->
                             FilterChip(day in weekdays, {
                                 weekdays = if (day in weekdays) weekdays - day else weekdays + day
-                            }, { Text("一二三四五六日"[day.ordinal].toString()) })
+                            }, { Text(weekdayLabels[day.ordinal]) })
                         }
                     }
                     if (frequency in setOf(AgendaFrequency.Monthly, AgendaFrequency.Yearly)) {
-                        AgendaNumberChoices("每月日期", 1..31, monthDays) { monthDays = it }
+                        AgendaNumberChoices(stringResource(Res.string.ios_agenda_repeat_month_days), 1..31, monthDays) { monthDays = it }
                     }
                     if (frequency == AgendaFrequency.Yearly) {
-                        AgendaNumberChoices("月份", 1..12, months) { months = it }
+                        AgendaNumberChoices(stringResource(Res.string.ios_agenda_repeat_months), 1..12, months) { months = it }
                     }
                     AgendaChoices(stringResource(Res.string.ios_agenda_repeat_end)) {
                         RepeatEnd.entries.forEach { option ->
@@ -418,7 +420,7 @@ internal fun IosAgendaEditor(
                                 if (option == RepeatEnd.Date && endsOn.isBlank()) {
                                     endsOn = anchor.plus(1, kotlinx.datetime.DateTimeUnit.MONTH).toString()
                                 }
-                            }, { Text(option.label) })
+                            }, { Text(stringResource(option.label)) })
                         }
                     }
                     if (endMode == RepeatEnd.Date) AgendaPickerRow(stringResource(Res.string.ios_agenda_repeat_end_date), endsOn, open = {
@@ -563,8 +565,9 @@ private fun AgendaFrequency.localizedLabel() = stringResource(when (this) {
     AgendaFrequency.Yearly -> Res.string.ios_agenda_repeat_yearly
 })
 
-private enum class RepeatEnd(val label: String) {
-    Never("永不"), Date("指定日期"), Count("指定次数")
+private enum class RepeatEnd(val label: StringResource) {
+    Never(Res.string.ios_agenda_repeat_never), Date(Res.string.ios_agenda_repeat_specific_date),
+    Count(Res.string.ios_agenda_repeat_specific_count)
 }
 
 @Composable

@@ -3,7 +3,6 @@ import BackgroundTasks
 import Network
 import Shared
 import SwiftUI
-import Shared
 import UIKit
 import UserNotifications
 import WidgetKit

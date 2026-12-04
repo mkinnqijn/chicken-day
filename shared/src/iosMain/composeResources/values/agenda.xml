@@ -65,4 +65,112 @@
     <string name="ios_agenda_repeat_monthly">每月</string>
     <string name="ios_agenda_repeat_yearly">每年</string>
     <string name="ios_agenda_ai_failure">AI 识别失败</string>
+    <string name="ios_agenda_done">完成</string>
+    <string name="ios_agenda_extract_image">从图像中提取</string>
+    <string name="ios_agenda_extract">提取</string>
+    <string name="ios_agenda_paste_text">粘贴待办文字</string>
+    <string name="ios_agenda_await_ai">正在等待模型返回待办。</string>
+    <string name="ios_agenda_ai_retry">请检查图片、网络或接口设置。</string>
+    <string name="ios_agenda_flag">标记</string>
+    <string name="ios_agenda_flag_number">标记 %1$d</string>
+    <string name="ios_agenda_sync_calendar">同步到系统日历</string>
+    <string name="ios_agenda_pinned">置顶</string>
+    <string name="ios_agenda_uncompleted">未完成</string>
+    <string name="ios_agenda_completed">已完成</string>
+    <string name="ios_agenda_minutes_early">提前（分钟）</string>
+    <string name="ios_agenda_days_early">提前（天）</string>
+    <string name="ios_agenda_reminder_system_limits">强提醒由系统控制。持续提醒会尝试追加有限次数的普通通知。</string>
+    <string name="ios_agenda_child_clear">子待办（清空可移除）</string>
+    <string name="ios_agenda_child_add">新增子待办（每行一项）</string>
+    <string name="ios_agenda_invalid_schedule">请检查日期、时间、重复范围和提醒设置。</string>
+    <string name="ios_agenda_repeat_weekdays">星期（空白为与起始日一致）</string>
+    <string name="ios_agenda_repeat_month_days">每月日期</string>
+    <string name="ios_agenda_repeat_months">月份</string>
+    <string name="ios_agenda_repeat_never">永不</string>
+    <string name="ios_agenda_repeat_specific_date">指定日期</string>
+    <string name="ios_agenda_repeat_specific_count">指定次数</string>
+    <string name="ios_agenda_invalid_backup">导入失败，请选择有效的待办 JSON 备份。</string>
+    <string name="ios_agenda_completion_sound">完成待办事项时播放提示音</string>
+    <string name="ios_agenda_mark_due">到期标记</string>
+    <string name="ios_agenda_mark_overdue">逾期标记</string>
+    <string name="ios_agenda_calendar_automatic">自动添加到系统日历</string>
+    <string name="ios_agenda_calendar_permission">请在系统设置中允许访问日历。</string>
+    <string name="ios_agenda_calendar_need_dates">请选择有日期的待办。</string>
+    <string name="ios_agenda_calendar_exported">已同步 %1$d 项至系统日历。</string>
+    <string name="ios_agenda_calendar_failed">系统日历同步失败。</string>
+    <string name="ios_agenda_widget_overdue">小组件显示逾期任务</string>
+    <string name="ios_agenda_widget_overdue_limit">小组件逾期待办数量</string>
+    <string name="ios_agenda_item_count">%1$d 项</string>
+    <string name="ios_agenda_backup_counts">%1$d 项待办 · %2$d 项子待办 · %3$d 个分组 · %4$d 条重复规则</string>
+    <string name="ios_agenda_backup_duplicates">发现 %1$d 项重复待办</string>
+    <string name="ios_agenda_backup_more">另有 %1$d 项</string>
+    <string name="ios_agenda_backup_all_existing">文件中的待办已存在。</string>
+    <string name="ios_agenda_backup_imported">已导入 %1$d 项待办。</string>
+    <string name="ios_agenda_backup_failed">导入失败，待办未写入。</string>
+    <string name="ios_agenda_backup_export_failed">导出待办备份失败。</string>
+    <string name="ios_agenda_ai_data_destination">识别时，选择的图片或输入的文字会发送到此接口。</string>
+    <string name="ios_agenda_ai_replace_key">更换 API Key</string>
+    <string name="ios_agenda_ai_clear_key">清除已保存的 API Key</string>
+    <string name="ios_agenda_ai_delete_key_failed">无法删除钥匙串中的 API Key。</string>
+    <string name="ios_agenda_ai_bad_url">请输入有效的 HTTPS 接口地址。</string>
+    <string name="ios_agenda_ai_save_key_failed">无法保存 API Key，请检查钥匙串权限。</string>
+    <string name="ios_agenda_select_exit">退出选择模式</string>
+    <string name="ios_agenda_selected_count">已选 %1$d 项</string>
+    <string name="ios_agenda_select_all">全选</string>
+    <string name="ios_agenda_select_todos">选择待办</string>
+    <string name="ios_agenda_back_to_agenda">返回日程</string>
+    <string name="ios_agenda_add_todo">添加新待办事项</string>
+    <string name="ios_agenda_search">在全部待办事项中搜索</string>
+    <string name="ios_agenda_search_close">关闭搜索</string>
+    <string name="ios_agenda_sort">排序</string>
+    <string name="ios_agenda_sort_default">默认</string>
+    <string name="ios_agenda_sort_ascending">升序</string>
+    <string name="ios_agenda_sort_descending">降序</string>
+    <string name="ios_agenda_selected">已选中</string>
+    <string name="ios_agenda_all_groups">全部</string>
+    <string name="ios_agenda_group_close">关闭分组</string>
+    <string name="ios_agenda_group_add">新建分组</string>
+    <string name="ios_agenda_group_name">分组名称</string>
+    <string name="ios_agenda_group_delete">删除分组</string>
+    <string name="ios_agenda_group_drag">拖动排序 %1$s</string>
+    <string name="ios_agenda_group_manage">管理 %1$s</string>
+    <string name="ios_agenda_group_count">%1$s       %2$d</string>
+    <string name="ios_agenda_deleted_on">删除日期 %1$s</string>
+    <string name="ios_agenda_operation_failed">操作失败，请检查输入后重试。</string>
+    <string name="ios_agenda_retry_failed">操作失败，请重试。</string>
+    <string name="ios_agenda_notification_permission">请在系统设置中允许通知。</string>
+    <string name="ios_agenda_merge_todos">合并为子待办</string>
+    <string name="ios_agenda_merge_title">新待办标题</string>
+    <string name="ios_agenda_merge_recoverable">原待办会移到最近删除，仍可恢复。</string>
+    <string name="ios_agenda_merge">合并</string>
+    <string name="ios_agenda_delete_todos">删除待办</string>
+    <string name="ios_agenda_delete_permanently">彻底删除待办</string>
+    <string name="ios_agenda_delete_selected">删除已选择的 %1$d 项待办？</string>
+    <string name="ios_agenda_delete_series">删除整个重复系列</string>
+    <string name="ios_agenda_collapse">折叠</string>
+    <string name="ios_agenda_expand">展开</string>
+    <string name="ios_agenda_due_today">今日到期</string>
+    <string name="ios_agenda_overdue_at">已逾期 · %1$s</string>
+    <string name="ios_agenda_in_progress_at">进行中 · %1$s</string>
+    <string-array name="ios_agenda_flag_colors">
+        <item>无</item>
+        <item>红</item>
+        <item>橙</item>
+        <item>黄</item>
+        <item>绿</item>
+        <item>蓝</item>
+        <item>紫</item>
+        <item>灰</item>
+    </string-array>
+    <string name="ios_agenda_back">返回</string>
+    <string name="ios_agenda_more">更多</string>
+    <string name="ios_agenda_mark_incomplete">取消完成</string>
+    <string name="ios_agenda_unpin">取消置顶</string>
+    <string name="ios_agenda_pin">置顶</string>
+    <string name="ios_agenda_permanent_delete_action">彻底删除</string>
+    <string name="ios_agenda_ai_endpoint_missing">请在日程设置中填写有效的 HTTPS 接口地址。</string>
+    <string name="ios_agenda_ai_model_or_key_missing">请在日程设置中填写对应的模型和 API Key。</string>
+    <string name="ios_agenda_ai_http_error">模型请求失败（HTTP %1$d）。</string>
+    <string name="ios_agenda_ai_bad_response">模型返回的待办格式无效，请重试。</string>
+    <string name="ios_agenda_ai_no_results">模型没有提取到可用的待办。</string>
 </resources>

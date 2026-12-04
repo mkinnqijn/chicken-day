@@ -66,17 +66,19 @@ import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import platform.Foundation.NSString
 import platform.Foundation.create
 import platform.Foundation.localizedCompare
 import shiguangschedule.shared.generated.resources.*
 
-internal enum class AgendaSort(val label: String, val icon: DrawableResource) {
-    Created("默认", Res.drawable.agenda_rank),
-    Due("日期", Res.drawable.agenda_calendar),
-    Flag("标记", Res.drawable.agenda_flag),
-    Title("标题", Res.drawable.agenda_character)
+internal enum class AgendaSort(val label: StringResource, val icon: DrawableResource) {
+    Created(Res.string.ios_agenda_sort_default, Res.drawable.agenda_rank),
+    Due(Res.string.ios_agenda_date, Res.drawable.agenda_calendar),
+    Flag(Res.string.ios_agenda_flag, Res.drawable.agenda_flag),
+    Title(Res.string.ios_agenda_enter_title, Res.drawable.agenda_character)
 }
 
 internal fun sortAgendaRows(rows: List<IosTodo>, option: AgendaSort, descending: Boolean): List<IosTodo> {
@@ -152,12 +154,12 @@ internal fun AgendaSearch(query: String, onChange: (String) -> Unit, close: () -
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             cursorBrush = SolidColor(color.primary),
             decorationBox = { input ->
-                if (query.isEmpty()) Text("在全部待办事项中搜索", fontSize = 16.sp, color = color.onSurfaceVariant)
+                if (query.isEmpty()) Text(stringResource(Res.string.ios_agenda_search), fontSize = 16.sp, color = color.onSurfaceVariant)
                 input()
             }
         )
         Icon(
-            painterResource(Res.drawable.agenda_cross), "关闭搜索",
+            painterResource(Res.drawable.agenda_cross), stringResource(Res.string.ios_agenda_search_close),
             Modifier.size(24.dp).clip(CircleShape).clickable(role = Role.Button, onClick = close), tint = color.primary
         )
     }
@@ -194,11 +196,11 @@ internal fun AgendaSortPopup(
         }.clip(RoundedCornerShape(24.dp)).background(color.surfaceContainerHigh)
             .border(1.dp, color.outlineVariant, RoundedCornerShape(24.dp)).padding(6.dp)) {
             AgendaSort.entries.forEach { entry ->
-                AgendaMenuRow(entry.label, entry.icon, sort == entry) { changeSort(entry); close() }
+                AgendaMenuRow(stringResource(entry.label), entry.icon, sort == entry) { changeSort(entry); close() }
             }
             Spacer(Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(1.dp).background(color.outlineVariant))
-            AgendaMenuRow("升序", Res.drawable.agenda_chevron_up, !descending) { changeDirection(false); close() }
-            AgendaMenuRow("降序", Res.drawable.agenda_chevron_down, descending) { changeDirection(true); close() }
+            AgendaMenuRow(stringResource(Res.string.ios_agenda_sort_ascending), Res.drawable.agenda_chevron_up, !descending) { changeDirection(false); close() }
+            AgendaMenuRow(stringResource(Res.string.ios_agenda_sort_descending), Res.drawable.agenda_chevron_down, descending) { changeDirection(true); close() }
         }
     }
 }
@@ -213,7 +215,7 @@ internal fun AgendaMenuRow(label: String, icon: DrawableResource, selected: Bool
     ) {
         Icon(painterResource(icon), null, Modifier.size(24.dp), tint = color.onSurface)
         Text(label, Modifier.weight(1f).padding(start = 8.dp), fontSize = 16.sp)
-        if (selected) Icon(painterResource(Res.drawable.agenda_checkmark), "已选中", Modifier.size(20.dp), tint = color.primary)
+        if (selected) Icon(painterResource(Res.drawable.agenda_checkmark), stringResource(Res.string.ios_agenda_selected), Modifier.size(20.dp), tint = color.primary)
     }
 }
 
@@ -242,7 +244,7 @@ internal fun AgendaGroupBar(
                 .clickable(role = Role.Button, onClick = onFolders),
             contentAlignment = Alignment.Center
         ) {
-            Icon(painterResource(Res.drawable.agenda_folder), "待办分组", Modifier.size(28.dp), tint = color.onSurface)
+            Icon(painterResource(Res.drawable.agenda_folder), stringResource(Res.string.ios_agenda_groups), Modifier.size(28.dp), tint = color.onSurface)
         }
         Spacer(Modifier.width(8.dp))
         LazyRow(
@@ -250,11 +252,11 @@ internal fun AgendaGroupBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(end = 12.dp)
         ) {
-            item { AgendaGroupChip("全部", currentFilter == null) { onFilter(null) } }
+            item { AgendaGroupChip(stringResource(Res.string.ios_agenda_all_groups), currentFilter == null) { onFilter(null) } }
             items(groups, key = { it.id }) { group ->
                 AgendaGroupChip(group.name, currentFilter == group.id) { onFilter(group.id) }
             }
-            item { AgendaGroupChip("未分组", currentFilter == 0L) { onFilter(0L) } }
+            item { AgendaGroupChip(stringResource(Res.string.ios_agenda_ungrouped), currentFilter == 0L) { onFilter(0L) } }
         }
     }
 }
@@ -286,7 +288,7 @@ internal fun AgendaSectionHeader(title: String, expanded: Boolean = true, toggle
     ) {
         Text(title, color = color, fontSize = 15.sp, lineHeight = 14.sp)
         if (toggle != null) Icon(
-            painterResource(Res.drawable.agenda_forward_nav), if (expanded) "折叠" else "展开",
+            painterResource(Res.drawable.agenda_forward_nav), if (expanded) stringResource(Res.string.ios_agenda_collapse) else stringResource(Res.string.ios_agenda_expand),
             Modifier.size(20.dp).rotate(rotation), tint = color
         )
     }
@@ -316,9 +318,7 @@ internal fun AgendaHomeCard(
     var center by remember { androidx.compose.runtime.mutableStateOf(Offset.Unspecified) }
     val textColor = color.onSurface.copy(alpha = if (item.completed) .4f else 1f)
     val metadataColor = color.onSurface.copy(alpha = .4f)
-    val due = remember(item, today, now, markToday, markOverdue) {
-        agendaDateLabel(item, today, now, markToday, markOverdue)
-    }
+    val due = agendaDateLabel(item, today, now, markToday, markOverdue)
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(shape)) {
         AgendaSwipeRow(item.id, openSwipe, selected == null, item.draft.pinned, item.deleted, allowPin, onSwipeChange, onPin, onDelete) {
@@ -335,7 +335,7 @@ internal fun AgendaHomeCard(
                 Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (item.draft.pinned) Icon(
-                            painterResource(Res.drawable.agenda_pin_fill), "置顶", Modifier.size(18.dp), tint = textColor
+                            painterResource(Res.drawable.agenda_pin_fill), stringResource(Res.string.ios_agenda_pinned), Modifier.size(18.dp), tint = textColor
                         )
                         Text(item.title, fontSize = 16.sp, lineHeight = 20.sp, color = textColor,
                             textDecoration = if (item.completed) TextDecoration.LineThrough else TextDecoration.None)
@@ -365,7 +365,7 @@ internal fun AgendaHomeCard(
                 }
                 if (item.draft.flag != 0L) {
                     Spacer(Modifier.width(12.dp))
-                    Icon(painterResource(Res.drawable.agenda_flag_fill), "标记", Modifier.size(24.dp),
+                    Icon(painterResource(Res.drawable.agenda_flag_fill), stringResource(Res.string.ios_agenda_flag), Modifier.size(24.dp),
                         tint = agendaFlagColors.getOrElse(item.draft.flag.toInt().minus(1)) { agendaFlagColors.last() })
                 }
             }
@@ -390,6 +390,7 @@ internal val agendaFlagColors = listOf(
 internal enum class AgendaDateKind { Normal, Today, Overdue }
 internal data class AgendaDateLabel(val label: String, val kind: AgendaDateKind)
 
+@Composable
 internal fun agendaDateLabel(item: IosTodo, today: LocalDate, now: LocalTime, markToday: Boolean, markOverdue: Boolean): AgendaDateLabel? {
     val start = item.dueDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
     val end = item.endDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeIf { it > start } ?: start
@@ -409,15 +410,15 @@ internal fun agendaDateLabel(item: IosTodo, today: LocalDate, now: LocalTime, ma
     return when {
         item.completed -> AgendaDateLabel(formatted, AgendaDateKind.Normal)
         !range && start == today -> when {
-            time == null -> if (markToday) AgendaDateLabel("今日到期", AgendaDateKind.Today)
+            time == null -> if (markToday) AgendaDateLabel(stringResource(Res.string.ios_agenda_due_today), AgendaDateKind.Today)
                 else AgendaDateLabel(date, AgendaDateKind.Normal)
-            overdueTime -> AgendaDateLabel("已逾期 · $time", AgendaDateKind.Overdue)
+            overdueTime -> AgendaDateLabel(stringResource(Res.string.ios_agenda_overdue_at, time), AgendaDateKind.Overdue)
             firstTime != null && lastTime != null && now in firstTime..lastTime ->
-                AgendaDateLabel("进行中 · $time", if (markToday) AgendaDateKind.Today else AgendaDateKind.Normal)
+                AgendaDateLabel(stringResource(Res.string.ios_agenda_in_progress_at, time), if (markToday) AgendaDateKind.Today else AgendaDateKind.Normal)
             else -> AgendaDateLabel(time, if (markToday) AgendaDateKind.Today else AgendaDateKind.Normal)
         }
         markOverdue && (end < today || range && end == today && overdueTime) ->
-            AgendaDateLabel("已逾期 · $formatted", AgendaDateKind.Overdue)
+            AgendaDateLabel(stringResource(Res.string.ios_agenda_overdue_at, formatted), AgendaDateKind.Overdue)
         else -> AgendaDateLabel(formatted, AgendaDateKind.Normal)
     }
 }

@@ -5,6 +5,25 @@ final class AgendaInteractionTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testEnglishAgendaLabels() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let add = element("Add a new to-do", in: app)
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        XCTAssertTrue(element("New to-do", in: app).waitForExistence(timeout: 10))
+        element("Advanced options", in: app).tap()
+        XCTAssertTrue(button(startingWith: "Start time", in: app).waitForExistence(timeout: 10))
+        recordScreenshot("english-todo-editor", app)
+        element("Cancel", in: app).tap()
+        element("Settings", in: app).tap()
+        XCTAssertTrue(element("Agenda settings", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(element("To-do data", in: app).exists)
+        recordScreenshot("english-settings", app)
+    }
+
     func testAgendaNavigationAndAnimatedEditor() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
