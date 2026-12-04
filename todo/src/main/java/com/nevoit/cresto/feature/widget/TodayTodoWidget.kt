@@ -57,6 +57,7 @@ internal val WidgetTodoIdKey = ActionParameters.Key<Int>(EXTRA_TODO_ID)
 internal val WidgetTodoCompletedKey = ActionParameters.Key<Boolean>("widget_todo_completed")
 internal val WidgetTodoCompletionTokenKey = ActionParameters.Key<String>("widget_todo_completion_token")
 private const val WIDGET_LAYOUT_LOG_TAG = "CrestoWidgetLayout"
+private const val HIDE_COMPLETED_TOUCH_TARGET_DP = 48
 
 private data class TodayTodoWidgetColors(
     val background: ColorProvider,
@@ -525,7 +526,7 @@ private fun TodayTodoRow(
             Spacer(GlanceModifier.width(4.dp))
             Box(
                 modifier = GlanceModifier
-                    .size(if (expanded) 32.dp else 28.dp)
+                    .size(HIDE_COMPLETED_TOUCH_TARGET_DP.dp)
                     .clickable(
                         actionRunCallback<HideCompletedTodoFromWidgetAction>(
                             actionParametersOf(
@@ -533,14 +534,20 @@ private fun TodayTodoRow(
                             )
                         )
                     ),
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.CenterEnd
             ) {
-                Image(
-                    provider = ImageProvider(R.drawable.ic_delete_outlined),
-                    contentDescription = context.getString(R.string.hide_completed_from_widget),
-                    modifier = GlanceModifier.size(if (expanded) 17.dp else 15.dp),
-                    colorFilter = ColorFilter.tint(colors.secondary)
-                )
+                // Keep the glyph centered in its original trailing footprint.
+                Box(
+                    modifier = GlanceModifier.width(if (expanded) 32.dp else 28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_delete_outlined),
+                        contentDescription = context.getString(R.string.hide_completed_from_widget),
+                        modifier = GlanceModifier.size(if (expanded) 17.dp else 15.dp),
+                        colorFilter = ColorFilter.tint(colors.secondary)
+                    )
+                }
             }
         }
         }
@@ -599,7 +606,7 @@ private fun estimateWidgetTodoRowHeight(
         else -> 120f
     }
     val hideButtonWidth = if (todo.isCompleted) {
-        if (expanded) 36f else 32f
+        HIDE_COMPLETED_TOUCH_TARGET_DP + 4f
     } else {
         0f
     }
@@ -634,7 +641,11 @@ private fun estimateWidgetTodoRowHeight(
         locationLines
     val metadataHeight = metadataRows * metadataLineHeight +
         (metadataRows - 1).coerceAtLeast(0) * 2f
-    val controlHeight = if (expanded) 30f else 26f
+    val controlHeight = when {
+        todo.isCompleted -> HIDE_COMPLETED_TOUCH_TARGET_DP.toFloat()
+        expanded -> 30f
+        else -> 26f
+    }
     val verticalPadding = when {
         expanded -> 16f
         spacious -> 12f
