@@ -6,6 +6,15 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      windows_only:
+        description: Run the Windows acceptance and packaging job only
+        type: boolean
+        default: false
+      windows_test_filter:
+        description: Gradle test filter for a targeted Windows rerun
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -16,6 +25,7 @@ concurrency:
 
 jobs:
   apple:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.windows_only }}
     runs-on: macos-26
     timeout-minutes: 55
     env:
@@ -146,6 +156,7 @@ jobs:
             ${{ runner.temp }}/ios-zh-Hans.png
 
   supabase:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.windows_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -184,6 +195,7 @@ jobs:
           path: ${{ runner.temp }}/supabase-logs/
 
   android:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.windows_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -327,13 +339,17 @@ jobs:
           if (!(Test-Path $iscc)) { throw 'Inno Setup compiler was not found' }
           "CHICKEN_ISCC=$iscc" >> $env:GITHUB_ENV
       - name: Run shared and Windows tests
+        env:
+          WINDOWS_TEST_FILTER: ${{ inputs.windows_test_filter }}
         run: |
           New-Item -ItemType Directory "$env:RUNNER_TEMP/windows-logs" -Force | Out-Null
-          .\gradlew.bat :shared:desktopTest --console=plain 2>&1 | Tee-Object "$env:RUNNER_TEMP/windows-logs/tests.log"
+          $testArguments = @(':shared:desktopTest', '--console=plain')
+          if ($env:WINDOWS_TEST_FILTER) { $testArguments += @('--tests', $env:WINDOWS_TEST_FILTER) }
+          .\gradlew.bat @testArguments 2>&1 | Tee-Object "$env:RUNNER_TEMP/windows-logs/tests.log"
           exit $LASTEXITCODE
       - name: Build and package the Windows app
         id: windows-packages
-        if: ${{ !cancelled() && steps.windows-tools.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.windows-tools.outcome == 'success' && !inputs.windows_test_filter }}
         run: |
           .\gradlew.bat :desktopApp:createDistributable --console=plain 2>&1 | Tee-Object "$env:RUNNER_TEMP/windows-logs/build.log"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -349,6 +365,11 @@ jobs:
           $checksums = Get-FileHash -Algorithm SHA256 -Path @('dist/windows/*.exe', $zipPath)
           $checksums | ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)" } |
             Set-Content -Encoding ascii 'dist/windows/SHA256SUMS.txt'
+      - name: Exercise the packaged Windows executable
+        if: ${{ inputs.windows_only && steps.windows-packages.outcome == 'success' }}
+        run: |
+          .github/scripts/windows-agenda-smoke.ps1 -Executable 'desktopApp/build/compose/binaries/main/app/ChickenDay/ChickenDay.exe' -Diagnostics "$env:RUNNER_TEMP/windows-logs" |
+            Tee-Object "$env:RUNNER_TEMP/windows-logs/packaged-smoke.log"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.windows-packages.outcome == 'success' }}
         with:

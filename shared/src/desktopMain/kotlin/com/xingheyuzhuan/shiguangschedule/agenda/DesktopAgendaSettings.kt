@@ -13,6 +13,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
+import com.xingheyuzhuan.shiguangschedule.cloud.DesktopBackupPreview
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +44,8 @@ internal fun DesktopAgendaSettings(cloud: DesktopCloudSync) {
     val preference by cloud.agendaPreferences.state.collectAsState()
     val colors = MaterialTheme.colorScheme
     val rowColors = ListItemDefaults.colors(containerColor = colors.surface)
+    var recognition by remember { mutableStateOf(false) }
+    var pendingBackup by remember { mutableStateOf<ByteArray?>(null) }
     var widgetOptions by remember { mutableStateOf(false) }
     var backupOptions by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -44,19 +53,9 @@ internal fun DesktopAgendaSettings(cloud: DesktopCloudSync) {
     var widget by remember(cloud) { mutableStateOf(cloud.todoWidget.widgetPreferences()) }
     var busy by remember { mutableStateOf(false) }
     val files = rememberFileManager(FileManagerCallbacks(onFileImported = { bytes, _ ->
-        if (bytes != null) scope.launch {
-            busy = true
-            try {
-                val count = cloud.agendaBackup.restore(bytes)
-                cloud.afterTodoEdit()
-                notice = if (count == 0) "文件中的待办已存在。" else "已导入 $count 项待办。"
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                notice = "导入失败，请选择有效的待办 JSON 备份。"
-            } finally {
-                busy = false
-            }
+        if (bytes != null) {
+            backupOptions = false
+            pendingBackup = bytes
         }
     }))
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
@@ -99,11 +98,23 @@ internal fun DesktopAgendaSettings(cloud: DesktopCloudSync) {
                 modifier = Modifier.clickable(enabled = widget.showOverdue) { widgetOptions = true }
             )
             ListItem(
+                headlineContent = { Text("待办识别 API") },
+                colors = rowColors,
+                modifier = Modifier.clickable { recognition = true }
+            )
+            ListItem(
                 headlineContent = { Text("待办数据") },
                 colors = rowColors,
                 modifier = Modifier.clickable { backupOptions = true }
             )
             notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
+        }
+    }
+    if (recognition) DesktopRecognitionSettings { recognition = false }
+    pendingBackup?.let { bytes ->
+        DesktopAgendaBackupReview(cloud, bytes) { result ->
+            notice = result
+            pendingBackup = null
         }
     }
     if (backupOptions) AlertDialog(
@@ -127,6 +138,73 @@ internal fun DesktopAgendaSettings(cloud: DesktopCloudSync) {
             }
         },
         confirmButton = { TextButton({ backupOptions = false }) { Text("完成") } }
+    )
+}
+
+@Composable
+internal fun DesktopAgendaBackupReview(cloud: DesktopCloudSync, bytes: ByteArray, close: (String?) -> Unit) {
+    var preview by remember(bytes) { mutableStateOf<DesktopBackupPreview?>(null) }
+    var skipDuplicates by remember(bytes) { mutableStateOf(true) }
+    var importing by remember(bytes) { mutableStateOf(false) }
+    var failure by remember(bytes) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(bytes) {
+        try {
+            preview = cloud.agendaBackup.preview(bytes)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failure = "无法读取待办备份，请选择有效的 JSON 文件。"
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { if (!importing) close(null) },
+        title = { Text("待办导入预览") },
+        text = {
+            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                val content = preview
+                if (failure != null) Text(requireNotNull(failure), color = MaterialTheme.colorScheme.error)
+                else if (content == null) Text("正在读取备份…")
+                if (content != null) {
+                    Text("${content.total} 项待办 · ${content.duplicates} 项重复 · ${content.groups} 个分组")
+                    Text("${content.children} 项子待办 · ${content.rules} 条重复规则")
+                    content.titles.forEach { Text(it, maxLines = 1) }
+                    if (content.total > content.titles.size) Text("另有 ${content.total - content.titles.size} 项")
+                    Row(Modifier.fillMaxWidth().clickable(enabled = !importing) { skipDuplicates = true },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(skipDuplicates, { skipDuplicates = true }, enabled = !importing)
+                        Text("跳过重复")
+                    }
+                    Row(Modifier.fillMaxWidth().clickable(enabled = !importing) { skipDuplicates = false },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(!skipDuplicates, { skipDuplicates = false }, enabled = !importing)
+                        Text("全部导入")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !importing && (preview?.total ?: 0) > 0, onClick = {
+                importing = true
+                scope.launch {
+                    try {
+                        val count = cloud.exclusive {
+                            val imported = cloud.agendaBackup.restore(bytes, skipDuplicates)
+                            cloud.afterTodoEdit()
+                            imported
+                        }
+                        close(if (count == 0) "文件中的待办已存在。" else "已导入 $count 项待办。")
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        failure = "导入失败，待办未写入。"
+                    } finally {
+                        importing = false
+                    }
+                }
+            }) { Text("导入") }
+        },
+        dismissButton = { TextButton({ close(null) }, enabled = !importing) { Text("取消") } }
     )
 }
 

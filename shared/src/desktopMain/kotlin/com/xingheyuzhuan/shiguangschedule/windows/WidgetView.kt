@@ -20,8 +20,11 @@ internal enum class WidgetMode(val title:String) {
     Agenda("今日安排"), Tiny("下一节课"), Compact("紧凑课表"), Vertical("课程列表"), TwoDays("今明两天"), Tasks("待办列表")
 }
 
+internal fun DesktopTodo.widgetCompletionToken(): String? =
+    completedAt?.takeIf { completed }?.let { "$id:$it" }
+
 internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses:List<WidgetCourse>,
-    tasks:List<DesktopTodo>,options:WidgetPreferences):List<Pair<String,List<DayRow>>> {
+    tasks:List<DesktopTodo>,options:WidgetPreferences, hidden: Set<String> = emptySet()):List<Pair<String,List<DayRow>>> {
     val key=day.toString()
     val tomorrow=day.plusDays(1).toString()
     val active=courses.filterNot {it.isSkipped}.sortedBy {it.startTime}
@@ -36,7 +39,8 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
     val now = day.atTime(time)
     val visible = tasks.filter { todo ->
         val completedAt = todo.completedAt?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
-        !todo.deleted && (!todo.completed || completedAt?.isAfter(now.minusMinutes(3)) == true)
+        !todo.deleted && (!todo.completed || (completedAt != null && completedAt <= now &&
+            completedAt.isAfter(now.minusMinutes(3)) && todo.widgetCompletionToken() !in hidden))
     }
     fun deadline(todo: DesktopTodo): LocalDateTime? {
         val end = todo.endDate ?: todo.dueDate ?: return null
@@ -76,7 +80,10 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
     val mode=remember(rev){WidgetMode.entries.firstOrNull {it.name==WindowsPrefs.get("widget.mode","Agenda")} ?: WidgetMode.Agenda}
     var time by remember {mutableStateOf(LocalTime.now())}
     LaunchedEffect(day){while(true){time=LocalTime.now();delay(30_000)}}
-    val sections=remember(mode,day,time,courses,todos,rev){widgetSections(mode,day,time,courses,todos.visibleTodos(),WidgetOptions.widgetPreferences())}
+    val hidden = remember(rev) { WindowsPrefs.get("widget.hidden-completions", "").lineSequence().toSet() }
+    val sections = remember(mode, day, time, courses, todos, rev) {
+        widgetSections(mode, day, LocalTime.now(), courses, todos.visibleTodos(), WidgetOptions.widgetPreferences(), hidden)
+    }
     var menu by remember {mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     Column(Modifier.fillMaxSize().padding(10.dp)) {
@@ -97,9 +104,21 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
             sections.forEach {(title,rows)->
                 item { Text(title,style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(top=6.dp)) }
                 if(rows.isEmpty() && !title.contains("无课") && !title.contains("结束")) item {Text("没有安排",style=MaterialTheme.typography.bodySmall)}
-                items(rows,key={ row -> title + "/" + row.key }){ row -> DayItem(row,true,{open(row.key)}){ t->
-                    scope.launch { cloud.exclusive { cloud.todos.complete(t.id,!t.completed);cloud.afterTodoEdit() } }
-                } }
+                items(rows, key = { row -> "$title/${row.key}" }) { row ->
+                    DayItem(row, true, { open(row.key) }, hideCompleted = { todo ->
+                        todo.widgetCompletionToken()?.let { token ->
+                            val live = todos.visibleTodos().mapNotNull(DesktopTodo::widgetCompletionToken).toSet()
+                            WindowsPrefs.put("widget.hidden-completions", ((hidden intersect live) + token).joinToString("\n"))
+                        }
+                    }) { todo ->
+                        scope.launch {
+                            cloud.exclusive {
+                                cloud.todos.complete(todo.id, !todo.completed, todo.widgetCompletionToken())
+                                cloud.afterTodoEdit()
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -6,9 +6,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.nevoit.cresto.feature.settings.util.SettingsManager
+import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaBackupReview
+import com.xingheyuzhuan.shiguangschedule.agenda.DesktopRecognitionSettings
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonObject
 import com.xingheyuzhuan.shiguangschedule.cloud.*
 import com.xingheyuzhuan.shiguangschedule.tool.selectFile
 import java.awt.Desktop
@@ -20,6 +22,29 @@ import kotlinx.coroutines.*
     val scope=rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var result by remember(selected) { mutableStateOf<String?>(null) }
+    var checkingJson by remember(selected) { mutableStateOf(selected.extension.equals("json", ignoreCase = true)) }
+    var agendaJson by remember(selected) { mutableStateOf<ByteArray?>(null) }
+    LaunchedEffect(selected) {
+        if (checkingJson) {
+            agendaJson = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (selected.length() !in 1..(32L * 1024 * 1024)) null
+                    else selected.readBytes().takeIf { bytes ->
+                        syncJson.parseToJsonElement(bytes.decodeToString()).jsonObject["todos"] is JsonArray
+                    }
+                }.getOrNull()
+            }
+            checkingJson = false
+        }
+    }
+    if (checkingJson) return
+    val bytes = agendaJson
+    if (bytes != null && result == null) {
+        DesktopAgendaBackupReview(cloud, bytes) { message ->
+            if (message == null) close() else result = message
+        }
+        return
+    }
     AlertDialog(onDismissRequest={if(!busy)close()},title={Text("导入备份")},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text(selected.name)
@@ -53,10 +78,7 @@ import kotlinx.coroutines.*
     var busy by remember {mutableStateOf(false)}
     var url by remember { mutableStateOf(WindowsPrefs.get("cloud.url",System.getenv("CHICKEN_SUPABASE_URL").orEmpty())) }
     var key by remember { mutableStateOf(WindowsPrefs.get("cloud.key",System.getenv("CHICKEN_SUPABASE_PUBLISHABLE_KEY").orEmpty())) }
-    var aiUrl by remember {mutableStateOf(SettingsManager.aiApiUrl)}
-    var aiKey by remember {mutableStateOf(SettingsManager.aiApiKey)}
-    var textModel by remember {mutableStateOf(SettingsManager.aiTextModel)}
-    var imageModel by remember {mutableStateOf(SettingsManager.aiMultimodalModel)}
+    var recognition by remember { mutableStateOf(false) }
     fun perform(action:()->Unit) { runCatching(action).onFailure { notice=it.message ?: "设置失败" } }
     AlertDialog(onDismissRequest={if(!busy)close()},title={Text("桌面选项")},text={
         Column(Modifier.widthIn(min=320.dp,max=580.dp).heightIn(max=535.dp)) {
@@ -116,17 +138,13 @@ import kotlinx.coroutines.*
                             require(!bound || current?.url==cfg.url){"此资料库已绑定云服务"}
                             WindowsPrefs.put("cloud.url",cfg.url); WindowsPrefs.put("cloud.key",cfg.publicKey);notice="已保存。重新启动后可登录。"
                         }}) {Text("保存云服务配置")}
-                        Text("待办识别 API",style=MaterialTheme.typography.titleSmall)
-                        OutlinedTextField(aiUrl,{aiUrl=it},label={Text("服务地址")},singleLine=true)
-                        OutlinedTextField(aiKey,{aiKey=it},label={Text("API Key")},singleLine=true,visualTransformation=PasswordVisualTransformation())
-                        OutlinedTextField(textModel,{textModel=it},label={Text("文本模型")},singleLine=true)
-                        OutlinedTextField(imageModel,{imageModel=it},label={Text("图像模型")},singleLine=true)
-                        TextButton({perform {SettingsManager.save(aiUrl,aiKey,textModel,imageModel);notice="识别配置已保存"}}){Text("保存识别配置")}
+                        TextButton({ recognition = true }) { Text("待办识别 API") }
                     }
                 }
                 if(notice.isNotBlank())Text(notice,style=MaterialTheme.typography.bodySmall)
             }
         }
     },confirmButton={TextButton(enabled=!busy,onClick=close){Text("完成")}})
+    if (recognition) DesktopRecognitionSettings { recognition = false }
     importing?.let { ImportPrompt(it,cloud){importing=null} }
 }

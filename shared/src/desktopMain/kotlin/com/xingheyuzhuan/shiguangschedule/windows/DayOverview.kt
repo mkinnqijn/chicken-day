@@ -10,6 +10,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import shiguangschedule.shared.generated.resources.Res
+import shiguangschedule.shared.generated.resources.agenda_trash
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xingheyuzhuan.shiguangschedule.cloud.*
@@ -44,6 +49,7 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxSize().padding(20.dp)) {
         val showCalendar = maxWidth >= 760.dp
+        var calendarExpanded by remember { mutableStateOf(false) }
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -56,6 +62,12 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
                         TextButton({setDay(LocalDate.now())}) { Text("今天") }
                         TextButton({setDay(day.plusDays(1))}) { Text("下一天") }
                     }
+                }
+                if (!showCalendar) {
+                    TextButton({ calendarExpanded = !calendarExpanded }) {
+                        Text(if (calendarExpanded) "收起月历" else "展开月历")
+                    }
+                    if (calendarExpanded) MonthPanel(day) { date -> setDay(date); calendarExpanded = false }
                 }
                 LazyColumn(verticalArrangement=Arrangement.spacedBy(5.dp)) {
                     items(rows, key=DayRow::key) { row -> DayItem(row,false,{open(row.key)}) { task ->
@@ -76,17 +88,39 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
     }
 }
 
-@Composable internal fun DayItem(row: DayRow, compact: Boolean, open:()->Unit, complete:(DesktopTodo)->Unit) {
-    val c = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxWidth().clickable(onClick=open),color=c.surface,shape=RoundedCornerShape(12.dp)) {
-        Row(Modifier.padding(horizontal=if(compact) 8.dp else 16.dp,vertical=if(compact) 4.dp else 9.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text(row.time ?: "全天",Modifier.width(if(compact) 70.dp else 83.dp),fontWeight=FontWeight.Medium,color=c.onSurfaceVariant,maxLines=1)
-            Box(Modifier.width(3.dp).height(if(compact) 23.dp else 30.dp).background(if(row.todo?.completed == true) c.outlineVariant else c.primary,RoundedCornerShape(3.dp)))
-            Column(Modifier.weight(1f).padding(horizontal=12.dp)) {
-                Text(row.title,fontWeight=FontWeight.SemiBold,color=if(row.todo?.completed == true) c.onSurfaceVariant else c.onSurface,maxLines=2,overflow=TextOverflow.Ellipsis)
-                if(row.detail.isNotBlank()) Text(row.detail,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+@Composable internal fun DayItem(
+    row: DayRow, compact: Boolean, open: () -> Unit,
+    hideCompleted: ((DesktopTodo) -> Unit)? = null, complete: (DesktopTodo) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth(), color = colors.surface, shape = RoundedCornerShape(12.dp)) {
+        Row(Modifier.padding(horizontal = if (compact) 8.dp else 16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).clickable(onClick = open).padding(vertical = if (compact) 6.dp else 9.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(row.time ?: "全天", Modifier.width(if (compact) 58.dp else 83.dp),
+                    fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant, maxLines = 1)
+                Box(Modifier.width(3.dp).height(if (compact) 23.dp else 30.dp)
+                    .background(if (row.todo?.completed == true) colors.outlineVariant else colors.primary, RoundedCornerShape(3.dp)))
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Text(row.title, fontWeight = FontWeight.SemiBold,
+                        color = if (row.todo?.completed == true) colors.onSurfaceVariant else colors.onSurface,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (row.detail.isNotBlank()) Text(row.detail, style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            row.todo?.let { Checkbox(it.completed,{_->complete(it)}) }
+            row.todo?.let { todo ->
+                Checkbox(todo.completed, { complete(todo) }, modifier = Modifier.semantics {
+                    contentDescription = if (todo.completed) "撤销完成" else "完成待办"
+                })
+                if (todo.completed && hideCompleted != null) {
+                    IconButton({ hideCompleted(todo) }, modifier = Modifier.size(48.dp)) {
+                        Icon(painterResource(Res.drawable.agenda_trash), "从小组件隐藏已完成待办",
+                            Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                    }
+                }
+            }
         }
     }
 }
@@ -105,7 +139,7 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
             val start=month.atDay(1).minusDays((month.atDay(1).dayOfWeek.value-1).toLong())
             repeat(6) { week -> Row { repeat(7) { i ->
                 val date=start.plusDays((week*7+i).toLong())
-                Surface(Modifier.weight(1f).height(31.dp).clickable { setDay(date) },shape=RoundedCornerShape(9.dp),
+                Surface(Modifier.weight(1f).height(31.dp).clickable { setDay(date) }.semantics { contentDescription = date.toString() },shape=RoundedCornerShape(9.dp),
                     color=if(date==selected)c.primary else c.surface) {
                     Box(contentAlignment=Alignment.Center) { Text(date.dayOfMonth.toString(),fontSize=13.sp,color=when {
                         date==selected -> c.onPrimary; date.month==month.month -> c.onSurface; else -> c.onSurfaceVariant.copy(alpha=.5f)

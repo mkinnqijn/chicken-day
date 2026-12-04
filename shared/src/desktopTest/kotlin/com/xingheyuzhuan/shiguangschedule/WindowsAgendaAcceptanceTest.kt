@@ -1,0 +1,237 @@
+package com.xingheyuzhuan.shiguangschedule
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
+import com.xingheyuzhuan.shiguangschedule.agenda.AgendaFrequency
+import com.xingheyuzhuan.shiguangschedule.agenda.AgendaRecurrence
+import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaBackupReview
+import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaEditor
+import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaScreen
+import com.xingheyuzhuan.shiguangschedule.cloud.*
+import com.xingheyuzhuan.shiguangschedule.data.model.AppSettingsModel
+import com.xingheyuzhuan.shiguangschedule.data.model.StartScreen
+import com.xingheyuzhuan.shiguangschedule.ui.theme.ShiguangScheduleTheme
+import com.xingheyuzhuan.shiguangschedule.ui.theme.desktopChickenDayColors
+import com.xingheyuzhuan.shiguangschedule.windows.Reminders
+import com.xingheyuzhuan.shiguangschedule.windows.WidgetView
+import com.xingheyuzhuan.shiguangschedule.windows.WindowsPrefs
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneOffset
+import kotlin.math.abs
+import kotlin.test.*
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
+
+@OptIn(ExperimentalTestApi::class)
+class WindowsAgendaAcceptanceTest {
+    private fun temporaryStore() = DesktopTodoStore(Files.createTempDirectory("chicken-win-agenda").resolve("todos.sqlite").toString())
+
+    private fun ComposeUiTest.capture(name: String, dialogTitle: String? = null) {
+        val root = dialogTitle?.let { onNode(isRoot() and hasAnyDescendant(hasText(it))) }
+            ?: onAllNodes(isRoot()).onFirst()
+        val dir = Files.createDirectories(Path.of("build", "reports", "windows-screens"))
+        Image.makeFromBitmap(root.captureToImage().asSkiaBitmap()).use { image ->
+            requireNotNull(image.encodeToData(EncodedImageFormat.PNG)).use { Files.write(dir.resolve("$name.png"), it.bytes) }
+        }
+    }
+
+    @Test fun desktopRoutesUseTheAndroidPageOrder() {
+        assertEquals(listOf("日程", "课程表", "总览", "设置"), windowsTabs.values.toList())
+        val destinations = listOf(Destination.TodaySchedule, Destination.CourseSchedule, Destination.DayPlan, Destination.Settings)
+        assertEquals(destinations, windowsTabs.keys.toList())
+        assertEquals(destinations, listOf(Key.One, Key.Two, Key.Three, Key.Four).map(::windowsTabForKey))
+        assertEquals(Destination.TodaySchedule, windowsStartupPage(null))
+        assertEquals(Destination.CourseSchedule, windowsStartupPage(StartScreen.COURSE_SCHEDULE.value))
+        assertEquals(Destination.TodaySchedule, windowsRowDestination("t-2"))
+        assertEquals(Destination.AddEditCourse("test-course"), windowsRowDestination("c-test-course"))
+    }
+
+    @Test fun editorPickersChooseScopeAndPlanWindowsReminders() {
+        val store = temporaryStore()
+        val base = kotlinx.datetime.LocalDate.parse("2027-01-15")
+        val repeat = AgendaRecurrence(AgendaFrequency.Daily, base)
+        val id = runBlocking { store.save(null, DesktopTodoDraft("CI 系列", base.toString(), rule = repeat)) }
+        val original = store.snapshot.value.todos.single()
+        var result: Pair<DesktopTodoDraft, DesktopRepeatScope>? = null
+        runComposeUiTest {
+            setContent {
+                ShiguangScheduleTheme(desktopChickenDayColors(false, 0xffff8a30L), false) {
+                    DesktopAgendaEditor(original, original.draft, emptyList(), base,
+                        onDismiss = {}, onSendCalendar = null, onCompleteChild = { _, _ -> }, onExtractText = {},
+                        onExtractImage = {}, onSave = { draft, _, scope -> result = draft to scope })
+                }
+            }
+            onNodeWithText("日期  2027-01-15").performClick()
+            onNode(hasClickAction() and (hasText("18") or hasContentDescription("January 18", substring = true)
+                or hasContentDescription("1月18日", substring = true))).performClick()
+            onNodeWithText("确定").performClick()
+            onNodeWithText("日期  2027-01-18").assertExists()
+            onNodeWithText("开始时间").performClick()
+            onNodeWithText("确定").performClick()
+            onNodeWithText("开始时间  09:00").assertExists()
+            onNodeWithText("截止日提醒").performScrollTo().performClick()
+            onNodeWithText("强提醒").performScrollTo().performClick()
+            onNodeWithText("持续提醒").performScrollTo().performClick()
+            capture("windows-reminder-editor", "待办详情")
+            onNodeWithContentDescription("完成").performClick()
+            onNodeWithText("只改这次").performClick()
+        }
+        val (draft, scope) = requireNotNull(result)
+        assertEquals(DesktopRepeatScope.OnlyThis, scope)
+        runBlocking { store.save(id, draft, repeatScope = scope) }
+        val row = store.snapshot.value.todos.single { it.id == id }
+        val untouched = store.snapshot.value.todos.single { it.id != id }
+        assertEquals("2027-01-16", untouched.dueDate)
+        assertEquals(base.toString(), row.occurrenceDate)
+        assertEquals("2027-01-18", row.dueDate)
+        assertEquals("09:00", row.startTime)
+        assertEquals(true, row.draft.reminder?.strong)
+        assertEquals(true, row.draft.reminder?.persistent)
+        val plan = Reminders.wanted(listOf(row), emptyList(), AppSettingsModel(),
+            Instant.parse("2027-01-18T00:00:00Z"), ZoneOffset.UTC).single()
+        val toast = plan.payload().getValue("xml").toString()
+        assertContains(toast, "reminder")
+        assertContains(toast, "ms-winsoundevent:Notification.Reminder")
+        assertContains(toast, "snooze/todo/$id")
+        assertContains(toast, "complete/todo/$id")
+        runBlocking { store.save(id, draft.copy(rule = null), repeatScope = scope) }
+        assertNull(store.snapshot.value.todos.single { it.id == id }.rule)
+        assertEquals(repeat, store.snapshot.value.todos.single { it.id != id }.rule)
+        val imported = temporaryStore()
+        runBlocking { DesktopAgendaBackup(imported).restore(DesktopAgendaBackup(store).export()) }
+        assertEquals(1, imported.snapshot.value.todos.map { it.seriesId }.distinct().size)
+        assertEquals(base.toString(), imported.snapshot.value.todos.single { it.rule == null }.occurrenceDate)
+        runBlocking {
+            val other = store.snapshot.value.todos.single { it.id != id }
+            store.save(other.id, other.draft.copy(title = "改整个系列"), repeatScope = DesktopRepeatScope.EntireSeries)
+        }
+        assertEquals("CI 系列", store.snapshot.value.todos.single { it.id == id }.title)
+    }
+
+    @Test fun groupHandleReordersWithMouse() {
+        initKoin()
+        val store = temporaryStore()
+        val cloud = DesktopCloudSync(store)
+        runBlocking { store.saveGroup(null, "CI 第一组"); store.saveGroup(null, "CI 第二组") }
+        runComposeUiTest {
+            setContent {
+                ShiguangScheduleTheme(desktopChickenDayColors(false, 0xffff8a30L), false) {
+                    DesktopAgendaScreen(cloud, {})
+                }
+            }
+            onNodeWithContentDescription("待办分组").performClick()
+            val first = onNodeWithContentDescription("拖动排序 CI 第一组", substring = true)
+            val second = onNodeWithContentDescription("拖动排序 CI 第二组", substring = true)
+            first.assertExists()
+            val delta = second.fetchSemanticsNode().boundsInRoot.center.y - first.fetchSemanticsNode().boundsInRoot.center.y
+            first.performMouseInput {
+                moveTo(center)
+                press()
+                moveBy(Offset(0f, delta / 2))
+                moveBy(Offset(0f, delta / 2))
+                release()
+            }
+            waitUntil { store.snapshot.value.groups.first().name == "CI 第二组" }
+            capture("windows-group-drag", "待办分组")
+            first.performSemanticsAction(SemanticsActions.RequestFocus)
+            first.performKeyInput { withKeyDown(Key.AltLeft) { pressKey(Key.DirectionUp) } }
+            waitUntil { store.snapshot.value.groups.first().name == "CI 第一组" }
+        }
+    }
+
+    @Test fun backupPreviewCanCancelOrImportDuplicates() {
+        initKoin()
+        val store = temporaryStore()
+        val cloud = DesktopCloudSync(store)
+        val bytes = """{"schemaVersion":1,"todos":[{"id":1,"title":"CI 旧版待办","creationDateTime":"2026-01-01T12:00:00"}],"subTodos":[{"id":2,"parentId":1,"description":"CI 子待办","isCompleted":true}]}""".encodeToByteArray()
+        assertEquals(1, runBlocking { cloud.agendaBackup.restore(bytes) })
+        val before = runBlocking { SqlSyncStore.todos(store).snapshot() }
+        var show by mutableStateOf(true)
+        var message: String? = null
+        runComposeUiTest {
+            setContent {
+                ShiguangScheduleTheme(desktopChickenDayColors(false, 0xffff8a30L), false) {
+                    if (show) DesktopAgendaBackupReview(cloud, bytes) { show = false; message = it }
+                }
+            }
+            waitUntilAtLeastOneExists(hasText("跳过重复"), 15_000)
+            onNodeWithText("1 项待办 · 1 项重复 · 0 个分组").assertExists()
+            capture("windows-backup-preview", "待办导入预览")
+            onNodeWithText("取消").performClick()
+            assertNull(message)
+            assertEquals(before, runBlocking { SqlSyncStore.todos(store).snapshot() })
+            runOnIdle { show = true }
+            waitUntilAtLeastOneExists(hasText("全部导入"), 15_000)
+            onNodeWithText("全部导入").performClick()
+            onNodeWithText("导入").performClick()
+            waitUntil { !show }
+        }
+        assertEquals("已导入 1 项待办。", message)
+        assertEquals(2, store.snapshot.value.todos.size)
+        assertTrue(store.snapshot.value.todos.all { it.children.single().description == "CI 子待办" && it.children.single().completed })
+        assertEquals(0, runBlocking { cloud.agendaBackup.restore(bytes) })
+    }
+
+    @Test fun widgetMouseCornerHidesOnlyTheCurrentCompletion() {
+        initKoin()
+        val store = temporaryStore()
+        val cloud = DesktopCloudSync(store)
+        val day = LocalDate.now()
+        val title = "CI 小组件点击"
+        val id = runBlocking { store.save(null, DesktopTodoDraft(title, day.toString(), location = "CI 地点")) }
+        val oldMode = WindowsPrefs.value("widget.mode")
+        val oldHidden = WindowsPrefs.value("widget.hidden-completions")
+        WindowsPrefs.put("widget.mode", "Tasks")
+        WindowsPrefs.remove("widget.hidden-completions")
+        var opened: String? = null
+        try {
+            runComposeUiTest {
+                setContent {
+                    ShiguangScheduleTheme(desktopChickenDayColors(false, 0xffff8a30L), false) {
+                        Box(Modifier.width(280.dp)) { WidgetView(cloud, day, { opened = it }, {}) }
+                    }
+                }
+                val hideSelector = hasContentDescription("从小组件隐藏已完成待办")
+                onNodeWithText(title).assertExists()
+                onNodeWithContentDescription("完成待办").performClick()
+                waitUntilAtLeastOneExists(hideSelector, 15_000)
+                onNodeWithContentDescription("撤销完成").performClick()
+                waitUntil { store.snapshot.value.todos.single().completedAt == null }
+                onNodeWithContentDescription("完成待办").performClick()
+                waitUntilAtLeastOneExists(hideSelector, 15_000)
+                val row = store.snapshot.value.todos.single()
+                val hide = onNode(hideSelector)
+                val size = hide.fetchSemanticsNode().size
+                val expected = with(density) { 48.dp.roundToPx() }
+                assertTrue(abs(size.width - expected) <= 1)
+                assertTrue(abs(size.height - expected) <= 1)
+                val snapshot = runBlocking { SqlSyncStore.todos(store).snapshot() }
+                capture("windows-widget-hide-target")
+                hide.performMouseInput { click(Offset(1f, height - 2f)) }
+                onNodeWithText(title).assertDoesNotExist()
+                assertNull(opened)
+                assertEquals(row, store.snapshot.value.todos.single())
+                assertEquals(snapshot, runBlocking { SqlSyncStore.todos(store).snapshot() })
+                runBlocking { store.complete(id, false); store.complete(id, true) }
+                waitUntilAtLeastOneExists(hideSelector, 15_000)
+                onNodeWithText(title).performMouseInput { click(center) }
+                assertEquals("t-$id", opened)
+            }
+        } finally {
+            if (oldMode == null) WindowsPrefs.remove("widget.mode") else WindowsPrefs.put("widget.mode", oldMode)
+            if (oldHidden == null) WindowsPrefs.remove("widget.hidden-completions") else WindowsPrefs.put("widget.hidden-completions", oldHidden)
+        }
+    }
+}

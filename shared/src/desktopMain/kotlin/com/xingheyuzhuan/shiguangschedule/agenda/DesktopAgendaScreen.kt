@@ -82,7 +82,19 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringArrayResource
 import com.xingheyuzhuan.shiguangschedule.ui.today.CalendarCoursesViewModel
 import com.xingheyuzhuan.shiguangschedule.ui.today.CourseDisplayModel
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
@@ -95,7 +107,7 @@ import org.koin.compose.viewmodel.koinViewModel
 import kotlin.time.Clock
 import shiguangschedule.shared.generated.resources.*
 
-private data class AgendaEdit(val item: DesktopTodo?, val draft: DesktopTodoDraft)
+private data class AgendaEdit(val item: DesktopTodo?, val draft: DesktopTodoDraft, val recognized: EventItem? = null)
 
 internal data class DesktopOverviewActions(val onCourse: (String) -> Unit, val onBack: () -> Unit)
 
@@ -109,6 +121,7 @@ internal fun DesktopAgendaScreen(
     addRequested: Boolean = false,
     requestedDate: String? = null,
     searchRequested: Long = 0L,
+    onSearchOpened: () -> Unit = {},
     onAddOpened: () -> Unit = {}
 ) {
     val store = cloud.todos
@@ -124,7 +137,14 @@ internal fun DesktopAgendaScreen(
     val agendaPrefs by cloud.agendaPreferences.state.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(searchRequested) { if (searchRequested != 0L) searching = true }
+    LaunchedEffect(searchRequested) {
+        if (searchRequested != 0L) {
+            showTrash = false
+            selected = null
+            searching = true
+            onSearchOpened()
+        }
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val sort = agendaPrefs.sort
     val descending = agendaPrefs.descending
@@ -136,7 +156,9 @@ internal fun DesktopAgendaScreen(
     var notice by remember { mutableStateOf<String?>(null) }
     var imageChoice by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var extracted by remember { mutableStateOf<List<EventItem>>(emptyList()) }
-    var extracting by remember { mutableStateOf(false) }
+    var extractionJob by remember { mutableStateOf<Job?>(null) }
+    var extractionNotice by remember { mutableStateOf<String?>(null) }
+    var savingRecognition by remember { mutableStateOf(false) }
     var inputText by remember { mutableStateOf<String?>(null) }
     var mergeTitle by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())) }
@@ -199,14 +221,14 @@ internal fun DesktopAgendaScreen(
     }
 
     val visible = remember(data) { data.visibleTodos() }
-    val displayed = remember(data, visible, showTrash, groupId, filterUngrouped, overview, day, sort, descending, query) {
+    val displayed = remember(data, visible, showTrash, groupId, filterUngrouped, overview, day, sort, descending, query, searching) {
         val rows = if (showTrash) data.todos.filter(DesktopTodo::deleted) else visible
         val filtered = rows.filter { row ->
             when {
                 showTrash -> true
                 overview != null -> row.covers(dayKey)
-                else -> (query.isBlank() || row.title.contains(query.trim(), ignoreCase = true)) &&
-                    (if (filterUngrouped) row.draft.groupId == null else groupId == null || row.draft.groupId == groupId)
+                searching -> row.title.contains(query.trim(), ignoreCase = true)
+                else -> if (filterUngrouped) row.draft.groupId == null else groupId == null || row.draft.groupId == groupId
             }
         }
         sortAgendaRows(filtered, sort, descending)
@@ -427,76 +449,119 @@ internal fun DesktopAgendaScreen(
     editRequest?.let { request ->
         val item = request.item?.let { old -> data.todos.firstOrNull { it.id == old.id } ?: old }
         DesktopAgendaEditor(item, request.draft, data.groups, today,
+            prefilledChildren = request.recognized?.subTasks.orEmpty(),
             onCompleteChild = { id, checked -> change { store.completeChild(id, checked) } },
             onExtractText = { inputText = "" },
             onExtractImage = { photoPicker.pickImage() },
             onDismiss = { editRequest = null },
             onSendCalendar = request.item?.takeIf { it.dueDate != null }?.let { row -> { sendCalendar(listOf(row)) } },
-            onSave = { draft, children ->
+            onSave = { draft, children, repeatScope ->
                 editRequest = null
-                change {
-                    store.save(request.item?.id, draft, children)
-                    if (draft.reminder != null && !requestCourseNotificationPermission()) {
-                        error = "请在系统设置中允许通知。"
+                savingRecognition = request.recognized != null
+                scope.launch {
+                    try {
+                        changeAndRefresh {
+                            val id = store.save(request.item?.id, draft, children, repeatScope)
+                            request.recognized?.let { original ->
+                                if (original.isCompleted) store.complete(id, true)
+                                extracted = extracted.toMutableList().also { it.remove(original) }
+                            }
+                        }
+                        if (draft.reminder != null && !requestCourseNotificationPermission()) {
+                            error = "请在系统设置中允许通知。"
+                        }
+                    } finally {
+                        savingRecognition = false
                     }
                 }
             })
     }
     fun extract(action: suspend () -> List<EventItem>) {
-        if (extracting) return
-        extracting = true
-        scope.launch {
-            try {
-                extracted = action()
-                if (extracted.isEmpty()) notice = "没有识别到待办"
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = e.message?.take(180) ?: "识别失败" }
-            finally { extracting = false }
+        if (extractionJob != null) return
+        if (SettingsManager.recognitionUrl.isBlank() || SettingsManager.aiApiKey.isBlank()) {
+            extractionNotice = "请先在「设置 → 日程设置 → 待办识别 API」填写服务地址、模型和 API Key。"
+            return
         }
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val results = action()
+                if (results.isEmpty()) extractionNotice = "没有识别到可用的待办。"
+                else {
+                    editRequest = null
+                    extracted = results
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                extractionNotice = "识别失败，请检查网络、接口地址或模型是否支持此输入。"
+            } finally {
+                if (extractionJob == coroutineContext.job) extractionJob = null
+            }
+        }
+        extractionJob = job
+        job.start()
     }
     imageChoice?.let { bitmap ->
         AlertDialog(onDismissRequest = { imageChoice = null }, title = { Text("识别图片") },
-            text = { Text("系统文字识别在本机处理。选择 API 识别会将这张图片发送给已配置的服务。") },
-            confirmButton = { TextButton(onClick = {
-                imageChoice = null
-                scope.launch { runCatching { recognizeAgendaImage(bitmap) }.onSuccess { inputText = it }
-                    .onFailure { error = "系统识别失败，请检查 Windows 语言包。" } }
-            }) { Text("系统文字识别") } },
-            dismissButton = { TextButton(enabled = SettingsManager.aiApiKey.isNotBlank(), onClick = {
+            text = {
+                Column {
+                    Text("API 识别会直接将图片发送给配置的图像模型。")
+                    TextButton({
+                        imageChoice = null
+                        scope.launch {
+                            try {
+                                inputText = recognizeAgendaImage(bitmap)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                extractionNotice = "系统文字识别失败，请检查 Windows 语言包。"
+                            }
+                        }
+                    }) { Text("仅用本机读取图片文字") }
+                }
+            },
+            confirmButton = { TextButton({
                 imageChoice = null
                 extract { AiTodoExtractor().extractFromImage(asDataUrl(bitmap), availableGroups = data.groups.map { it.name }).items }
-            }) { Text("发送至识别 API") } })
+            }) { Text("发给图像模型") } },
+            dismissButton = { TextButton({ imageChoice = null }) { Text("取消") } })
     }
-    if (extracted.isNotEmpty()) {
-        AlertDialog(onDismissRequest = { extracted = emptyList() }, title = { Text("识别结果") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                extracted.forEach { event ->
-                    TextButton(onClick = {
-                        val draft = event.toDraft(data.groups)
-                        change {
-                            val saved = store.save(null,draft,mapOf(null to event.subTasks))
-                            if (event.isCompleted) store.complete(saved,true)
-                            extracted = extracted.toMutableList().also { it.remove(event) }
+    if (extracted.isNotEmpty() && editRequest == null && !savingRecognition) {
+        AlertDialog(onDismissRequest = { extracted = emptyList() }, title = { Text("核对识别结果") },
+            text = {
+                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    extracted.forEach { event ->
+                        TextButton({ editRequest = AgendaEdit(null, event.toDraft(data.groups), event) }) {
+                            Text(listOf(event.title, event.date, event.location.orEmpty()).filter(String::isNotBlank).joinToString(" · "))
                         }
-                    }) { Text("添加  " + event.title + "  " + event.date) }
+                    }
                 }
-            } }, confirmButton = { TextButton({ extracted = emptyList() }) { Text("关闭") } })
+            }, confirmButton = { TextButton({ extracted = emptyList() }) { Text("关闭") } })
     }
-    if (extracting) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+    extractionJob?.let { job ->
+        fun cancel() { job.cancel(); extractionJob = null }
+        AlertDialog(onDismissRequest = ::cancel, title = { Text("正在识别") },
+            text = { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton(::cancel) { Text("取消") } })
+    }
+    extractionNotice?.let { message ->
+        AlertDialog(onDismissRequest = { extractionNotice = null }, title = { Text("待办识别") },
+            text = { Text(message) }, confirmButton = { TextButton({ extractionNotice = null }) { Text("确定") } })
+    }
     inputText?.let { recognized ->
         AlertDialog(onDismissRequest = { inputText = null }, title = { Text("识别日程文字") }, text = {
             Column {
-                OutlinedTextField(recognized, { inputText = it }, label = { Text("粘贴文字或核对图片识别结果") }, maxLines = 8)
-                if (SettingsManager.aiApiKey.isNotBlank()) TextButton(enabled = recognized.isNotBlank(), onClick = {
+                OutlinedTextField(recognized, { inputText = it }, label = { Text("粘贴文字或核对图片文字") }, maxLines = 8)
+                TextButton(enabled = recognized.isNotBlank(), onClick = {
+                    editRequest = AgendaEdit(null, agendaDraftFromText(recognized, today))
                     inputText = null
-                    extract { AiTodoExtractor().extractFromText(recognized, data.groups.map { it.name }).items }
-                }) { Text("发送至识别 API") }
+                }) { Text("手动建立草稿") }
             }
         }, confirmButton = {
             TextButton(enabled = recognized.isNotBlank(), onClick = {
-                editRequest = AgendaEdit(null, agendaDraftFromText(recognized, today))
                 inputText = null
-            }) { Text("生成待办") }
+                extract { AiTodoExtractor().extractFromText(recognized, data.groups.map { it.name }).items }
+            }) { Text("发给文本模型") }
         }, dismissButton = { TextButton({ inputText = null }) { Text("取消") } })
     }
     mergeTitle?.let { title ->
@@ -707,6 +772,13 @@ private fun AgendaGroupEditor(
     var name by remember { mutableStateOf("") }
     var actionsFor by remember { mutableStateOf<Long?>(null) }
     var deleting by remember { mutableStateOf<DesktopAgendaGroup?>(null) }
+    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var dragDistance by remember { mutableStateOf(0f) }
+    val latestGroups by rememberUpdatedState(groups)
+    val latestMove by rememberUpdatedState(move)
+    val rowStride = with(LocalDensity.current) { 56.dp.toPx() }
+    val origin = groups.indexOfFirst { it.id == draggingId }
+    val dropIndex = (origin + (dragDistance / rowStride).roundToInt()).coerceIn(0, groups.lastIndex.coerceAtLeast(0))
     val counts = remember(todos) { todos.groupingBy { it.draft.groupId }.eachCount() }
 
     ModalBottomSheet(onDismissRequest = dismiss, containerColor = color.background) {
@@ -726,13 +798,52 @@ private fun AgendaGroupEditor(
                 AgendaMenuRow("全部       ${todos.size}", Res.drawable.agenda_folder, currentFilter == null) { onFilter(null) }
                 AgendaMenuRow("未分组       ${counts[null] ?: 0}", Res.drawable.agenda_folder, currentFilter == 0L) { onFilter(0L) }
             }
-            for ((index, entry) in groups.withIndex()) {
-                Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = color.surface)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            for ((index, entry) in groups.withIndex()) androidx.compose.runtime.key(entry.id) {
+                val moving = draggingId == entry.id
+                val target = draggingId != null && dropIndex == index
+                Card(Modifier.zIndex(if (moving) 1f else 0f).graphicsLayer {
+                    if (moving) translationY = dragDistance
+                }, colors = androidx.compose.material3.CardDefaults.cardColors(
+                    containerColor = if (target) color.secondaryContainer else color.surface
+                )) {
+                    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
                             AgendaMenuRow("${entry.name}       ${counts[entry.id] ?: 0}", Res.drawable.agenda_folder,
                                 currentFilter == entry.id) { onFilter(entry.id) }
                         }
+                        Box(Modifier.size(42.dp, 48.dp)
+                            .semantics { contentDescription = "拖动排序 ${entry.name}，也可用 Alt 加方向键" }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown || !event.isAltPressed) false
+                                else when (event.key) {
+                                    Key.DirectionUp -> { move(entry.id, -1); true }
+                                    Key.DirectionDown -> { move(entry.id, 1); true }
+                                    else -> false
+                                }
+                            }.focusable()
+                            .pointerInput(entry.id, rowStride) {
+                                var original = emptyList<DesktopAgendaGroup>()
+                                detectDragGestures(
+                                    onDragStart = {
+                                        original = latestGroups
+                                        draggingId = entry.id
+                                        dragDistance = 0f
+                                    },
+                                    onDragCancel = { draggingId = null; dragDistance = 0f },
+                                    onDragEnd = {
+                                        val from = original.indexOfFirst { it.id == entry.id }
+                                        if (from >= 0 && latestGroups == original) {
+                                            val to = (from + (dragDistance / rowStride).roundToInt()).coerceIn(original.indices)
+                                            if (to != from) latestMove(entry.id, to - from)
+                                        }
+                                        draggingId = null
+                                        dragDistance = 0f
+                                    }
+                                ) { change, offset ->
+                                    change.consume()
+                                    dragDistance += offset.y
+                                }
+                            }, contentAlignment = Alignment.Center) { Text("≡", color = color.onSurfaceVariant) }
                         Box {
                             AgendaIconButton(Res.drawable.agenda_ellipsis, "管理 ${entry.name}", { actionsFor = entry.id })
                             DropdownMenu(actionsFor == entry.id, { actionsFor = null }) {
