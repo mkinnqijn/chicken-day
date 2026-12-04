@@ -78,8 +78,16 @@ internal val agendaAiClient by lazy {
 }
 
 internal suspend fun agendaImageDataUrl(bitmap: ImageBitmap): String = withContext(Dispatchers.Default) {
-    val bytes = Image.makeFromBitmap(bitmap.asSkiaBitmap()).use { image ->
-        requireNotNull(image.encodeToData(EncodedImageFormat.JPEG, 82)).use { it.bytes }
+    val image = Image.makeFromBitmap(bitmap.asSkiaBitmap())
+    val bytes = try {
+        val data = requireNotNull(image.encodeToData(EncodedImageFormat.JPEG, 82))
+        try {
+            data.bytes
+        } finally {
+            data.close()
+        }
+    } finally {
+        image.close()
     }
     require(bytes.isNotEmpty() && bytes.size <= 12_000_000)
     "data:image/jpeg;base64," + Base64.encode(bytes)
