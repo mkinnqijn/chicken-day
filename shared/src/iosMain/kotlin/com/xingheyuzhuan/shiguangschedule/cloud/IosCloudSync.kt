@@ -12,7 +12,8 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.BackupModule
 import com.xingheyuzhuan.shiguangschedule.data.repository.BackupRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.SCHEDULE_STYLE_DATASTORE_FILE_NAME
 import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepository
-import com.xingheyuzhuan.shiguangschedule.data.sync.WidgetDataSynchronizer
+import com.xingheyuzhuan.shiguangschedule.service.IOS_WIDGET_SNAPSHOT_UPDATED
+import com.xingheyuzhuan.shiguangschedule.service.IosSyncReceiver
 import com.xingheyuzhuan.shiguangschedule.tool.SecureCrypto
 import com.xingheyuzhuan.shiguangschedule.tool.ZipUtils
 import kotlinx.coroutines.CancellationException
@@ -25,6 +26,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -50,15 +53,20 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
     private val style = koin.get<StyleSettingsRepository>()
     private val crypto = koin.get<SecureCrypto>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val active = MutableStateFlow(true)
-    private val pending = Channel<Unit>(Channel.CONFLATED)
+    private val active = MutableStateFlow(
+        UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateActive
+    )
+    private val background = MutableStateFlow(false)
     private val agendaChanges = Channel<Unit>(Channel.CONFLATED)
     private val lock = Mutex()
     private val agendaNotifications = IosAgendaNotifications()
     val agendaPreferences = IosAgendaPreferences()
     val agendaCalendar = IosAgendaCalendarExporter()
     val agendaBackup = IosAgendaBackup(todos)
-    val status = MutableStateFlow<CloudStatus>(CloudStatus.Idle)
+    private val report = CloudSyncReport(fs, root / "last-success")
+    val status = report.status
+    val lastSuccess = report.lastSuccess
+    private var viewsRefreshed = false
     val backupPath = root / "chicken-day-before-cloud.zip"
     val backupAvailable get() = fs.exists(backupPath)
 
@@ -86,9 +94,7 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
         backup = ::backup,
         refresh = {
             koin.get<AppSettingsRepository>().repairCourseSelectionAfterCloudMerge()
-            koin.get<WidgetDataSynchronizer>().syncNow()
-            todos.refresh()
-            agendaChanges.trySend(Unit)
+            refreshViews()
         },
         upload = { hash, bytes ->
             val auth = requireNotNull(account)
@@ -101,6 +107,9 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
             auth.authorized(user) { requireNotNull(api).downloadWallpaper(user, hash, it) }
         }
     ))
+
+    private val scheduler = CloudSyncScheduler(scope,
+        combine(active, background) { visible, refresh -> visible || refresh }.distinctUntilChanged(), ::performSync)
 
     init {
         scope.launch {
@@ -120,7 +129,18 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
         }
         notifications.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, null) { active.value = false }
         scope.launch {
-            account.restore()
+            try {
+                account.restore()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                report.fail(error)
+            }
+            account.session.map { it?.user?.id }.distinctUntilChanged().collect { user ->
+                if (user != null) requestSync()
+            }
+        }
+        scope.launch {
             combine(active, account.session.map { it?.user?.id }.distinctUntilChanged()) { visible, user ->
                 user.takeIf { visible }
             }.distinctUntilChanged().collectLatest { user ->
@@ -128,31 +148,36 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
                 requestSync()
                 launch {
                     while (true) {
-                        delay(30_000)
+                        delay(CLOUD_SYNC_INTERVAL_MINUTES * 60_000)
                         requestSync()
                     }
                 }
-                launch {
-                    while (true) {
-                        try {
-                            val token = account.accessToken(user)
-                            withTimeoutOrNull(5 * 60_000L) { api.realtime(user, token).collect { requestSync() } }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            delay(10_000)
-                        }
-                    }
-                }
-                for (ignored in pending) syncNow()
+                watchCloudRealtime(account, api, user, ::requestSync)
             }
         }
         scope.launch { course.changes().collect { requestSync() } }
+        scope.launch { todos.snapshot.collect { requestSync() } }
         scope.launch { style.styleFlow.collect { requestSync() } }
         scope.launch { koin.get<AppSettingsRepository>().getAppSettings().collect { requestSync() } }
     }
 
-    fun requestSync() { pending.trySend(Unit) }
+    fun requestSync() {
+        if (account?.session?.value != null) scheduler.request()
+    }
+
+    suspend fun runBackgroundRefresh(): Boolean {
+        if (account == null) return false
+        background.value = true
+        return try {
+            withTimeoutOrNull(25_000L) { syncNow() } ?: false
+        } finally {
+            background.value = false
+        }
+    }
+
+    fun endBackgroundRefresh() {
+        background.value = false
+    }
 
     val completion = AgendaCompletionQueue(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) { id, checked ->
         todos.complete(id, checked)
@@ -160,7 +185,6 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
     }
 
     fun afterTodoEdit() {
-        requestSync()
         agendaChanges.trySend(Unit)
     }
 
@@ -181,20 +205,34 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
         }
     }
 
-    suspend fun syncNow(): Boolean = lock.withLock {
+    suspend fun syncNow(): Boolean = account != null && scheduler.awaitSync()
+
+    private suspend fun performSync(): Boolean = lock.withLock {
         val auth = account ?: return@withLock false
-        val uid = auth.session.value?.user?.id ?: return@withLock false
-        status.value = CloudStatus.Working
+        report.restoreSuccessTime()
         try {
-            status.value = CloudStatus.Synced(engine.sync(auth.transport(uid)))
-            true
-        } catch (e: CancellationException) {
-            status.value = CloudStatus.Idle
-            throw e
-        } catch (_: Exception) {
-            status.value = CloudStatus.Failed
-            false
+            auth.restore()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            report.fail(error)
+            return@withLock false
         }
+        val uid = auth.session.value?.user?.id ?: return@withLock true
+        report.sync {
+            viewsRefreshed = false
+            val conflicts = engine.sync(auth.transport(uid))
+            if (!viewsRefreshed) refreshViews()
+            conflicts
+        }
+    }
+
+    private suspend fun refreshViews() {
+        koin.get<IosSyncReceiver>().refreshAfterCloudSync()
+        todos.refresh()
+        publishAgenda()
+        NSNotificationCenter.defaultCenter.postNotificationName(IOS_WIDGET_SNAPSHOT_UPDATED, null)
+        viewsRefreshed = true
     }
 
     suspend fun logout() = lock.withLock {

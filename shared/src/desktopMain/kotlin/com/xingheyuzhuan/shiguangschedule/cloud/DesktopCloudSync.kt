@@ -18,7 +18,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -28,7 +27,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import okio.FileSystem
 import okio.Path
 import okio.SYSTEM
@@ -44,16 +42,17 @@ internal class DesktopCloudSync(val todos: DesktopTodoStore) {
     private val style = koin.get<StyleSettingsRepository>()
     private val crypto = koin.get<SecureCrypto>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val active = MutableStateFlow(true)
-    private val pending = Channel<Unit>(Channel.CONFLATED)
+    private val awake = MutableStateFlow(true)
     private val lock = Mutex()
-    val failure = MutableStateFlow<String?>(null)
     val agendaPreferences = DesktopAgendaPreferences()
     val todoWidget = com.xingheyuzhuan.shiguangschedule.windows.WidgetOptions
     val agendaCalendar = DesktopAgendaCalendarExporter()
     val agendaBackup = DesktopAgendaBackup(todos)
     private val agendaUpdates = Mutex()
-    val status = MutableStateFlow<CloudStatus>(CloudStatus.Idle)
+    private val report = CloudSyncReport(fs, root / "last-success")
+    val status = report.status
+    val lastSuccess = report.lastSuccess
+    private var viewsRefreshed = false
     val backupPath = root / "chicken-day-before-cloud.zip"
     val backupAvailable get() = fs.exists(backupPath)
 
@@ -81,9 +80,7 @@ internal class DesktopCloudSync(val todos: DesktopTodoStore) {
         backup = ::backup,
         refresh = {
             koin.get<AppSettingsRepository>().repairCourseSelectionAfterCloudMerge()
-            koin.get<WidgetDataSynchronizer>().syncNow()
-            todos.refresh()
-            publishAgenda()
+            refreshViews()
         },
         upload = { hash, bytes ->
             val auth = requireNotNull(account)
@@ -98,6 +95,8 @@ internal class DesktopCloudSync(val todos: DesktopTodoStore) {
     )
     private val engine = SyncEngine(FileSyncCheckpoint(fs, root / "checkpoint.json"), library)
 
+    private val scheduler = CloudSyncScheduler(scope, awake, ::performSync)
+
     internal suspend fun <T> exclusive(action: suspend () -> T): T = lock.withLock { action() }
 
     init {
@@ -111,42 +110,43 @@ internal class DesktopCloudSync(val todos: DesktopTodoStore) {
 
     private fun start(account: CloudAccount, api: SupabaseApi) {
         scope.launch {
-            account.restore()
-            combine(active, account.session.map { it?.user?.id }.distinctUntilChanged()) { visible, user ->
-                user.takeIf { visible }
+            try {
+                account.restore()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                report.fail(error)
+            }
+            combine(awake, account.session.map { it?.user?.id }.distinctUntilChanged()) { running, user ->
+                user.takeIf { running }
             }.distinctUntilChanged().collectLatest { user ->
                 if (user == null) return@collectLatest
                 requestSync()
                 launch {
                     while (true) {
-                        delay(30_000)
+                        delay(CLOUD_SYNC_INTERVAL_MINUTES * 60_000)
                         requestSync()
                     }
                 }
-                launch {
-                    while (true) {
-                        try {
-                            val token = account.accessToken(user)
-                            withTimeoutOrNull(5 * 60_000L) { api.realtime(user, token).collect { requestSync() } }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            delay(10_000)
-                        }
-                    }
-                }
-                for (ignored in pending) syncNow()
+                watchCloudRealtime(account, api, user, ::requestSync)
             }
         }
         scope.launch { course.changes().collect { requestSync() } }
+        scope.launch { todos.snapshot.collect { requestSync() } }
         scope.launch { style.styleFlow.collect { requestSync() } }
         scope.launch { koin.get<AppSettingsRepository>().getAppSettings().collect { requestSync() } }
     }
 
-    fun requestSync() { pending.trySend(Unit) }
+    fun requestSync() {
+        if (account?.session?.value != null) scheduler.request()
+    }
+
+    fun setAwake(value: Boolean) {
+        awake.value = value
+        if (value) requestSync()
+    }
 
     suspend fun afterTodoEdit() {
-        requestSync()
         publishAgenda()
     }
 
@@ -155,21 +155,33 @@ internal class DesktopCloudSync(val todos: DesktopTodoStore) {
         agendaCalendar.refresh(visible)
     }
 
-    suspend fun syncNow(): Boolean = lock.withLock {
+    suspend fun syncNow(): Boolean = account != null && scheduler.awaitSync()
+
+    private suspend fun performSync(): Boolean = lock.withLock {
         val auth = account ?: return@withLock false
-        val uid = auth.session.value?.user?.id ?: return@withLock false
-        status.value = CloudStatus.Working
+        report.restoreSuccessTime()
         try {
-            status.value = CloudStatus.Synced(engine.sync(auth.transport(uid)))
-            true
-        } catch (e: CancellationException) {
-            status.value = CloudStatus.Idle
-            throw e
+            auth.restore()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
-            failure.value = error.javaClass.simpleName + ": " + (error.message ?: "同步失败").substringBefore("https://").take(180)
-            status.value = CloudStatus.Failed
-            false
+            report.fail(error)
+            return@withLock false
         }
+        val uid = auth.session.value?.user?.id ?: return@withLock false
+        report.sync {
+            viewsRefreshed = false
+            val conflicts = engine.sync(auth.transport(uid))
+            if (!viewsRefreshed) refreshViews()
+            conflicts
+        }
+    }
+
+    private suspend fun refreshViews() {
+        koin.get<WidgetDataSynchronizer>().syncNow()
+        todos.refresh()
+        publishAgenda()
+        viewsRefreshed = true
     }
 
     suspend fun logout() = lock.withLock {

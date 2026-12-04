@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.widget.double_days
 
+import com.xingheyuzhuan.shiguangschedule.widget.bindWidgetCloudSync
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -43,6 +44,7 @@ object DoubleDaysNativeRenderer {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         rv.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+        rv.bindWidgetCloudSync(context)
 
         // 全局状态判断
         val currentWeek = if (snapshot.current_week <= 0) null else snapshot.current_week

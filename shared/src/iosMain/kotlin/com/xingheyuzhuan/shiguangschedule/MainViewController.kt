@@ -62,6 +62,20 @@ fun openCourseSchedulePage() {
     requestedDestination.value = Destination.CourseSchedule
 }
 
+fun requestCloudSync() {
+    initKoin()
+    dayCloud.requestSync()
+}
+
+suspend fun runBackgroundCloudSync(): Boolean {
+    initKoin()
+    return dayCloud.runBackgroundRefresh()
+}
+
+fun endBackgroundCloudSync() {
+    dayCloud.endBackgroundRefresh()
+}
+
 fun MainViewController() = run {
     initKoin()
     val repository = KoinPlatform.getKoin().get<AppSettingsRepository>()
@@ -70,6 +84,7 @@ fun MainViewController() = run {
     ComposeUIViewController {
         val settings by remember { repository.getAppSettings() }.collectAsState(AppSettingsModel())
         val status by cloud.status.collectAsState()
+        val lastSuccess by cloud.lastSuccess.collectAsState()
         val destination by requestedDestination.collectAsState()
         val requestedTodo by agendaTodoToOpen.collectAsState()
         val addRequested by agendaAddRequested.collectAsState()
@@ -93,6 +108,7 @@ fun MainViewController() = run {
                 },
                 todoSettings = {
                     CloudSettings(cloud.account, status, cloud::syncNow, cloud::logout,
+                        lastSuccess = lastSuccess,
                         backupAvailable = { cloud.backupAvailable }, exportBackup = {
                             platformShareFile(cloud.backupPath.toString(), "application/zip")
                         }, exportConflicts = { bytes ->

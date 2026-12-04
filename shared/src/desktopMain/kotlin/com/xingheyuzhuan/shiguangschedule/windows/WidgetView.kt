@@ -14,6 +14,9 @@ import com.xingheyuzhuan.shiguangschedule.ui.formatCourseNameForDisplay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.mp.KoinPlatform
+import org.jetbrains.compose.resources.painterResource
+import shiguangschedule.shared.generated.resources.Res
+import shiguangschedule.shared.generated.resources.refresh_24px
 import java.time.*
 
 internal enum class WidgetMode(val title:String) {
@@ -90,6 +93,10 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
                 DropdownMenu(menu,{menu=false}) { WidgetMode.entries.forEach { it->
                     DropdownMenuItem(text={Text(it.title)},onClick={WindowsPrefs.put("widget.mode",it.name);menu=false})
                 } }
+            }
+            IconButton(onClick = cloud::requestSync, modifier = Modifier.size(32.dp)) {
+                Icon(painterResource(Res.drawable.refresh_24px), contentDescription = "云端同步",
+                    modifier = Modifier.size(20.dp))
             }
             TextButton(add,contentPadding=PaddingValues(3.dp)){Text("＋ 新增")}
         }

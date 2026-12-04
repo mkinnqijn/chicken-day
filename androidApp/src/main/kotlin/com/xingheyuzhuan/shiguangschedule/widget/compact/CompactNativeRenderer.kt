@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.widget.compact
 
+import com.xingheyuzhuan.shiguangschedule.widget.bindWidgetCloudSync
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -34,6 +35,7 @@ object CompactNativeRenderer {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         rv.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+        rv.bindWidgetCloudSync(context)
 
         // 数据准备
         val now = LocalTime.now()

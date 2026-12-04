@@ -55,10 +55,11 @@ internal fun AndroidCloudSettings(cloud: AndroidCloudSync?) {
             Toast.makeText(context, result, Toast.LENGTH_SHORT).show()
         }
     }
+    val lastSuccess = cloud?.lastSuccess?.collectAsState()?.value
     CloudSettings(cloud?.account, cloud?.status?.collectAsState()?.value ?: CloudStatus.Idle,
         syncNow = { cloud?.syncNow() ?: false }, logout = { cloud?.logout() },
         backupAvailable = { backup?.isFile == true }, exportBackup = { export.launch("chicken-day-before-cloud.zip") },
-        exportConflicts = {
+        lastSuccess = lastSuccess, exportConflicts = {
             conflicts.value = it
             exportConflicts.launch("chicken-day-sync-conflicts.json")
         })
