@@ -1,6 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.stringArrayResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -52,6 +54,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -65,11 +69,6 @@ import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoDraft
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
 import com.xingheyuzhuan.shiguangschedule.cloud.RepeatEditScope
-import com.xingheyuzhuan.shiguangschedule.ui.components.DatePickerModal
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Instant
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -451,9 +450,36 @@ internal fun IosAgendaEditor(
         }, confirmButton = { TextButton({ chooseScope = false }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
     datePicker?.let { picker ->
         val selected = picker.current?.agendaDate() ?: today
-        DatePickerModal(onDateSelected = { millis ->
-            millis?.let { picker.select(Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date.toString()) }
-        }, onDismiss = { datePicker = null }, initialDateMillis = selected.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds())
+        val firstYear = minOf(today.year - 1, selected.year)
+        val lastYear = maxOf(today.year + 20, selected.year)
+        val monthNames = stringArrayResource(Res.array.agenda_overview_months)
+        var year by remember(picker) { mutableStateOf(selected.year) }
+        var month by remember(picker) { mutableStateOf(selected.monthNumber) }
+        var day by remember(picker) { mutableStateOf(selected.dayOfMonth) }
+        val dayCount = LocalDate(year, month, 1).plus(1, kotlinx.datetime.DateTimeUnit.MONTH)
+            .plus(-1, kotlinx.datetime.DateTimeUnit.DAY).dayOfMonth
+        AlertDialog(onDismissRequest = { datePicker = null }, title = { Text(picker.label) },
+            text = {
+                Box(contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().height(40.dp)
+                        .background(colors.surfaceVariant, RoundedCornerShape(12.dp)))
+                    Row {
+                        AgendaWheel(lastYear - firstYear + 1, selected.year - firstYear, Modifier.weight(1f),
+                            label = { (firstYear + it).toString() }) { year = firstYear + it }
+                        AgendaWheel(12, selected.monthNumber - 1, Modifier.weight(1.2f),
+                            label = { monthNames[it] }) { month = it + 1 }
+                        key(dayCount) {
+                            AgendaWheel(dayCount, day.coerceAtMost(dayCount) - 1, Modifier.weight(1f),
+                                label = { (it + 1).toString() }) { day = it + 1 }
+                        }
+                    }
+                }
+            }, confirmButton = {
+                TextButton({
+                    picker.select(LocalDate(year, month, day.coerceAtMost(dayCount)).toString())
+                    datePicker = null
+                }) { Text(stringResource(Res.string.ios_agenda_confirm)) }
+            }, dismissButton = { TextButton({ datePicker = null }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
     }
     timePicker?.let { picker ->
         val selected = picker.current?.validTime() ?: LocalTime(13, 0)
@@ -465,8 +491,8 @@ internal fun IosAgendaEditor(
                     Box(Modifier.fillMaxWidth().height(40.dp)
                         .background(colors.surfaceVariant, RoundedCornerShape(12.dp)))
                     Row {
-                        AgendaTimeWheel(24, selected.hour, Modifier.weight(1f)) { hour = it }
-                        AgendaTimeWheel(60, selected.minute, Modifier.weight(1f)) { minute = it }
+                        AgendaWheel(24, selected.hour, Modifier.weight(1f)) { hour = it }
+                        AgendaWheel(60, selected.minute, Modifier.weight(1f)) { minute = it }
                     }
                 }
             }, confirmButton = {
@@ -480,7 +506,11 @@ internal fun IosAgendaEditor(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AgendaTimeWheel(count: Int, initial: Int, modifier: Modifier, onSelect: (Int) -> Unit) {
+private fun AgendaWheel(
+    count: Int, initial: Int, modifier: Modifier,
+    label: (Int) -> String = { it.toString().padStart(2, '0') },
+    onSelect: (Int) -> Unit
+) {
     val state = rememberLazyListState(initial)
     val scope = rememberCoroutineScope()
     val centered by remember(state) {
@@ -499,7 +529,7 @@ private fun AgendaTimeWheel(count: Int, initial: Int, modifier: Modifier, onSele
             Box(Modifier.fillMaxWidth().height(40.dp).clickable {
                 scope.launch { state.animateScrollToItem(value) }
             }, contentAlignment = Alignment.Center) {
-                Text(value.toString().padStart(2, '0'), fontSize = (if (value == centered) 22 else 16).sp,
+                Text(label(value), fontSize = (if (value == centered) 22 else 16).sp,
                     color = if (value == centered) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -542,7 +572,7 @@ private enum class RepeatEnd(val label: String) {
 @Composable
 private fun AgendaPickerRow(label: String, value: String?, open: () -> Unit, clear: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(open, modifier = Modifier.weight(1f)) {
+        TextButton(open, modifier = Modifier.weight(1f).semantics { contentDescription = label }) {
             Text(label)
             value?.let { Text("  ${it.take(10)}") }
         }
@@ -571,11 +601,4 @@ private fun AgendaNumberChoices(label: String, options: IntRange, selected: Set<
             }
         }
     }
-}
-
-internal val AgendaFrequency.label get() = when (this) {
-    AgendaFrequency.Daily -> "每天"
-    AgendaFrequency.Weekly -> "每周"
-    AgendaFrequency.Monthly -> "每月"
-    AgendaFrequency.Yearly -> "每年"
 }

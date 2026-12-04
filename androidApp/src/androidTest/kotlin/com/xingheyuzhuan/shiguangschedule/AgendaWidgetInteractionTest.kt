@@ -72,7 +72,8 @@ class AgendaWidgetInteractionTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
                     val info = requireNotNull(manager.getAppWidgetInfo(widgetId))
-                    val view = host.createView(activity, widgetId, info)
+                    // The launcher inflates platform RemoteViews without an AppCompat inflater.
+                    val view = host.createView(context, widgetId, info)
                     view.setPadding(0, 0, 0, 0)
                     host.startListening()
                     activity.setContentView(FrameLayout(activity).apply {
@@ -80,7 +81,13 @@ class AgendaWidgetInteractionTest {
                         addView(view, FrameLayout.LayoutParams((width * density).roundToInt(), (height * density).roundToInt()))
                     })
                 }
-                assertNotNull(device.wait(Until.findObject(By.text(title)), 20_000))
+                val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
+                val row = device.wait(Until.findObject(By.text(title)), 20_000)
+                if (row == null && output != null) {
+                    device.takeScreenshot(File(output, "agenda-widget-failure.png"))
+                    device.dumpWindowHierarchy(File(output, "agenda-widget-failure.xml"))
+                }
+                assertNotNull("The widget host displayed no matching task", row)
                 val done = context.getString(com.nevoit.cresto.R.string.done)
                 val undo = context.getString(com.nevoit.cresto.R.string.restore)
                 val hide = context.getString(com.nevoit.cresto.R.string.hide_completed_from_widget)
@@ -105,8 +112,8 @@ class AgendaWidgetInteractionTest {
                 val expected = (48 * density).roundToInt()
                 assertTrue("Hide target width was ${bounds.width()}px", abs(bounds.width() - expected) <= 1)
                 assertTrue("Hide target height was ${bounds.height()}px", abs(bounds.height() - expected) <= 1)
-                InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let { path ->
-                    device.takeScreenshot(File(path, "agenda-widget-hide-target.png"))
+                output?.let { path ->
+                    assertTrue(device.takeScreenshot(File(path, "agenda-widget-hide-target.png")))
                 }
                 val completed = runBlocking { requireNotNull(repository.getTodoByIdSnapshot(id)) }
                 assertTrue(device.click(bounds.left + 1, bounds.bottom - 2))

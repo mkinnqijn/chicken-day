@@ -248,14 +248,18 @@ jobs:
           path: ${{ steps.android-download.outputs.apk_glob }}
           if-no-files-found: error
       - name: Run Android unit tests
-        env:
-          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
         run: |
           set -o pipefail
+          central_repositories=(
+            https://repo.maven.apache.org/maven2
+            https://maven-central.storage-download.googleapis.com/maven2
+            https://repo1.maven.org/maven2
+          )
           for attempt in 1 2 3; do
             log="$RUNNER_TEMP/android-logs/unit-tests-$attempt.log"
-            if ./gradlew :androidApp:testDebugUnitTest :todo:testDebugUnitTest :shared:testAndroidHostTest \
-              --console=plain 2>&1 | tee "$log"; then
+            if JAVA_TOOL_OPTIONS="-Drobolectric.dependency.repo.url=${central_repositories[attempt-1]}" \
+              ./gradlew :androidApp:testDebugUnitTest :todo:testDebugUnitTest :shared:testAndroidHostTest \
+              --continue --console=plain 2>&1 | tee "$log"; then
               exit 0
             fi
             if [[ "$attempt" -eq 3 ]]; then
@@ -294,6 +298,7 @@ jobs:
           path: |
             androidApp/build/test-results/
             androidApp/build/reports/tests/
+            androidApp/build/reports/widget-layout/
             androidApp/build/outputs/androidTest-results/
             androidApp/build/outputs/connected_android_test_additional_output/
             androidApp/build/reports/androidTests/

@@ -123,6 +123,7 @@ import org.jetbrains.compose.resources.stringArrayResource
 import com.xingheyuzhuan.shiguangschedule.ui.today.CalendarCoursesViewModel
 import com.xingheyuzhuan.shiguangschedule.ui.today.CourseDisplayModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -189,7 +190,7 @@ internal fun IosAgendaScreen(
     fun extractAgenda(text: String? = null, image: androidx.compose.ui.graphics.ImageBitmap? = null) {
         if (aiJob != null) return
         error = null
-        aiJob = scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val recognized = agendaAiClient.extract(IosAgendaAiPreferences.settings(), IosAgendaAiPreferences.key(),
                     text, image?.let { agendaImageDataUrl(it) }, now, data.groups)
@@ -205,6 +206,8 @@ internal fun IosAgendaScreen(
                 aiJob = null
             }
         }
+        aiJob = job
+        job.start()
     }
     val photoPicker = rememberFileManager(FileManagerCallbacks(onImagePicked = { image ->
         if (image != null) extractAgenda(image = image)

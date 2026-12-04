@@ -24,11 +24,9 @@ import shiguangschedule.shared.generated.resources.action_confirm
 @Composable
 fun DatePickerModal(
     onDateSelected: (Long?) -> Unit,
-    onDismiss: () -> Unit,
-    initialDateMillis: Long? = null
+    onDismiss: () -> Unit
 ) {
     val datePickerState = rememberDatePickerState(
-        initialSelectedDateMillis = initialDateMillis,
         initialDisplayMode = DisplayMode.Picker
     )
     DatePickerDialog(
