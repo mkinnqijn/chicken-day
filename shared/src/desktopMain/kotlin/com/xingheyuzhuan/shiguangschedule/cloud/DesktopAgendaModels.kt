@@ -53,6 +53,8 @@ internal data class DesktopTodo(
 
 internal data class DesktopSubTodo(val id: Long, val description: String, val completed: Boolean)
 
+internal enum class DesktopRepeatScope { OnlyThis, EntireSeries }
+
 internal data class DesktopTodoDraft(
     val title: String = "",
     val dueDate: String? = null,

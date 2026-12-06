@@ -6,6 +6,27 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      windows_only:
+        description: Run the Windows acceptance and packaging job only
+        type: boolean
+        default: false
+      windows_test_filter:
+        description: Semicolon-separated Gradle test filters for a targeted Windows rerun
+        type: string
+        default: ''
+      windows_package_smoke:
+        description: Package and exercise the desktop app during a targeted Windows rerun
+        type: boolean
+        default: false
+      windows_smoke_source_run:
+        description: Re-run only packaged startup using the Windows artifacts from this run ID
+        type: string
+        default: ''
+      android_agenda_checks:
+        description: Include Android agenda reminder and emulator checks in a Windows acceptance run
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +37,7 @@ concurrency:
 
 jobs:
   apple:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.windows_only }}
     runs-on: macos-26
     timeout-minutes: 55
     env:
@@ -161,21 +183,41 @@ jobs:
           path: ${{ runner.temp }}/ios-logs/device-build.log
           if-no-files-found: ignore
 
-
   supabase:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.windows_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check for Supabase and sync protocol changes
+        id: supabase-scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          cloud=shared/src/commonMain/kotlin/com/xingheyuzhuan/shiguangschedule/cloud
+          if [[ -n "$BASE_SHA" ]] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$BASE_SHA" HEAD -- supabase/ \
+              "$cloud/SyncProtocol.kt" "$cloud/SyncSchema.kt" "$cloud/SupabaseApi.kt")
+            if [[ -z "$files" ]]; then
+              echo "required=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "required=true" >> "$GITHUB_OUTPUT"
       - uses: supabase/setup-cli@v1
+        if: steps.supabase-scope.outputs.required == 'true'
         with:
           version: latest
       - uses: actions/setup-node@v4
+        if: steps.supabase-scope.outputs.required == 'true'
         with:
           node-version: '22'
       - name: Create a disposable Supabase stack and apply migrations
+        id: supabase-start
+        if: steps.supabase-scope.outputs.required == 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/supabase-logs"
           supabase init
@@ -183,24 +225,27 @@ jobs:
           node supabase/tests/supabase_smoke.mjs configure
           supabase start >/dev/null 2>"$RUNNER_TEMP/supabase-logs/start.log"
       - name: Verify RLS, tombstones, device receipts and ownership
+        if: steps.supabase-scope.outputs.required == 'true'
         run: |
           set -o pipefail
           psql -v ON_ERROR_STOP=1 postgresql://postgres:postgres@127.0.0.1:54322/postgres \
             -f supabase/tests/sync_protocol.sql 2>&1 | tee "$RUNNER_TEMP/supabase-logs/sql-tests.log"
       - name: Verify email, multiple sessions, Storage and Realtime
+        if: steps.supabase-scope.outputs.required == 'true'
         run: |
           set -o pipefail
           node supabase/tests/supabase_smoke.mjs 2>&1 | tee "$RUNNER_TEMP/supabase-logs/smoke-tests.log"
       - name: Stop the test stack
-        if: always()
+        if: always() && (steps.supabase-start.outcome == 'success' || steps.supabase-start.outcome == 'failure')
         run: supabase stop
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.supabase-scope.outputs.required == 'true'
         with:
           name: supabase-test-logs
           path: ${{ runner.temp }}/supabase-logs/
 
   android:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.windows_only || inputs.android_agenda_checks }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -251,8 +296,15 @@ jobs:
           path: ${{ steps.android-download.outputs.apk_glob }}
           if-no-files-found: error
       - name: Run Android unit tests
+        env:
+          ANDROID_AGENDA_CHECKS: ${{ inputs.android_agenda_checks }}
         run: |
           set -o pipefail
+          if [[ "$ANDROID_AGENDA_CHECKS" == 'true' ]]; then
+            ./gradlew :todo:testDebugUnitTest --tests '*TodoItemDateSemanticsTest' \
+              --console=plain 2>&1 | tee "$RUNNER_TEMP/android-logs/agenda-reminder-tests.log"
+            exit
+          fi
           central_repositories=(
             https://repo.maven.apache.org/maven2
             https://maven-central.storage-download.googleapis.com/maven2
@@ -314,6 +366,9 @@ jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
     defaults:
       run:
         shell: pwsh
@@ -326,15 +381,18 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+        if: ${{ !inputs.windows_smoke_source_run }}
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
       - name: Install Android SDK 37 for Gradle project configuration
+        if: ${{ !inputs.windows_smoke_source_run }}
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
           cmdline-tools-version: '15859902'
           packages: 'platforms;android-37.0 build-tools;36.0.0'
           log-accepted-android-sdk-licenses: 'false'
       - name: Find Windows packaging tools
+        if: ${{ !inputs.windows_smoke_source_run }}
         id: windows-tools
         run: |
           $wix = Get-ChildItem "${env:ProgramFiles(x86)}" -Directory -Filter 'WiX Toolset v3*' |
@@ -355,13 +413,20 @@ jobs:
           if (!(Test-Path $iscc)) { throw 'Inno Setup compiler was not found' }
           "CHICKEN_ISCC=$iscc" >> $env:GITHUB_ENV
       - name: Run shared and Windows tests
+        if: ${{ !inputs.windows_smoke_source_run }}
+        env:
+          WINDOWS_TEST_FILTER: ${{ inputs.windows_test_filter }}
         run: |
           New-Item -ItemType Directory "$env:RUNNER_TEMP/windows-logs" -Force | Out-Null
-          .\gradlew.bat :shared:desktopTest --console=plain 2>&1 | Tee-Object "$env:RUNNER_TEMP/windows-logs/tests.log"
+          $testArguments = @(':shared:desktopTest', '--console=plain')
+          foreach ($filter in ($env:WINDOWS_TEST_FILTER -split ';')) {
+            if ($filter) { $testArguments += @('--tests', $filter) }
+          }
+          .\gradlew.bat @testArguments 2>&1 | Tee-Object "$env:RUNNER_TEMP/windows-logs/tests.log"
           exit $LASTEXITCODE
       - name: Build and package the Windows app
         id: windows-packages
-        if: ${{ !cancelled() && steps.windows-tools.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.windows-tools.outcome == 'success' && (!inputs.windows_test_filter || inputs.windows_package_smoke) }}
         run: |
           .\gradlew.bat :desktopApp:createDistributable --console=plain 2>&1 | Tee-Object "$env:RUNNER_TEMP/windows-logs/build.log"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -377,6 +442,27 @@ jobs:
           $checksums = Get-FileHash -Algorithm SHA256 -Path @('dist/windows/*.exe', $zipPath)
           $checksums | ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)" } |
             Set-Content -Encoding ascii 'dist/windows/SHA256SUMS.txt'
+      - name: Download the existing portable package for startup verification
+        if: ${{ inputs.windows_only && inputs.windows_smoke_source_run }}
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-x64-packages
+          path: ${{ runner.temp }}/windows-smoke-source
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.windows_smoke_source_run }}
+      - name: Recheck startup from the existing portable archive
+        if: ${{ inputs.windows_only && inputs.windows_smoke_source_run }}
+        run: |
+          $zip = (Resolve-Path "$env:RUNNER_TEMP/windows-smoke-source/*-portable.zip").Path
+          $directory = Join-Path $env:RUNNER_TEMP 'windows-portable-test'
+          Expand-Archive -LiteralPath $zip -DestinationPath $directory
+          .github/scripts/windows-agenda-smoke.ps1 -Executable "$directory/ChickenDay/ChickenDay.exe" -Diagnostics "$env:RUNNER_TEMP/windows-logs" 2>&1 |
+            Tee-Object "$env:RUNNER_TEMP/windows-logs/packaged-smoke.log"
+      - name: Exercise the packaged Windows executable
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || inputs.windows_only) && steps.windows-packages.outcome == 'success' }}
+        run: |
+          .github/scripts/windows-agenda-smoke.ps1 -Executable 'desktopApp/build/compose/binaries/main/app/ChickenDay/ChickenDay.exe' -Diagnostics "$env:RUNNER_TEMP/windows-logs" |
+            Tee-Object "$env:RUNNER_TEMP/windows-logs/packaged-smoke.log"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.windows-packages.outcome == 'success' }}
         with:

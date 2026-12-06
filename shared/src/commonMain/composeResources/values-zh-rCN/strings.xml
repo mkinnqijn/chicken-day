@@ -358,6 +358,10 @@
     <string name="error_ics_export_data_failed">日历文件导出失败：获取数据失败</string>
     <string name="error_ics_export_failed">日历文件导出失败：%1$s</string>
     <string name="section_sync">同步</string>
+    <string name="item_generate_calendar_ics">生成或更新课表 ICS</string>
+    <string name="desc_generate_calendar_ics">由日历应用确认导入。</string>
+    <string name="toast_calendar_ics_generated">已生成 %1$s，请在日历应用中确认导入。</string>
+    <string name="error_calendar_ics_failed">无法生成课表 ICS 文件。</string>
     <string name="item_sync_to_system_calendar">同步到系统日历</string>
     <string name="desc_sync_to_system_calendar">将当前课表一键同步至手机系统日历</string>
     <string name="toast_sync_calendar_success">同步成功</string>

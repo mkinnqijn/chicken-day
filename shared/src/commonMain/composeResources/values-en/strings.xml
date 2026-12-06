@@ -321,6 +321,10 @@
     <!-- More Settings -->
     <string name="item_developer_options">Developer Options</string>
     <string name="section_sync">Sync</string>
+    <string name="item_generate_calendar_ics">Generate or update schedule ICS</string>
+    <string name="desc_generate_calendar_ics">Confirm the import in your calendar app.</string>
+    <string name="toast_calendar_ics_generated">Generated %1$s. Confirm the import in your calendar app.</string>
+    <string name="error_calendar_ics_failed">Could not generate the schedule ICS file.</string>
     <string name="item_sync_to_system_calendar">Sync to System Calendar</string>
     <string name="desc_sync_to_system_calendar">Sync the current schedule to your phone's system calendar with one click</string>
     <string name="toast_sync_calendar_success">Synced successfully</string>
