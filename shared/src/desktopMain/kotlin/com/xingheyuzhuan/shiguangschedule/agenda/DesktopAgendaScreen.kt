@@ -40,6 +40,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.nevoit.cresto.feature.recognition.AiTodoExtractor
@@ -132,6 +135,7 @@ internal fun DesktopAgendaScreen(
     val store = cloud.todos
     val data by store.snapshot.collectAsState()
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     var editRequest by remember { mutableStateOf<AgendaEdit?>(null) }
     var askingDelete by remember { mutableStateOf<List<DesktopTodo>>(emptyList()) }
     var showTrash by rememberSaveable { mutableStateOf(false) }
@@ -193,14 +197,16 @@ internal fun DesktopAgendaScreen(
         }
     }
 
-    suspend fun changeAndRefresh(update: suspend () -> Unit) {
-        try {
+    suspend fun changeAndRefresh(update: suspend () -> Unit): Boolean {
+        return try {
             error = null
             cloud.exclusive { update(); cloud.afterTodoEdit() }
+            true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             error = "操作失败，请检查输入后重试。"
+            false
         }
     }
     fun change(update: suspend () -> Unit) { scope.launch { changeAndRefresh(update) } }
@@ -287,7 +293,18 @@ internal fun DesktopAgendaScreen(
                     }
                 }
             },
-            onDelete = { openSwipe = null; askingDelete = listOf(row) },
+            onDelete = {
+                openSwipe = null
+                scope.launch {
+                    if (changeAndRefresh { store.delete(row.id, hard = false) } &&
+                        snackbar.showSnackbar("已移到最近删除", actionLabel = "撤销", withDismissAction = true) ==
+                            SnackbarResult.ActionPerformed
+                    ) {
+                        changeAndRefresh { store.restore(row.id) }
+                    }
+                }
+            },
+            onDeleteSeries = if (row.seriesId != null) ({ askingDelete = listOf(row) }) else null,
             onPin = {
                 openSwipe = null
                 change { store.setPinned(row.id, !row.draft.pinned) }
@@ -445,6 +462,7 @@ internal fun DesktopAgendaScreen(
                 }
             }
         }
+        SnackbarHost(snackbar)
     }
 
     fun extract(action: suspend () -> List<EventItem>) {

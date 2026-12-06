@@ -101,7 +101,7 @@ internal fun DesktopAgendaEditor(
         mutableStateOf((initial.reminder?.let { if (it.mode == "BeforeStart") it.offsetMinutes else it.dayOffset }
             ?: if (initial.reminder?.mode == "BeforeDueDate") 0 else 10).toString())
     }
-    var reminderTime by remember(initial) { mutableStateOf(initial.reminder?.time ?: "09:00") }
+    var reminderTime by remember(initial) { mutableStateOf(initial.reminder?.time ?: agendaMorningReminderTime) }
     var children by remember(item?.id) {
         mutableStateOf(item?.children.orEmpty().associate { it.id to it.description })
     }
@@ -356,6 +356,18 @@ internal fun DesktopAgendaEditor(
                             reminderMode = "BeforeDueDate"
                             reminderOffset = "0"
                         }, { Text("截止日提醒") }, modifier = Modifier.testTag("agenda-due-reminder"))
+                        if (startDate != null && startTime == null && endTime == null) {
+                            FilterChip(
+                                selected = reminderMode == "BeforeDueDate" && reminderOffset == "0" &&
+                                    reminderTime == agendaMorningReminderTime,
+                                onClick = {
+                                    reminderMode = "BeforeDueDate"
+                                    reminderOffset = "0"
+                                    reminderTime = agendaMorningReminderTime
+                                },
+                                label = { Text("全天早晨") }
+                            )
+                        }
                     }
                     if (reminderMode != null) {
                         AgendaField(if (reminderMode == "BeforeStart") "提前（分钟）" else "提前（天）", reminderOffset) {

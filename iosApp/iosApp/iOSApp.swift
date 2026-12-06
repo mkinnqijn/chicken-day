@@ -120,6 +120,8 @@ final class ScheduleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
                 try? await MainViewControllerKt.changeWidgetTodoCompletion(id: id, completed: true, token: "")
             case "agenda-snooze":
                 try? await MainViewControllerKt.snoozeAgendaReminder(id: id)
+            case UNNotificationDefaultActionIdentifier:
+                MainViewControllerKt.openTodayTodoItem(id: id)
             default:
                 break
             }

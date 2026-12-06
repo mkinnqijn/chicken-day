@@ -37,6 +37,7 @@
     <string name="ios_agenda_reminder">Reminder</string>
     <string name="ios_agenda_reminder_time">Reminder time</string>
     <string name="ios_agenda_before_start">Before start</string>
+    <string name="ios_agenda_morning_reminder">All-day morning</string>
     <string name="ios_agenda_due_reminder">Due-date reminder</string>
     <string name="ios_agenda_strong">Time-sensitive reminder</string>
     <string name="ios_agenda_persistent">Follow-up reminders</string>

@@ -39,7 +39,7 @@ class TodoReminderNotificationTextTest {
     }
 
     @Test
-    fun rangeDateReminderUsesStartDateLanguage() {
+    fun rangeDateReminderNamesTheDeadline() {
         val startDate = LocalDate.of(2026, 10, 19)
         val todo = TodoItem(
             title = "Multi-day task",
@@ -50,7 +50,7 @@ class TodoReminderNotificationTextTest {
             reminderTime = LocalTime.of(8, 0)
         )
 
-        assertEquals("Start date: Today", format(todo, startDate))
+        assertEquals("Due date: 10/24", format(todo, startDate))
     }
 
     private fun format(todo: TodoItem, today: LocalDate): String {

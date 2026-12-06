@@ -3,6 +3,7 @@ package com.xingheyuzhuan.shiguangschedule.cloud
 import android.app.Application
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.nevoit.cresto.data.todo.RepeatFrequency
+import com.nevoit.cresto.data.todo.DuplicatePolicy
 import com.nevoit.cresto.data.todo.RepeatRule
 import com.nevoit.cresto.data.todo.SubTodoItem
 import com.nevoit.cresto.data.todo.TodoDatabase
@@ -30,6 +31,7 @@ import org.robolectric.annotation.Config
 import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.format.DateTimeParseException
 import java.util.concurrent.Executors
 
 @RunWith(RobolectricTestRunner::class)
@@ -180,6 +182,49 @@ class CloudSyncIntegrationTest {
             assertTrue(b.pendingDailyDates().isEmpty())
             assertEquals(tomorrow, target.getRecentlyDeletedTodosWithSubTodos().first().single().todoItem.occurrenceDate)
         } }
+    }
+
+    @Test
+    fun failedBackupImportRollsBackGroupsRulesTodosAndSubtasks() = runBlocking {
+        Device().use { device ->
+            device.seed("原有", "existing-table")
+            val before = device.snapshot()
+            val backup = """
+                {
+                  "exportedAt":"2026-12-01T12:00:00",
+                  "groups":[{"id":100,"name":"新分组"}],
+                  "repeatRules":[{"id":"rule","seriesId":"series","frequency":"Daily","anchorDate":"2026-12-01"}],
+                  "todos":[
+                    {"id":100,"title":"有效待办","dueDate":"2026-12-01","creationDateTime":"2026-12-01T12:00:00",
+                     "isCompleted":false,"flag":0,"completedDateTime":null,"startTime":null,"endTime":null,
+                     "groupId":100,"repeatRuleId":"rule","seriesId":"series","occurrenceDate":"2026-12-01"},
+                    {"id":101,"title":"坏日期","dueDate":"2026-02-30","creationDateTime":"2026-12-01T12:00:00",
+                     "isCompleted":false,"flag":0,"completedDateTime":null,"startTime":null,"endTime":null}
+                  ],
+                  "subTodos":[{"id":100,"parentId":100,"description":"新子任务","isCompleted":false}]
+                }
+            """.trimIndent()
+            val failure = runCatching {
+                device.todoRepository.importFromJson(backup, DuplicatePolicy.IMPORT_ALL)
+            }.exceptionOrNull()
+            assertTrue(failure is DateTimeParseException)
+            assertEquals(before, device.snapshot())
+            assertTrue(device.todoDb.todoDao().getAllRepeatRulesSnapshot().isEmpty())
+        }
+    }
+
+    @Test
+    fun conflictingTodoInsertKeepsExistingSubtasks() = runBlocking {
+        Device().use { device ->
+            device.seed("原有", "existing-table")
+            val dao = device.todoDb.todoDao()
+            val original = dao.getAllTodosSnapshot().single()
+            val before = device.snapshot()
+            val collision = runCatching { dao.insertTodo(original.copy(title = "冲突")) }
+            assertTrue(collision.isFailure)
+            assertEquals(before, device.snapshot())
+            assertEquals("原有子任务", dao.getAllSubTodosSnapshot().single().description)
+        }
     }
 
     private fun LocalDate.atNoon() = atTime(12, 0)

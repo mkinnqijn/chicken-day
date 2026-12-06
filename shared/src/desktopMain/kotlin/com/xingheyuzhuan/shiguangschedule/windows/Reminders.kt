@@ -1,6 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.windows
 
 import com.xingheyuzhuan.shiguangschedule.cloud.*
+import com.xingheyuzhuan.shiguangschedule.agenda.agendaMorningReminderTime
 import com.xingheyuzhuan.shiguangschedule.data.db.widget.WidgetCourse
 import com.xingheyuzhuan.shiguangschedule.data.model.AppSettingsModel
 import kotlinx.serialization.json.*
@@ -42,7 +43,7 @@ internal object Reminders {
             "BeforeStart" -> start.atTime(LocalTime.parse(todo.startTime ?: return null)).atZone(zone).toInstant()
                 .minusSeconds(60 * (reminder.offsetMinutes ?: 0).coerceIn(0,525600))
             "BeforeDueDate" -> (todo.endDate?.let(LocalDate::parse) ?: start).minusDays((reminder.dayOffset ?: 0).coerceIn(0,366))
-                .atTime(LocalTime.parse(reminder.time ?: "09:00")).atZone(zone).toInstant()
+                .atTime(LocalTime.parse(reminder.time ?: agendaMorningReminderTime)).atZone(zone).toInstant()
             else -> null
         }
     }.getOrNull()

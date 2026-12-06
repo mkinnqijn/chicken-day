@@ -37,6 +37,7 @@
     <string name="ios_agenda_reminder">提醒</string>
     <string name="ios_agenda_reminder_time">提醒时间</string>
     <string name="ios_agenda_before_start">开始前</string>
+    <string name="ios_agenda_morning_reminder">全天早晨</string>
     <string name="ios_agenda_due_reminder">截止日提醒</string>
     <string name="ios_agenda_strong">强提醒</string>
     <string name="ios_agenda_persistent">持续提醒</string>

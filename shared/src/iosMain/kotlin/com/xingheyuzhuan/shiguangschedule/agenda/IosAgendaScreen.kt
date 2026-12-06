@@ -233,14 +233,20 @@ internal fun IosAgendaScreen(
     LaunchedEffect(data.groups) {
         if (groupId != null && data.groups.none { it.id == groupId }) groupId = null
     }
-    LaunchedEffect(requestedTodoId, data.todos) {
-        val item = data.todos.firstOrNull { it.id == requestedTodoId && !it.deleted }
-        if (item != null) {
-            showTrash = false
-            selected = null
-            editRequest = AgendaEdit(item, item.draft)
-            onRequestedTodoOpened()
+    LaunchedEffect(requestedTodoId) {
+        val id = requestedTodoId ?: return@LaunchedEffect
+        val item = try {
+            store.refresh()
+            store.snapshot.value.todos.firstOrNull { it.id == id && !it.deleted }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
         }
+        showTrash = false
+        selected = null
+        editRequest = item?.let { AgendaEdit(it, it.draft) }
+        onRequestedTodoOpened()
     }
 
     suspend fun changeAndRefresh(update: suspend () -> Unit) {

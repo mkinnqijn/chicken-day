@@ -121,6 +121,28 @@ final class AgendaInteractionTests: XCTestCase {
         recordScreenshot("overview-todo-details", app)
         element("取消", "Cancel", in: app).tap()
         XCTAssertTrue(element(title, in: app).waitForExistence(timeout: 10))
+        if #available(iOS 16.4, *) {
+            let taggedTitle = app.descendants(matching: .any).matching(NSPredicate(
+                format: "label == %@ AND identifier BEGINSWITH %@", title, "agenda-todo-"
+            )).firstMatch
+            XCTAssertTrue(taggedTitle.waitForExistence(timeout: 10))
+            let id = try XCTUnwrap(Int64(taggedTitle.identifier.dropFirst("agenda-todo-".count)))
+            let url = try XCTUnwrap(URL(string: "chickenday://agenda?todo=\(id)"))
+            let details = element("待办详情", "To-do details", in: app)
+            let detailTitle = app.textViews.matching(NSPredicate(format: "value == %@", title)).firstMatch
+            element("课表", "课程表", "Courses", in: app).tap()
+            app.open(url)
+            XCTAssertTrue(details.waitForExistence(timeout: 15))
+            XCTAssertTrue(detailTitle.waitForExistence(timeout: 10))
+            app.terminate()
+            app.open(url)
+            XCTAssertTrue(details.waitForExistence(timeout: 15))
+            XCTAssertTrue(detailTitle.waitForExistence(timeout: 10))
+            recordScreenshot("todo-details-cold-link", app)
+            app.open(try XCTUnwrap(URL(string: "chickenday://agenda?todo=9223372036854775807")))
+            XCTAssertTrue(details.waitForNonExistence(timeout: 10))
+            XCTAssertTrue(add.waitForExistence(timeout: 10))
+        }
     }
 
     private func dismissKeyboardIntroduction(in app: XCUIApplication) {

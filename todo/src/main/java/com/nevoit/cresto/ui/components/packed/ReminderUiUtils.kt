@@ -1,8 +1,8 @@
 package com.nevoit.cresto.ui.components.packed
 
+import com.nevoit.cresto.data.todo.TODO_MORNING_REMINDER_TIME
 import com.nevoit.cresto.data.todo.TodoItem
 import com.nevoit.cresto.data.todo.TodoReminderMode
-import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 fun TodoItem.toReminderConfig(): TodoReminderConfig? {
@@ -10,8 +10,8 @@ fun TodoItem.toReminderConfig(): TodoReminderConfig? {
     return TodoReminderConfig(
         mode = mode,
         offsetMinutes = reminderOffsetMinutes,
-        dayOffset = reminderDayOffset,
-        time = reminderTime,
+        dayOffset = reminderDayOffset ?: 0.takeIf { mode == TodoReminderMode.BeforeDueDate },
+        time = reminderTime ?: TODO_MORNING_REMINDER_TIME.takeIf { mode == TodoReminderMode.BeforeDueDate },
         persistent = reminderPersistent,
         strong = reminderStrong
     )
@@ -69,7 +69,7 @@ fun TodoReminderConfig.displayText(
 
         TodoReminderMode.BeforeDueDate -> {
             val selectedTime = time ?: return noneText
-            if (dayOffset == 0 && selectedTime == LocalTime.of(8, 0)) {
+            if (dayOffset == 0 && selectedTime == TODO_MORNING_REMINDER_TIME) {
                 allDayMorningText
             } else {
                 val dayText = if (dayOffset == 0) dueDayText else daysBeforeFormat.format(dayOffset)
