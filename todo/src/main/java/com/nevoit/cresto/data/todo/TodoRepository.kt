@@ -1158,15 +1158,22 @@ class TodoRepository(
 
         val rulesById = backup.repeatRules.associateBy { it.id }
         val knownSeries = backup.repeatRules.mapTo(mutableSetOf()) { it.seriesId }
+        val storedRules = todoDao.getAllRepeatRulesSnapshot()
+        val usedSeries = storedRules.mapTo(mutableSetOf()) { it.seriesId }
+        val usedRules = storedRules.mapTo(mutableSetOf()) { it.id }
+        fun importId(source: String, used: MutableSet<String>): String {
+            if (policy == DuplicatePolicy.SKIP_DUPLICATES && source.isNotBlank() && used.add(source)) return source
+            return UUID.randomUUID().toString().also(used::add)
+        }
         for (todoDto in backup.todos) {
             val relatedSubDtos = subTodosByParent[todoDto.id].orEmpty()
             if (todoDto.id in matches.todos) continue
             val deletedAt = todoDto.deletedAt?.let(LocalDateTime::parse)
             val rule = rulesById[todoDto.repeatRuleId]
             val sourceSeries = todoDto.seriesId?.takeIf(knownSeries::contains) ?: rule?.seriesId
-            val mappedSeriesId = sourceSeries?.let { seriesIdMap.getOrPut(it) { UUID.randomUUID().toString() } }
+            val mappedSeriesId = sourceSeries?.let { seriesIdMap.getOrPut(it) { importId(it, usedSeries) } }
             val mappedRepeatRuleId = rule?.let {
-                repeatRuleIdMap[it.id] ?: UUID.randomUUID().toString().also { id ->
+                repeatRuleIdMap[it.id] ?: importId(it.id, usedRules).also { id ->
                     todoDao.insertRepeatRuleForImport(it.toRepeatRule(id, requireNotNull(mappedSeriesId)))
                     repeatRuleIdMap[it.id] = id
                 }
@@ -1354,22 +1361,12 @@ class TodoRepository(
         val existing = occurrences(local, localRules)
         val localSeries = local.keys.groupBy { local.getValue(it).seriesId }
         val sourceSeries = source.keys.groupBy { source.getValue(it).seriesId }
-        val candidates = existing.entries.groupBy({ it.value }, { local.getValue(it.key).seriesId })
-            .mapValues { (_, series) -> series.filterNotNull().groupingBy { it }.eachCount() }
-        data class Pairing(val source: String, val local: String, val overlap: Int)
-        val pairings = sourceSeries.flatMap { (series, ids) ->
-            if (series == null) return@flatMap emptyList()
-            val scores = mutableMapOf<String, Int>()
-            for ((key, count) in ids.groupingBy(incoming::getValue).eachCount()) {
-                for ((candidate, available) in candidates[key].orEmpty()) {
-                    scores[candidate] = scores.getOrDefault(candidate, 0) + minOf(count, available)
-                }
+        val localRuleOwners = todoDao.getAllRepeatRulesSnapshot().associate { it.id to it.seriesId }
+        for (rule in backup.repeatRules) {
+            if (localRuleOwners[rule.id] == rule.seriesId && rule.seriesId in localSeries) {
+                matches.series[rule.seriesId] = rule.seriesId
+                matches.rules[rule.id] = rule.id
             }
-            scores.map { (candidate, score) -> Pairing(series, candidate, score) }
-        }
-        val claimed = mutableSetOf<String>()
-        for (pair in pairings.sortedByDescending { it.overlap }) {
-            if (pair.source !in matches.series && claimed.add(pair.local)) matches.series[pair.source] = pair.local
         }
         for ((series, ids) in sourceSeries) {
             val selected = if (series == null) null else matches.series[series] ?: continue

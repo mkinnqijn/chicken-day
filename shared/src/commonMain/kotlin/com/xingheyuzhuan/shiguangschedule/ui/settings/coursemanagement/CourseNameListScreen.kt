@@ -154,6 +154,8 @@ fun CourseNameListScreen(
                                         try {
                                             viewModel.deleteSelectedCourses(selectedCourseNames)
                                             exitSelectionMode()
+                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                            throw cancelled
                                         } catch (failure: Exception) {
                                             com.xingheyuzhuan.shiguangschedule.ui.components.ToastManager.show(failure.message ?: failure.toString())
                                         }

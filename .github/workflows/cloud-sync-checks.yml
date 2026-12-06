@@ -2,7 +2,7 @@ name: Chicken Day CI
 
 on:
   push:
-    branches: [main, codex/cross-platform]
+    branches: [main, codex/cross-platform, build/ios-review-device]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -199,7 +199,7 @@ jobs:
           if-no-files-found: ignore
 
   supabase:
-    if: ${{ github.event_name != 'workflow_dispatch' || (!inputs.windows_only && !inputs.apple_only) }}
+    if: ${{ github.ref != 'refs/heads/build/ios-review-device' && (github.event_name != 'workflow_dispatch' || (!inputs.windows_only && !inputs.apple_only)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -260,7 +260,7 @@ jobs:
           path: ${{ runner.temp }}/supabase-logs/
 
   android:
-    if: ${{ github.event_name != 'workflow_dispatch' || (!inputs.apple_only && (!inputs.windows_only || inputs.android_agenda_checks)) }}
+    if: ${{ github.ref != 'refs/heads/build/ios-review-device' && (github.event_name != 'workflow_dispatch' || (!inputs.apple_only && (!inputs.windows_only || inputs.android_agenda_checks))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -379,7 +379,7 @@ jobs:
             ${{ runner.temp }}/android-logs/
 
   windows:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.apple_only }}
+    if: ${{ github.ref != 'refs/heads/build/ios-review-device' && (github.event_name != 'workflow_dispatch' || !inputs.apple_only) }}
     runs-on: windows-2025
     timeout-minutes: 50
     permissions:

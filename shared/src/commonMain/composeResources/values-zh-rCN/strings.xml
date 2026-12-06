@@ -561,4 +561,6 @@
     <string name="restore_overwrite_warning">恢复会替换现有课表和样式。确定继续吗？</string>
     <string name="webdav_password_reenter">请为此设备重新输入 WebDAV 密码。</string>
     <string name="agenda_overview_today">今天</string>
+    <string name="before_semester">所选日期早于开学日。</string>
+    <string name="backup_err_move">服务器拒绝使用 MOVE 原子替换备份清单。上一版备份仍保留。</string>
 </resources>

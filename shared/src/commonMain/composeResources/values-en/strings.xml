@@ -572,4 +572,6 @@
     </string-array>
     <string name="restore_overwrite_warning">Restoring replaces the current schedules and styles. Continue?</string>
     <string name="webdav_password_reenter">Re-enter your WebDAV password for this device.</string>
+    <string name="before_semester">The selected date is before the semester starts.</string>
+    <string name="backup_err_move">The server refused atomic manifest replacement with MOVE. The previous backup is preserved.</string>
 </resources>

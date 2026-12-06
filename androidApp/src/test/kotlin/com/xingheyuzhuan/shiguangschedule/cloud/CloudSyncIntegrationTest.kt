@@ -219,6 +219,15 @@ class CloudSyncIntegrationTest {
             val next = rows.filter { it.generatedFromTodoId != null }
             assertEquals(setOf("left", "right"), next.map { children.getValue(it.generatedFromTodoId!!).description }.toSet())
             next.forEach { child -> assertEquals(child.seriesId, rows.single { it.id == child.generatedFromTodoId }.seriesId) }
+            // Both rows in series 1 are now different from their exported content.
+            val dao = device.todoDb.todoDao()
+            for (item in rows.filter { it.seriesId == "s1" }) dao.updateTodo(item.copy(title = "local edit"))
+            assertEquals(0, repo.importFromJson(full, skip).imported)
+            val independent = partial.replace("s2", "independent-series").replace("r2", "independent-rule")
+            assertEquals(0, repo.previewImportDuplicates(independent).duplicate)
+            assertEquals(1, repo.importFromJson(independent, skip).imported)
+            assertEquals(2, dao.getAllTodosSnapshot().count { it.title == "local edit" })
+
         }
     }
 

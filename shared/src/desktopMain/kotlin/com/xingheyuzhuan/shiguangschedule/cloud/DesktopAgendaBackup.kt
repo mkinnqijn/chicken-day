@@ -61,6 +61,13 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
             val rulesById = rules.associateBy { requireNotNull(it["id"] as? String) }
             val (mappedTasks, newRuleIds, newSeriesIds) = matches
             val sourceSeries = rules.mapNotNull { it["seriesId"] as? String }.toSet()
+            val localRuleIds = database.query("SELECT id,seriesId FROM repeat_rules")
+            val usedSeries = localRuleIds.mapNotNullTo(mutableSetOf()) { it["seriesId"] as? String }
+            val usedRules = localRuleIds.mapNotNullTo(mutableSetOf()) { it["id"] as? String }
+            fun importId(source: String, used: MutableSet<String>): String {
+                if (skipDuplicates && source.isNotBlank() && used.add(source)) return source
+                return Uuid.random().toString().also(used::add)
+            }
             val newTasks = mutableSetOf<Long>()
             val parents = mutableMapOf<Long, Long>()
             for (row in tasks) {
@@ -70,8 +77,8 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
                 val attachedRule = rule?.let {
                     val old = it["id"] as String
                     val oldSeries = requireNotNull(it["seriesId"] as? String)
-                    val series = newSeriesIds.getOrPut(oldSeries) { Uuid.random().toString() }
-                    val id = newRuleIds[old] ?: Uuid.random().toString().also { id ->
+                    val series = newSeriesIds.getOrPut(oldSeries) { importId(oldSeries, usedSeries) }
+                    val id = newRuleIds[old] ?: importId(old, usedRules).also { id ->
                         val fields = mapOf("interval" to 1L, "createNextOnCompletion" to 1L) +
                             it + mapOf("id" to id, "seriesId" to series)
                         requireNotNull(fields.agendaRule())
@@ -82,7 +89,7 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
                 }
                 val series = attachedRule?.second ?: (row["seriesId"] as? String)
                     ?.takeIf { it in sourceSeries && row["occurrenceDate"] is String }
-                    ?.let { oldSeries -> newSeriesIds.getOrPut(oldSeries) { Uuid.random().toString() } }
+                    ?.let { oldSeries -> newSeriesIds.getOrPut(oldSeries) { importId(oldSeries, usedSeries) } }
                 val newId = database.insert("todo_items", row - "id" + mapOf(
                     "isCompleted" to (row["isCompleted"] ?: 0L), "isPinned" to (row["isPinned"] ?: 0L),
                     "flag" to (row["flag"] ?: 0L), "notes" to (row["notes"] ?: ""), "location" to (row["location"] ?: ""),
@@ -130,9 +137,20 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
         val claimedSeries = mutableSetOf<String>()
         val claimedRules = mutableSetOf<String>()
         val claimedTasks = mutableSetOf<Long>()
+        val owners = sql.query("SELECT id,seriesId FROM repeat_rules").associate { it["id"] to it["seriesId"] }
+        for (row in payload.rules) {
+            val series = row["seriesId"] as? String ?: continue
+            val rule = row["id"] as? String ?: continue
+            if (owners[rule] == series) {
+                matches.series[series] = series
+                matches.rules[rule] = rule
+                claimedSeries += series
+                claimedRules += rule
+            }
+        }
         fun compatible(source: String?, local: String?, mapped: Map<String, String>, claimed: Set<String>): Boolean =
             if (source == null || local == null) source == local
-            else mapped[source]?.let { it == local } ?: (local !in claimed)
+            else mapped[source] == local
 
         // Match subtasks first to distinguish otherwise identical series. Consume each local
         // occurrence once, and bind all the matches for one source series to the same local series.

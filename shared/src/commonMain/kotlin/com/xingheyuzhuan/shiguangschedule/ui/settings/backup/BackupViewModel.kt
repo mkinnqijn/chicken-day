@@ -31,6 +31,7 @@ import org.jetbrains.compose.resources.getString
 import org.koin.core.annotation.KoinViewModel
 import shiguangschedule.shared.generated.resources.webdav_password_reenter
 import shiguangschedule.shared.generated.resources.Res
+import shiguangschedule.shared.generated.resources.backup_err_move
 import shiguangschedule.shared.generated.resources.backup_err_connect_failed
 import shiguangschedule.shared.generated.resources.backup_err_corrupted
 import shiguangschedule.shared.generated.resources.backup_err_empty
@@ -173,12 +174,13 @@ class BackupViewModel(
                 return@launch
             }
 
+            var publishFailed = false
             val success = withContext(Dispatchers.IO) {
                 try {
                     val tempDir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY
 
                     publishWebDavBackup(backupPackage, publish = { staged, destination ->
-                        client.publishFile("$FIXED_BACKUP_DIR/$staged", "$FIXED_BACKUP_DIR/$destination")
+                        client.publishFile("$FIXED_BACKUP_DIR/$staged", "$FIXED_BACKUP_DIR/$destination").also { publishFailed = !it }
                     }) { name, bytes ->
                         val local = tempDir / "publish-${kotlin.uuid.Uuid.random()}"
                         try {
@@ -194,7 +196,7 @@ class BackupViewModel(
             }
 
             client.close()
-            val resultErrorMsg = getString(Res.string.backup_err_upload_failed)
+            val resultErrorMsg = getString(if (publishFailed) Res.string.backup_err_move else Res.string.backup_err_upload_failed)
             _uiState.update {
                 it.copy(
                     isBusy = false,

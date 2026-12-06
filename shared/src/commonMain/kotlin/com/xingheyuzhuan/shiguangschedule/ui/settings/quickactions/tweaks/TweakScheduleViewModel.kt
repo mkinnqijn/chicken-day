@@ -18,6 +18,7 @@ import kotlinx.datetime.todayIn
 import org.jetbrains.compose.resources.StringResource
 import org.koin.core.annotation.KoinViewModel
 import shiguangschedule.shared.generated.resources.Res
+import shiguangschedule.shared.generated.resources.before_semester
 import shiguangschedule.shared.generated.resources.error_tweak_failed
 import shiguangschedule.shared.generated.resources.error_tweak_no_table_or_semester
 import shiguangschedule.shared.generated.resources.error_tweak_same_day
@@ -196,9 +197,13 @@ class TweakScheduleViewModel(
 
             try {
                 val semesterStartDate = state.semesterStartDate
-                val fromWeek = requireNotNull(appSettingsRepository.quickActionWeek(state.fromDate, semesterStartDate, state.firstDayOfWeek)) { "Selected date precedes semester start" }
+                val fromWeek = appSettingsRepository.quickActionWeek(state.fromDate, semesterStartDate, state.firstDayOfWeek)
                 val fromDay = state.fromDate.dayOfWeek.ordinal + 1
-                val toWeek = requireNotNull(appSettingsRepository.quickActionWeek(state.toDate, semesterStartDate, state.firstDayOfWeek)) { "Selected date precedes semester start" }
+                val toWeek = appSettingsRepository.quickActionWeek(state.toDate, semesterStartDate, state.firstDayOfWeek)
+                if (fromWeek == null || toWeek == null) {
+                    _uiState.update { it.copy(isLoading = false, errorMessage = UiTextRes(Res.string.before_semester)) }
+                    return@launch
+                }
                 val toDay = state.toDate.dayOfWeek.ordinal + 1
 
                 courseTableRepository.tweakCoursesOnDate(

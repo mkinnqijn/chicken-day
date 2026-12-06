@@ -234,6 +234,7 @@ class ScheduleRecoveryTest {
     @Test fun webDavHttpFailurePreservesPublishedGeneration() = runBlocking {
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
         val files = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+        val refuseMove = java.util.concurrent.atomic.AtomicBoolean(false)
         val failStyle = java.util.concurrent.atomic.AtomicBoolean(false)
         server.createContext("/") { request ->
             request.use {
@@ -245,7 +246,7 @@ class ScheduleRecoveryTest {
                         files[path] = request.requestBody.readBytes()
                         201
                     }
-                    "MOVE" -> {
+                    "MOVE" -> if (refuseMove.get()) 405 else {
                         val destination = java.net.URI(request.requestHeaders.getFirst("Destination")).path
                         files[destination] = files.remove(path)!!
                         204
@@ -273,6 +274,9 @@ class ScheduleRecoveryTest {
             assertTrue(publish(1))
             failStyle.set(true)
             assertFalse(publish(2))
+            failStyle.set(false)
+            refuseMove.set(true)
+            assertFalse(publish(3))
             assertTrue(client.downloadFile("Backup/meta.json", local.toOkioPath()))
             val active = Json.decodeFromString<BackupMeta>(local.readText())
             for (module in active.modules) {

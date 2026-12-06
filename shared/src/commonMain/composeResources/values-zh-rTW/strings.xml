@@ -571,4 +571,6 @@
     <string name="restore_overwrite_warning">還原會取代現有課表和樣式。確定繼續嗎？</string>
     <string name="webdav_password_reenter">請重新輸入 WebDAV 密碼。</string>
     <string name="a11y_back">返回</string>
+    <string name="before_semester">所選日期早於開學日。</string>
+    <string name="backup_err_move">伺服器拒絕使用 MOVE 原子取代備份清單。上一版備份仍保留。</string>
 </resources>

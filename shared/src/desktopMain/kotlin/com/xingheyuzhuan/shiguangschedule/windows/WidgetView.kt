@@ -20,8 +20,11 @@ import shiguangschedule.shared.generated.resources.refresh_24px
 import java.time.*
 import java.time.format.DateTimeFormatter
 
+private fun widgetLocale() = WindowsPrefs.get("language", "").takeIf { it.isNotBlank() }
+    ?.let(java.util.Locale::forLanguageTag) ?: java.util.Locale.getDefault(java.util.Locale.Category.DISPLAY)
+
 private fun widgetLabel(key: String): String {
-    val locale = java.util.Locale.getDefault()
+    val locale = widgetLocale()
     val bundle = java.util.ResourceBundle.getBundle("WidgetLabels", locale)
     return if (bundle.containsKey(key)) bundle.getString(key) else key
 }
@@ -153,7 +156,7 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
     Column(Modifier.fillMaxSize().padding(10.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(day.format(java.time.format.DateTimeFormatter.ofPattern(if (java.util.Locale.getDefault().language == "en") "MMM d" else "M月d日")),style=MaterialTheme.typography.titleLarge)
+                Text(day.format(java.time.format.DateTimeFormatter.ofPattern(if (widgetLocale().language == "en") "MMM d" else "M月d日", widgetLocale())),style=MaterialTheme.typography.titleLarge)
                 week?.let {Text(widgetLabel("第 %d 周").format(it),style=MaterialTheme.typography.labelSmall)}
             }
             Box {
@@ -173,7 +176,7 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
                 item {
                     Text(when {
                         title.startsWith("今日剩余 ") -> widgetLabel("今日剩余 %d 节").format(title.substringAfter(' ').substringBefore(' ').toInt())
-                        title.startsWith("明天 ") || title.startsWith("后天 ") -> widgetLabel(title.substringBefore(' ')) + " " + title.substringAfter(' ')
+                        title.startsWith("今天 ") || title.startsWith("明天 ") || title.startsWith("后天 ") -> widgetLabel(title.substringBefore(' ')) + " " + title.substringAfter(' ')
                         else -> widgetLabel(title)
                     }, style = MaterialTheme.typography.labelMedium,
                         color = if (title == "已逾期") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
