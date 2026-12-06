@@ -61,7 +61,7 @@ class DesktopPageInteractionTest {
                 day.dayOfWeek.value, null, null, true, "08:30", "09:30", 1), listOf(1))
             table
         }
-        val markerName = "CI 日期标记 $title"
+        val markerName = "CI 日期标记 " + System.nanoTime()
         val markerId = runBlocking { cloud.todos.save(null, DesktopTodoDraft(markerName, alternate.toString())) }
         try { runComposeUiTest {
             setContent {
