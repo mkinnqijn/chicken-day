@@ -5,7 +5,7 @@ import androidx.sqlite.SQLiteException
 import androidx.sqlite.driver.NativeSQLiteDriver
 import androidx.sqlite.execSQL
 import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaCalendarExporter
-import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaPreferences
+import com.xingheyuzhuan.shiguangschedule.agenda.createIosAgendaPreferences
 import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaNotifications
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
@@ -87,7 +87,7 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
     private val agendaChanges = Channel<Unit>(Channel.CONFLATED)
     private val lock = Mutex()
     private val agendaNotifications = IosAgendaNotifications()
-    val agendaPreferences = IosAgendaPreferences()
+    val agendaPreferences = createIosAgendaPreferences()
     val agendaCalendar = IosAgendaCalendarExporter()
     val agendaBackup = IosAgendaBackup(todos)
     private val report = CloudSyncReport(fs, root / "last-success", ::iosSyncFailureReason)

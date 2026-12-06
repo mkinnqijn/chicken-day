@@ -3,7 +3,7 @@ package com.xingheyuzhuan.shiguangschedule.cloud
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaCalendarExporter
-import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaPreferences
+import com.xingheyuzhuan.shiguangschedule.agenda.createDesktopAgendaPreferences
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.BackupModule
@@ -44,7 +44,7 @@ internal class DesktopCloudSync(val todos: DesktopTodoStore) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val awake = MutableStateFlow(true)
     private val lock = Mutex()
-    val agendaPreferences = DesktopAgendaPreferences()
+    val agendaPreferences = createDesktopAgendaPreferences()
     val todoWidget = com.xingheyuzhuan.shiguangschedule.windows.WidgetOptions
     val agendaCalendar = DesktopAgendaCalendarExporter()
     val agendaBackup = DesktopAgendaBackup(todos)

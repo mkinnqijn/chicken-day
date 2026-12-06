@@ -53,7 +53,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,61 +67,18 @@ import org.jetbrains.compose.resources.painterResource
 import shiguangschedule.shared.generated.resources.*
 import kotlin.math.roundToInt
 
-internal enum class AgendaSort(val label: String, val icon: DrawableResource) {
-    Created("默认", Res.drawable.agenda_rank),
-    Due("日期", Res.drawable.agenda_calendar),
-    Flag("标记", Res.drawable.agenda_flag),
-    Title("标题", Res.drawable.agenda_character)
-}
-
-internal fun sortAgendaRows(rows: List<AgendaTodo>, option: AgendaSort, descending: Boolean): List<AgendaTodo> {
-    fun <T : Comparable<T>> ordered(a: T, b: T) = if (descending) b.compareTo(a) else a.compareTo(b)
-    return rows.sortedWith { a, b ->
-        if (a.draft.pinned != b.draft.pinned) return@sortedWith b.draft.pinned.compareTo(a.draft.pinned)
-        if (a.completed != b.completed) return@sortedWith a.completed.compareTo(b.completed)
-        if (a.completed) return@sortedWith compareValues(b.completedAt, a.completedAt)
-
-        val optionResult = when (option) {
-            AgendaSort.Created -> 0
-            AgendaSort.Due -> when {
-                a.dueDate == null && b.dueDate == null -> 0
-                a.dueDate == null -> 1
-                b.dueDate == null -> -1
-                else -> ordered(a.dueDate.orEmpty(), b.dueDate.orEmpty()).takeUnless { it == 0 }
-                    ?: ordered(a.startTime ?: a.endTime ?: "00:00", b.startTime ?: b.endTime ?: "00:00")
-            }
-            AgendaSort.Flag -> when {
-                a.draft.flag == b.draft.flag -> 0
-                a.draft.flag == 0L -> 1
-                b.draft.flag == 0L -> -1
-                else -> ordered(b.draft.flag, a.draft.flag)
-            }
-            AgendaSort.Title -> java.text.Collator.getInstance(java.util.Locale.SIMPLIFIED_CHINESE).compare(a.title, b.title)
-                .let { if (descending) -it else it }
-        }
-        optionResult.takeUnless { it == 0 }
-            ?: ordered(a.createdAt, b.createdAt).takeUnless { it == 0 }
-            ?: ordered(a.id, b.id)
+private val AgendaSort.label: String
+    get() = when (this) {
+        AgendaSort.Created -> "默认"
+        AgendaSort.Due -> "日期"
+        AgendaSort.Flag -> "标记"
+        AgendaSort.Title -> "标题"
     }
-}
 
-@Composable
-internal fun AgendaIconButton(
-    icon: DrawableResource,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    background: Color = Color.Transparent,
-    tint: Color = MaterialTheme.colorScheme.primary
-) {
-    Box(
-        modifier.size(48.dp).clip(CircleShape).background(background)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(painterResource(icon), label, Modifier.size(32.dp), tint = tint)
+internal fun sortAgendaRows(rows: List<AgendaTodo>, option: AgendaSort, descending: Boolean): List<AgendaTodo> =
+    sortAgendaRows(rows, option, descending) { a, b ->
+        java.text.Collator.getInstance(java.util.Locale.SIMPLIFIED_CHINESE).compare(a, b)
     }
-}
 
 @Composable
 internal fun AgendaSearch(query: String, onChange: (String) -> Unit, close: () -> Unit) {
@@ -227,20 +183,6 @@ internal fun AgendaGroupBar(
                 AgendaGroupChip(group.name, currentFilter == group.id) { onFilter(group.id) }
             }
         }
-    }
-}
-
-@Composable
-private fun AgendaGroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val color = MaterialTheme.colorScheme
-    val background by animateColorAsState(if (selected) color.primary else color.surface, tween(100))
-    val foreground by animateColorAsState(if (selected) color.onPrimary else color.onSurface, tween(100))
-    Box(
-        Modifier.heightIn(min = 38.dp).clip(CircleShape).background(background)
-            .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, fontSize = 16.sp, lineHeight = 22.sp, color = foreground, maxLines = 1)
     }
 }
 
@@ -386,15 +328,6 @@ internal fun AgendaHomeCard(
 }
 
 @Composable
-private fun AgendaMetadata(icon: DrawableResource, label: String, tint: Color, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(icon), null, Modifier.size(18.dp), tint = tint)
-        Text(label, Modifier.padding(start = 2.dp), fontSize = 14.sp, lineHeight = 18.sp, color = tint,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
 private fun AgendaSwipeAction(icon: DrawableResource, label: String, background: Color, action: () -> Unit) {
     Box(
         Modifier.width(56.dp).heightIn(min = 72.dp).background(background)
@@ -418,11 +351,6 @@ internal fun AgendaCheckbox(checked: Boolean, enabled: Boolean = true, onChecked
         if (checked) Icon(painterResource(Res.drawable.agenda_checkbox_checkmark), null, Modifier.size(24.dp), tint = color.onPrimary)
     }
 }
-
-private val agendaFlagColors = listOf(
-    Color(0xFFFB2C36), Color(0xFFFF6900), Color(0xFFF0B100), Color(0xFF00C950),
-    Color(0xFF2B7FFF), Color(0xFFAD46FF), Color(0xFF6A7282)
-)
 
 private enum class AgendaDateKind { Normal, Today, Overdue }
 private data class AgendaDateLabel(val label: String, val kind: AgendaDateKind)

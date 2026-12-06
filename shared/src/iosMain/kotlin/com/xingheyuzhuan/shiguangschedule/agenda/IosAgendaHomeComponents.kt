@@ -1,6 +1,5 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
@@ -56,7 +55,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,61 +73,18 @@ import platform.Foundation.create
 import platform.Foundation.localizedCompare
 import shiguangschedule.shared.generated.resources.*
 
-internal enum class AgendaSort(val label: StringResource, val icon: DrawableResource) {
-    Created(Res.string.ios_agenda_sort_default, Res.drawable.agenda_rank),
-    Due(Res.string.ios_agenda_date, Res.drawable.agenda_calendar),
-    Flag(Res.string.ios_agenda_flag, Res.drawable.agenda_flag),
-    Title(Res.string.ios_agenda_enter_title, Res.drawable.agenda_character)
-}
-
-internal fun sortAgendaRows(rows: List<AgendaTodo>, option: AgendaSort, descending: Boolean): List<AgendaTodo> {
-    fun <T : Comparable<T>> ordered(a: T, b: T) = if (descending) b.compareTo(a) else a.compareTo(b)
-    return rows.sortedWith { a, b ->
-        if (a.draft.pinned != b.draft.pinned) return@sortedWith b.draft.pinned.compareTo(a.draft.pinned)
-        if (a.completed != b.completed) return@sortedWith a.completed.compareTo(b.completed)
-        if (a.completed) return@sortedWith compareValues(b.completedAt, a.completedAt)
-
-        val optionResult = when (option) {
-            AgendaSort.Created -> 0
-            AgendaSort.Due -> when {
-                a.dueDate == null && b.dueDate == null -> 0
-                a.dueDate == null -> 1
-                b.dueDate == null -> -1
-                else -> ordered(a.dueDate.orEmpty(), b.dueDate.orEmpty()).takeUnless { it == 0 }
-                    ?: ordered(a.startTime ?: a.endTime ?: "00:00", b.startTime ?: b.endTime ?: "00:00")
-            }
-            AgendaSort.Flag -> when {
-                a.draft.flag == b.draft.flag -> 0
-                a.draft.flag == 0L -> 1
-                b.draft.flag == 0L -> -1
-                else -> ordered(b.draft.flag, a.draft.flag)
-            }
-            AgendaSort.Title -> NSString.create(string = a.title).localizedCompare(b.title).toInt()
-                .let { if (descending) -it else it }
-        }
-        optionResult.takeUnless { it == 0 }
-            ?: ordered(a.createdAt, b.createdAt).takeUnless { it == 0 }
-            ?: ordered(a.id, b.id)
+private val AgendaSort.label: StringResource
+    get() = when (this) {
+        AgendaSort.Created -> Res.string.ios_agenda_sort_default
+        AgendaSort.Due -> Res.string.ios_agenda_date
+        AgendaSort.Flag -> Res.string.ios_agenda_flag
+        AgendaSort.Title -> Res.string.ios_agenda_enter_title
     }
-}
 
-@Composable
-internal fun AgendaIconButton(
-    icon: DrawableResource,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    background: Color = Color.Transparent,
-    tint: Color = MaterialTheme.colorScheme.primary
-) {
-    Box(
-        modifier.size(48.dp).clip(CircleShape).background(background)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(painterResource(icon), label, Modifier.size(32.dp), tint = tint)
+internal fun sortAgendaRows(rows: List<AgendaTodo>, option: AgendaSort, descending: Boolean): List<AgendaTodo> =
+    sortAgendaRows(rows, option, descending) { a, b ->
+        NSString.create(string = a).localizedCompare(b).toInt()
     }
-}
 
 @Composable
 internal fun AgendaSearch(query: String, onChange: (String) -> Unit, close: () -> Unit) {
@@ -263,20 +218,6 @@ internal fun AgendaGroupBar(
 }
 
 @Composable
-private fun AgendaGroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val color = MaterialTheme.colorScheme
-    val background by animateColorAsState(if (selected) color.primary else color.surface, tween(100))
-    val foreground by animateColorAsState(if (selected) color.onPrimary else color.onSurface, tween(100))
-    Box(
-        Modifier.heightIn(min = 38.dp).clip(CircleShape).background(background)
-            .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, fontSize = 16.sp, lineHeight = 22.sp, color = foreground, maxLines = 1)
-    }
-}
-
-@Composable
 internal fun AgendaSectionHeader(title: String, expanded: Boolean = true, toggle: (() -> Unit)? = null) {
     val color = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f)
     val rotation by animateFloatAsState(if (expanded) 90f else 180f, tween(200))
@@ -374,20 +315,6 @@ internal fun AgendaHomeCard(
         }
     }
 }
-
-@Composable
-private fun AgendaMetadata(icon: DrawableResource, label: String, tint: Color, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(icon), null, Modifier.size(18.dp), tint = tint)
-        Text(label, Modifier.padding(start = 2.dp), fontSize = 14.sp, lineHeight = 18.sp, color = tint,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-internal val agendaFlagColors = listOf(
-    Color(0xFFFB2C36), Color(0xFFFF6900), Color(0xFFF0B100), Color(0xFF00C950),
-    Color(0xFF2B7FFF), Color(0xFFAD46FF), Color(0xFF6A7282)
-)
 
 internal enum class AgendaDateKind { Normal, Today, Overdue }
 internal data class AgendaDateLabel(val label: String, val kind: AgendaDateKind)

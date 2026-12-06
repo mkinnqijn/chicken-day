@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.widthIn
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +34,6 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -423,19 +421,6 @@ internal fun DesktopAgendaEditor(
         }
     )
 
-}
-
-@Composable
-private fun AgendaField(label: String, value: String, singleLine: Boolean = true, onChange: (String) -> Unit) {
-    OutlinedTextField(value, onChange, modifier = Modifier.fillMaxWidth(), label = { Text(label) },
-        singleLine = singleLine, maxLines = if (singleLine) 1 else 4)
-}
-
-@Composable
-private fun AgendaChoices(label: String, content: @Composable () -> Unit) {
-    Text(label, style = MaterialTheme.typography.labelLarge)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) { content() }
 }
 
 private fun String.validTime(): LocalTime? = runCatching { LocalTime.parse(trim()) }.getOrNull()
