@@ -9,13 +9,14 @@ import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.plugins.logging.*
 import io.ktor.client.request.*
 import io.ktor.serialization.kotlinx.json.*
-import kotlinx.coroutines.flow.first
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
 data class ApiResponse(
+    val code: Int,
     @SerialName("holiday")
     val holidays: Map<String, HolidayInfo>
 )
@@ -62,30 +63,32 @@ object ApiDateImporter {
      * 从 API 获取跳过的日期（假期），并保存到 AppSettingsRepository 中。
      */
     suspend fun importAndSaveSkippedDates(appSettingsRepository: AppSettingsRepository) {
-        try {
-            val response: ApiResponse = client.get("").body()
-
-            val skippedDates = response.holidays.values
-                .filter { it.isHoliday }
-                .map { it.date }
-                .toSet()
-
-            val currentSettings = appSettingsRepository.getAppSettings().first()
-            val updatedSettings = currentSettings.copy(
-                skippedDates = mergeSkippedDates(
-                    officialDates = skippedDates,
-                    manualDates = currentSettings.manualSkippedDates,
-                    excludedOfficialDates = currentSettings.excludedOfficialSkippedDates
-                ),
-                officialSkippedDates = skippedDates
-            )
-            appSettingsRepository.insertOrUpdateAppSettings(updatedSettings)
-
-            println("成功导入并保存了 ${skippedDates.size} 个跳过的日期。")
-        } catch (e: Exception) {
-            println("数据导入失败: ${e.message}")
-            e.printStackTrace()
+        val year = kotlin.time.Clock.System.now().toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault()).year
+        val byYear = fetchOfficialUpdates(year) { target ->
+            val response = client.get("$BASE_URL/$target")
+            check(response.status.value in 200..299) { "Holiday service: HTTP ${response.status.value}" }
+            response.body<ApiResponse>()
         }
+        val current = appSettingsRepository.getAppSettingsOnce()
+        val official = current.officialSkippedDates.filter { it.take(4).toIntOrNull() !in byYear.keys }.toSet() + byYear.values.flatten()
+        appSettingsRepository.insertOrUpdateAppSettings(current.copy(
+            officialSkippedDates = official,
+            skippedDates = mergeSkippedDates(official, current.manualSkippedDates, current.excludedOfficialSkippedDates)
+        ))
+    }
+
+
+    internal suspend fun fetchOfficialUpdates(year: Int, fetch: suspend (Int) -> ApiResponse): Map<Int, Set<String>> {
+        val byYear = mutableMapOf<Int, Set<String>>()
+        for (target in year..year + 1) {
+            val body = fetch(target)
+            check(body.code == 0) { "Holiday service: ${body.code}" }
+            if (target > year && body.holidays.isEmpty()) continue
+            require(body.holidays.isNotEmpty()) { "No holiday data for $target" }
+            require(body.holidays.values.all { kotlinx.datetime.LocalDate.parse(it.date).year == target })
+            byYear[target] = body.holidays.values.filter { it.isHoliday }.map { it.date }.toSet()
+        }
+        return byYear
     }
 
     fun close() = client.close()

@@ -124,7 +124,7 @@ private struct TodoProvider: TimelineProvider {
 private struct TodayTodoWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: AgendaWidgetStorage.kind, provider: TodoProvider()) { entry in
-            TodoWidgetView(entry: entry)
+            TodoWidgetView(entry: entry).environment(\.locale, WidgetLanguage.locale)
         }
         .configurationDisplayName("今天")
         .description("在主屏幕查看今天、即将到期和已逾期的待办。")
@@ -184,7 +184,7 @@ private struct TodoWidgetView: View {
                                 if item.id != section.rows.first?.id {
                                     divider(overdue: false).padding(.leading, 26)
                                 }
-                                todoRow(item)
+                                todoRow(item, compact: section.compactID == item.id)
                             }
                         }
                     }
@@ -235,19 +235,20 @@ private struct TodoWidgetView: View {
         .frame(height: sectionTitleHeight)
     }
 
-    private func todoRow(_ item: AgendaWidgetItem) -> some View {
-        HStack(spacing: 0) {
+    private func todoRow(_ item: AgendaWidgetItem, compact: Bool) -> some View {
+        let rowHeight = compact ? CGFloat(44) : height(for: item)
+        return HStack(spacing: 0) {
             if #available(iOS 17.0, *) {
                 Button(intent: AgendaWidgetCompletionIntent(todoID: item.id, completed: !item.completed,
                                                              completionToken: item.completionToken ?? "")) {
                     completionIcon(item)
-                        .frame(width: large ? 40 : 32, height: height(for: item))
+                        .frame(width: large ? 40 : 32, height: rowHeight)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.completed ? "撤销完成" : "完成待办")
             }
-            todoDetailLink(item)
+            todoDetailLink(item, compact: compact, rowHeight: rowHeight)
             if #available(iOS 17.0, *), let token = item.completionToken {
                 Button(intent: HideCompletedAgendaWidgetItemIntent(completionToken: token)) {
                     Image(systemName: "trash")
@@ -260,7 +261,7 @@ private struct TodoWidgetView: View {
                 .accessibilityLabel("从小组件隐藏已完成待办")
             }
         }
-        .frame(height: height(for: item))
+        .frame(height: rowHeight)
     }
 
     private func completionIcon(_ item: AgendaWidgetItem) -> some View {
@@ -269,7 +270,7 @@ private struct TodoWidgetView: View {
             .foregroundStyle(item.completed ? WidgetColors.todoAccent : WidgetColors.todoCheckbox)
     }
 
-    private func todoDetailLink(_ item: AgendaWidgetItem) -> some View {
+    private func todoDetailLink(_ item: AgendaWidgetItem, compact: Bool, rowHeight: CGFloat) -> some View {
         Link(destination: URL(string: "chickenday://agenda?todo=\(item.id)")!) {
             HStack(spacing: large ? 10 : 8) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -278,16 +279,16 @@ private struct TodoWidgetView: View {
                         .lineLimit(2)
                         .foregroundStyle(item.completed ? WidgetColors.todoSecondary : Color.primary)
                         .strikethrough(item.completed)
-                    if family == .systemSmall, let location = item.location, !location.isEmpty {
+                    if !compact, family == .systemSmall, let location = item.location, !location.isEmpty {
                         metadataLine(icon: "location", text: location)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if family != .systemSmall {
+                if !compact && family != .systemSmall {
                     metadata(item)
                 }
             }
-            .frame(height: height(for: item))
+            .frame(height: rowHeight)
             .contentShape(Rectangle())
         }
     }
@@ -330,6 +331,7 @@ private struct TodoWidgetView: View {
     private struct VisibleSection {
         let section: AgendaWidgetSection
         let rows: [AgendaWidgetItem]
+        let compactID: Int64?
     }
 
     private func visibleSections(height: CGFloat) -> [VisibleSection] {
@@ -340,14 +342,22 @@ private struct TodoWidgetView: View {
             let available = remaining - sectionTitleHeight - spacing
             var rows: [AgendaWidgetItem] = []
             var used: CGFloat = 0
+            var compactID: Int64?
             for item in section.items {
                 let cost = self.height(for: item) + (rows.isEmpty ? 0 : 1)
-                guard used + cost <= available else { break }
+                guard used + cost <= available else {
+                    if available - used >= (rows.isEmpty ? 44 : 45) {
+                        rows.append(item)
+                        compactID = item.id
+                        used = available
+                    }
+                    break
+                }
                 rows.append(item)
                 used += cost
             }
             guard !rows.isEmpty else { break }
-            visible.append(VisibleSection(section: section, rows: rows))
+            visible.append(VisibleSection(section: section, rows: rows, compactID: compactID))
             remaining = available - used
             if rows.count < section.items.count { break }
         }
@@ -478,7 +488,7 @@ private struct ScheduleWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: layout.rawValue, provider: ScheduleProvider()) { entry in
-            ScheduleWidgetView(entry: entry, layout: layout)
+            ScheduleWidgetView(entry: entry, layout: layout).environment(\.locale, WidgetLanguage.locale)
         }
         .configurationDisplayName(Text(layout.title))
         .description(Text(layout.description))

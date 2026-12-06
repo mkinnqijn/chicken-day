@@ -50,6 +50,8 @@ actual class SecureCrypto {
         }
     }
 
+    actual fun discard(reference: CryptoResult) = Unit
+
     actual fun decrypt(encryptedData: String, ivString: String): String? {
         if (encryptedData.isEmpty() || ivString.isEmpty()) return null
         return try {

@@ -253,7 +253,9 @@ internal fun ScreenContent(
             settingsSwitch = settingsSwitch,
             viewModel = koinViewModel(viewModelStoreOwner = mainScreenViewModelStoreOwner)
         )
-        Destination.TodaySchedule -> agenda()
+        Destination.TodaySchedule -> androidx.compose.runtime.CompositionLocalProvider(
+            LocalViewModelStoreOwner provides mainScreenViewModelStoreOwner
+        ) { agenda() }
         Destination.DayPlan -> overview()
         Destination.ManageCourseTables -> ManageCourseTablesScreen(onBack)
         Destination.CourseTableConversion -> CourseTableConversionScreen(onNavigate, onBack, calendarIcsPath = calendarIcsPath)

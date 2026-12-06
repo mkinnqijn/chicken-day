@@ -27,9 +27,13 @@ internal class IosWidgetSnapshotExporter(
     private var lastExport: String? = null
 
     @OptIn(ExperimentalForeignApi::class)
-    suspend fun exportSnapshot() {
+    suspend fun exportSnapshot(styleOnly: Boolean = false) {
         val appGroup = NSBundle.mainBundle.objectForInfoDictionaryKey("ScheduleAppGroup") as? String
         if (appGroup.isNullOrBlank()) return
+        platform.Foundation.NSUserDefaults(suiteName = appGroup)?.setObject(
+            com.xingheyuzhuan.shiguangschedule.ui.settings.additional.PlatformLocaleManager.getCurrentLanguageTag(),
+            forKey = "widget-language"
+        )
         val groupPath = NSFileManager.defaultManager
             .containerURLForSecurityApplicationGroupIdentifier(appGroup)?.path?.toPath() ?: return
         val target = groupPath / "schedule-widget.json"
@@ -37,7 +41,10 @@ internal class IosWidgetSnapshotExporter(
         val files = FileSystem.SYSTEM
 
         val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-        val throughDate = today.plus(IOS_WIDGET_CACHE_DAYS - 1, DateTimeUnit.DAY)
+        val throughDate = if (styleOnly) {
+            val previous = lastExport ?: return
+            kotlinx.datetime.LocalDate.parse(iosWidgetJson.decodeFromString<IosWidgetSnapshot>(previous).dataThroughDate)
+        } else today.plus(IOS_WIDGET_CACHE_DAYS - 1, DateTimeUnit.DAY)
         val courses = widgetRepository.getWidgetCoursesByDateRange(
             startDate = today.toString(),
             endDate = throughDate.toString()

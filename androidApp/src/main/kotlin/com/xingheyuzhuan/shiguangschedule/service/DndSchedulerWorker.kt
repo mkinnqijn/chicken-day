@@ -70,6 +70,7 @@ class DndSchedulerWorker(
 
         if (!appSettings.autoModeEnabled) {
             Log.d(TAG, "上课时自动模式开关已关闭，取消所有模式闹钟。")
+            CourseAlarmReceiver.toggleMode(applicationContext, false, appSettings.autoControlMode)
             cancelDndAlarms()
             return Result.success()
         }
@@ -79,6 +80,7 @@ class DndSchedulerWorker(
         }
 
         val shouldBeModeOn = isCurrentlyInDndTime()
+        CourseAlarmReceiver.toggleMode(applicationContext, shouldBeModeOn, appSettings.autoControlMode)
         Log.d(TAG, "当前模式状态校准：$shouldBeModeOn")
 
         // 调度前先清理旧闹钟
@@ -108,9 +110,9 @@ class DndSchedulerWorker(
         var nextEndAlarm: LocalDateTime? = null
 
         for (course in courses) {
-            val courseDate = LocalDate.parse(course.date, DATE_FORMATTER)
-            val startDateTime = courseDate.atTime(LocalTime.parse(course.startTime))
-            val endDateTime = courseDate.atTime(LocalTime.parse(course.endTime))
+            val startDateTime = courseAlarmTime(course.date, course.startTime) ?: continue
+            val endDateTime = courseAlarmTime(course.date, course.endTime) ?: continue
+            if (endDateTime <= startDateTime) continue
 
             if (startDateTime.isAfter(now)) {
                 if (nextStartAlarm == null || startDateTime.isBefore(nextStartAlarm)) nextStartAlarm = startDateTime
@@ -129,8 +131,8 @@ class DndSchedulerWorker(
             .filter { !it.isSkipped }
         val nowTime = now.toLocalTime()
         for (course in courses) {
-            val startTime = LocalTime.parse(course.startTime)
-            val endTime = LocalTime.parse(course.endTime)
+            val startTime = runCatching { LocalTime.parse(course.startTime) }.getOrNull() ?: continue
+            val endTime = runCatching { LocalTime.parse(course.endTime) }.getOrNull() ?: continue
             if (!nowTime.isBefore(startTime) && nowTime.isBefore(endTime)) return true
         }
         return false

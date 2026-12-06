@@ -292,7 +292,6 @@ class SingleScheduleEditViewModel(
         slots: List<TimeSlot>
     ) {
         viewModelScope.launch {
-            val currentCourseTableId = appSettingsRepository.getAppSettings().first().currentCourseTableId
             val slotsToSave = slots.map { it.copy(timeTableId = currentTargetId) }
 
             val timeTable = TimeTable(
@@ -308,12 +307,6 @@ class SingleScheduleEditViewModel(
                     timeScheduleRepository.savePublicTimeTable(timeTable, slotsToSave)
                 } else {
                     timeScheduleRepository.saveExclusiveTimeTable(timeTable, slotsToSave)
-
-                    timeScheduleRepository.bindCourseTableToTimeSchedule(
-                        courseTableId = currentCourseTableId,
-                        targetType = TargetType.SINGLE,
-                        targetId = currentCourseTableId
-                    )
                 }
             }.onSuccess {
                 _uiState.update { it.copy(isSaved = true) }

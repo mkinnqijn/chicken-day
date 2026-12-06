@@ -1,5 +1,21 @@
 import Foundation
 
+enum WidgetLanguage {
+    static var locale: Locale {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "ScheduleAppGroup") as? String,
+              let tag = UserDefaults(suiteName: group)?.string(forKey: "widget-language"), !tag.isEmpty else { return .current }
+        return Locale(identifier: tag)
+    }
+
+    static func text(_ key: String) -> String {
+        let tag = locale.identifier.replacingOccurrences(of: "_", with: "-").lowercased()
+        let code = tag.hasPrefix("en") ? "en" : (tag.contains("hant") || tag.contains("tw") || tag.contains("hk") ? "zh-Hant" : "zh-Hans")
+        guard let path = Bundle.main.path(forResource: code, ofType: "lproj"),
+              let bundle = Bundle(path: path) else { return key }
+        return bundle.localizedString(forKey: key, value: key, table: nil)
+    }
+}
+
 struct AgendaWidgetItem: Decodable, Identifiable {
     let id: Int64
     let title: String
@@ -10,10 +26,11 @@ struct AgendaWidgetItem: Decodable, Identifiable {
     let completed: Bool
     let completedAt: String?
 
+    let createdAt: String?
     let location: String?
 
     init(id: Int64, title: String, dueDate: String, endDate: String, startTime: String?,
-         endTime: String?, completed: Bool, completedAt: String?, location: String? = nil) {
+         endTime: String?, completed: Bool, completedAt: String?, location: String? = nil, createdAt: String? = nil) {
         self.id = id
         self.title = title
         self.dueDate = dueDate
@@ -22,6 +39,7 @@ struct AgendaWidgetItem: Decodable, Identifiable {
         self.endTime = endTime
         self.completed = completed
         self.completedAt = completedAt
+        self.createdAt = createdAt
         self.location = location
     }
 
@@ -110,17 +128,28 @@ struct AgendaWidgetSection: Identifiable {
         return groups.keys.sorted().map { key in
             let title: String
             let short = WidgetDate.shortMonthDay(key) ?? key
-            if key.isEmpty { title = "已过期" }
-            else if key == today { title = "今天 \(short)" }
-            else if key == tomorrow { title = "明天 \(short)" }
-            else if key == dayAfterTomorrow { title = "后天 \(short)" }
+            if key.isEmpty { title = WidgetLanguage.text("已过期") }
+            else if key == today { title = WidgetLanguage.text("今天") + " " + short }
+            else if key == tomorrow { title = WidgetLanguage.text("明天") + " " + short }
+            else if key == dayAfterTomorrow { title = WidgetLanguage.text("后天") + " " + short }
             else { title = short }
             let sorted = groups[key, default: []].sorted { a, b in
-                if a.completed != b.completed { return !a.completed }
-                if key.isEmpty && a.endDate != b.endDate { return a.endDate > b.endDate }
-                let aTime = a.startTime ?? ""
-                let bTime = b.startTime ?? ""
-                return aTime == bTime ? a.id < b.id : aTime < bTime
+                if key.isEmpty {
+                    func deadline(_ item: AgendaWidgetItem) -> Date {
+                        let date = WidgetDate.parseDay(item.endDate, calendar: calendar) ?? .distantPast
+                        if let time = item.endTime ?? item.startTime {
+                            return WidgetDate.courseTime(on: date, time: time, calendar: calendar, repeatedTimePolicy: .first) ?? date
+                        }
+                        return item.endDate < today ? calendar.date(byAdding: .day, value: 1, to: date) ?? date : date
+                    }
+                    let lhs = deadline(a), rhs = deadline(b)
+                    if lhs != rhs { return lhs > rhs }
+                    if a.createdAt != b.createdAt { return (a.createdAt ?? "") > (b.createdAt ?? "") }
+                    return a.id > b.id
+                }
+                if a.startTime != b.startTime { return (a.startTime ?? "") < (b.startTime ?? "") }
+                if a.createdAt != b.createdAt { return (a.createdAt ?? "") < (b.createdAt ?? "") }
+                return a.id < b.id
             }
             return Self(
                 id: key,
@@ -200,14 +229,21 @@ struct ScheduleSnapshot: Codable, Equatable {
     let semesterStartDate: String?
     let semesterTotalWeeks: Int
     let firstDayOfWeek: Int
-    let dataThroughDate: String
+    var dataThroughDate: String
     let courses: [CourseSnapshot]
     let colors: [CourseColorSnapshot]
 
     static let filename = "schedule-widget.json"
 
     static func load(from url: URL) throws -> ScheduleSnapshot {
-        try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+        var snapshot = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+        // Older app versions wrote a 35-day expiry for a seven-day file.
+        let calendar = WidgetDate.calendar()
+        if let modified = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+           let end = calendar.date(byAdding: .day, value: 6, to: modified) {
+            snapshot.dataThroughDate = min(snapshot.dataThroughDate, WidgetDate.dayKey(end, calendar: calendar))
+        }
+        return snapshot
     }
 
     func week(on date: Date, calendar: Calendar) -> Int? {
@@ -227,11 +263,11 @@ struct ScheduleSnapshot: Codable, Equatable {
               WidgetDate.parseDay(semesterStartDate, calendar: calendar) != nil,
               semesterTotalWeeks > 0,
               (1...7).contains(firstDayOfWeek) else { return .unconfigured }
-        guard let week = week(on: date, calendar: calendar) else { return .vacation }
 
         let key = WidgetDate.dayKey(date, calendar: calendar)
         guard WidgetDate.parseDay(dataThroughDate, calendar: calendar) != nil,
               key <= dataThroughDate else { return .expired }
+        guard let week = week(on: date, calendar: calendar) else { return .vacation }
 
         let all = courses.filter { !$0.isSkipped && $0.date == key }.sorted {
             let lhs = WidgetDate.secondsSinceMidnight($0.startTime) ?? Int.max
@@ -344,9 +380,12 @@ enum WidgetDate {
 
     static func courseWidgetLabel(_ date: Date, calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.month, .day, .weekday], from: date)
-        let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
-        let weekday = (parts.weekday ?? 1) - 1
-        return String(format: "%d.%02d", parts.month ?? 0, parts.day ?? 0) + " " + weekdays[weekday]
+        let formatter = DateFormatter()
+        formatter.locale = WidgetLanguage.locale
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "EEE"
+        let weekday = formatter.string(from: date)
+        return String(format: "%d.%02d", parts.month ?? 0, parts.day ?? 0) + " " + weekday
     }
 
     static func parseDay(_ string: String, calendar: Calendar) -> Date? {

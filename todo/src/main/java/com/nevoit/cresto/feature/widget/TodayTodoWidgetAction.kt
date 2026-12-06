@@ -61,7 +61,7 @@ class HideCompletedTodoFromWidgetAction : ActionCallback {
         val completionToken = parameters[WidgetTodoCompletionTokenKey] ?: return
         updateAppWidgetState(context, glanceId) { state ->
             state[WidgetHiddenCompletedKey] =
-                state[WidgetHiddenCompletedKey].orEmpty() + completionToken
+                recentWidgetHiddenTokens(state[WidgetHiddenCompletedKey].orEmpty() + completionToken)
         }
         TodayTodoWidget.update(context, glanceId)
     }

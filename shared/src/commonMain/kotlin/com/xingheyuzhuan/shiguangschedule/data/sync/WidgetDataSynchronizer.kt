@@ -48,6 +48,8 @@ import kotlin.time.Duration.Companion.milliseconds
  * 负责主数据库与 Widget 数据库之间的数据同步（跨平台共享核心逻辑）。
  * 持续监听应用设置、课表及作息调度变化，自动计算并写入优化后的 Widget 专用数据库。
  */
+internal const val WIDGET_SNAPSHOT_DAYS = 7
+
 @Single(createdAtStart = true)
 class WidgetDataSynchronizer(
     private val appSettingsRepository: AppSettingsRepository,
@@ -56,7 +58,7 @@ class WidgetDataSynchronizer(
     private val widgetRepository: WidgetRepository
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val widgetSyncDays = 7 // 每次同步未来 7 天的数据
+    private val widgetSyncDays = WIDGET_SNAPSHOT_DAYS // 每次同步未来 7 天的数据
     private val isStarted = MutableStateFlow(false)
 
     // 内部通道：用于向各平台分发“数据同步完成”的通知信号

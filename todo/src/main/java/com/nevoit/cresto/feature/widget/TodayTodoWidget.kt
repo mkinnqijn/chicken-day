@@ -53,6 +53,11 @@ const val EXTRA_WIDGET_ADD_TODO = "widget_add_todo"
 private const val ACTION_WIDGET_ADD_TODO = "com.nevoit.cresto.action.WIDGET_ADD_TODO"
 internal val WidgetRefreshKey = longPreferencesKey("widget_refresh")
 internal val WidgetHiddenCompletedKey = stringSetPreferencesKey("widget_hidden_completed")
+internal fun recentWidgetHiddenTokens(tokens: Set<String>, now: LocalDateTime = LocalDateTime.now()): Set<String> =
+    tokens.filterTo(mutableSetOf()) { token ->
+        runCatching { LocalDateTime.parse(token.substringAfter(':')) >= now.minusDays(1) }.getOrDefault(false)
+    }
+
 internal val WidgetTodoIdKey = ActionParameters.Key<Int>(EXTRA_TODO_ID)
 internal val WidgetTodoCompletedKey = ActionParameters.Key<Boolean>("widget_todo_completed")
 internal val WidgetTodoCompletionTokenKey = ActionParameters.Key<String>("widget_todo_completion_token")
@@ -77,6 +82,11 @@ object TodayTodoWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repository = GlobalContext.get().get<TodoRepository>()
+        androidx.glance.appwidget.state.updateAppWidgetState(context, id) { prefs ->
+            val previous = prefs[WidgetHiddenCompletedKey].orEmpty()
+            val recent = recentWidgetHiddenTokens(previous)
+            if (previous != recent) prefs[WidgetHiddenCompletedKey] = recent
+        }
         val initialTodos = repository.todosForDisplay.first()
         val appWidgetId = (id as? AppWidgetId)?.appWidgetId
         provideContent {

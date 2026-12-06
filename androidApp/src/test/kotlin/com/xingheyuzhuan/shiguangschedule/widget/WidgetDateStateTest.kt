@@ -25,6 +25,32 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN-mdpi")
 class WidgetDateStateTest {
+    @Test
+    fun removingOneProviderKeepsRefreshUntilTheLastInstanceIsGone() {
+        val installed = mutableMapOf<Class<*>, IntArray>(
+            DoubleDaysNativeProvider::class.java to intArrayOf(1),
+            com.xingheyuzhuan.shiguangschedule.widget.tiny.TinyNativeProvider::class.java to intArrayOf(2)
+        )
+        installed.remove(DoubleDaysNativeProvider::class.java)
+        assertEquals(true, WorkManagerHelper.hasActiveProvider { installed[it] ?: intArrayOf() })
+        installed.clear()
+        assertFalse(WorkManagerHelper.hasActiveProvider { installed[it] ?: intArrayOf() })
+    }
+
+    @Test
+    fun manualDoNotDisturbIsNeverClaimedOrReleased() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        org.robolectric.Shadows.shadowOf(manager).setNotificationPolicyAccessGranted(true)
+        val priority = android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        manager.setInterruptionFilter(priority)
+        val mode = com.xingheyuzhuan.shiguangschedule.data.model.AutoControlMode.DND
+        com.xingheyuzhuan.shiguangschedule.service.CourseAlarmReceiver.toggleMode(context, true, mode)
+        com.xingheyuzhuan.shiguangschedule.service.CourseAlarmReceiver.toggleMode(context, false, mode)
+        assertEquals(priority, manager.currentInterruptionFilter)
+        assertFalse(context.getSharedPreferences("course_mode_owner", 0).contains("mode"))
+    }
+
     private val today = LocalDate.of(2026, 10, 3)
     private val now = LocalTime.of(17, 19)
 

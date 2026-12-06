@@ -1,6 +1,12 @@
 // WorkManagerHelper.kt
 package com.xingheyuzhuan.shiguangschedule.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import com.xingheyuzhuan.shiguangschedule.widget.compact.CompactNativeProvider
+import com.xingheyuzhuan.shiguangschedule.widget.double_days.DoubleDaysNativeProvider
+import com.xingheyuzhuan.shiguangschedule.widget.list_vertical.ListVerticalNativeProvider
+import com.xingheyuzhuan.shiguangschedule.widget.tiny.TinyNativeProvider
 import android.content.Context
 import android.util.Log
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -36,7 +42,14 @@ object WorkManagerHelper {
         )
     }
 
+    internal fun hasActiveProvider(instances: (Class<*>) -> IntArray): Boolean =
+        listOf(CompactNativeProvider::class.java, TinyNativeProvider::class.java,
+            DoubleDaysNativeProvider::class.java, ListVerticalNativeProvider::class.java)
+            .any { instances(it).isNotEmpty() }
+
     fun cancelAllWork(context: Context) {
+        val manager = AppWidgetManager.getInstance(context)
+        if (hasActiveProvider { manager.getAppWidgetIds(ComponentName(context, it)) }) return
         Log.d("WidgetWorkManager", "正在取消所有小组件定期任务...")
         WorkManager.getInstance(context).cancelUniqueWork(UI_UPDATE_WORK_NAME)
         WorkManager.getInstance(context).cancelUniqueWork(FULL_DATA_SYNC_WORK_NAME)

@@ -59,7 +59,7 @@ internal class DesktopCloudSync(val todos: DesktopTodoStore) {
     private val api = config()?.let(::SupabaseApi)
     val account: CloudAccount? = api?.let {
         CloudAccount(it, object : CloudSessionVault {
-            override suspend fun read() = crypto.readCloudSession()?.let { syncJson.decodeFromString<CloudSession>(it) }
+            override suspend fun read() = crypto.readCloudSession()?.let { runCatching { syncJson.decodeFromString<CloudSession>(it) }.getOrNull() }
             override suspend fun write(session: CloudSession?) =
                 crypto.writeCloudSession(session?.let { syncJson.encodeToString(it) })
         }, object : LocalAccountBinding {

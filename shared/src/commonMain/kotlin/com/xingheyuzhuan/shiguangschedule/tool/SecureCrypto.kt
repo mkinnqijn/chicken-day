@@ -7,5 +7,6 @@ data class CryptoResult(
 
 expect class SecureCrypto() {
     fun encrypt(data: String): CryptoResult?
+    fun discard(reference: CryptoResult)
     fun decrypt(encryptedData: String, ivString: String): String?
 }

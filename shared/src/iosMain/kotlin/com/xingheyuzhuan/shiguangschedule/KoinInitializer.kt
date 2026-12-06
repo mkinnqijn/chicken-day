@@ -3,7 +3,6 @@ package com.xingheyuzhuan.shiguangschedule
 import com.xingheyuzhuan.shiguangschedule.data.di.DatabaseModule
 import com.xingheyuzhuan.shiguangschedule.data.di.DataStoreModule
 import com.xingheyuzhuan.shiguangschedule.data.di.SharedModule
-import com.xingheyuzhuan.shiguangschedule.service.IOS_WIDGET_CACHE_DAYS
 import org.koin.core.annotation.ComponentScan
 import org.koin.core.annotation.KoinApplication
 import org.koin.core.annotation.Module
@@ -19,10 +18,6 @@ import platform.Foundation.NSBundle
 ])
 @ComponentScan("com.xingheyuzhuan.shiguangschedule")
 class IosAppModule {
-    @Single
-    @Named("WidgetCacheDays")
-    fun provideWidgetCacheDays(): Int = IOS_WIDGET_CACHE_DAYS
-
     @Single
     @Named("AppVersionCode")
     fun provideAppVersionCode(): Int {

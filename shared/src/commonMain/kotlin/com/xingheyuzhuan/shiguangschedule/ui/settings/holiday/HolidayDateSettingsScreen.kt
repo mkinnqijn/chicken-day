@@ -10,6 +10,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import com.xingheyuzhuan.shiguangschedule.ui.components.ToastManager
+import shiguangschedule.shared.generated.resources.toast_operation_success
+import shiguangschedule.shared.generated.resources.toast_operation_failed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -33,6 +36,8 @@ fun HolidayDateSettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val success = stringResource(Res.string.toast_operation_success)
+    val failure = stringResource(Res.string.toast_operation_failed, "")
     Scaffold(
         topBar = {
             TopAppBar(
@@ -55,7 +60,9 @@ fun HolidayDateSettingsScreen(
             item {
                 HolidayDateSettingsCard(
                     uiState = uiState,
-                    onUpdateHolidays = { viewModel.updateHolidays() },
+                    onUpdateHolidays = { viewModel.updateHolidays { result ->
+                        ToastManager.show(result.fold({ success }, { failure + it.message.orEmpty() }))
+                    } },
                     onAddDates = { viewModel.showDialog(NotificationDialogType.AddSkippedDates) },
                     onViewDates = { viewModel.showDialog(NotificationDialogType.ViewSkippedDates) },
                     onClearDates = { viewModel.showDialog(NotificationDialogType.ClearConfirmation) }

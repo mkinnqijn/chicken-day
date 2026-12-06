@@ -36,7 +36,12 @@ struct WidgetSnapshotTests {
         expect(sections.map(\.id) == ["", "2026-11-30", "2026-12-01"], "Agenda sections cover overdue, today and upcoming")
         expect(sections.map(\.title) == ["已过期", "今天 11/30", "明天 12/1"], "Agenda headers use Android's date labels")
         expect(sections.map(\.totalCount) == [2, 1, 1], "Section totals exclude completed and include hidden overdue rows")
-        expect(WidgetDate.courseWidgetLabel(now, calendar: calendar) == "11.30 周一", "Course headers show the date and weekday")
+        let weekday = DateFormatter()
+        weekday.locale = WidgetLanguage.locale
+        weekday.timeZone = calendar.timeZone
+        weekday.dateFormat = "EEE"
+        expect(WidgetDate.courseWidgetLabel(now, calendar: calendar) == "11.30 " + weekday.string(from: now),
+               "Course headers use the selected language and the widget time zone")
         expect(sections.map { $0.items.map(\.id) } == [[2], [3, 5], [4]], "Agenda rows honor completion and overdue limits")
         let timed = AgendaWidgetItem(id: 7, title: "Due later", dueDate: "2026-11-30", endDate: "2026-11-30",
                                      startTime: "09:30", endTime: "10:00", completed: false, completedAt: nil)
@@ -143,7 +148,7 @@ struct WidgetSnapshotTests {
         expect(WidgetDate.dayKey(moment, calendar: tokyo) == "2026-11-02", "Grouping is by local date")
         expect(snapshot.week(on: date("2026-11-02T05:15:00Z"), calendar: newYork) == 2, "Week calculation survives DST")
         expect(snapshot.day(at: date("2026-10-25T12:00:00Z"), calendar: utc) == .vacation, "Before term is vacation")
-        expect(snapshot.day(at: date("2026-11-10T12:00:00Z"), calendar: utc) == .vacation, "After term is vacation")
+        expect(snapshot.day(at: date("2026-11-10T12:00:00Z"), calendar: utc) == .expired, "Expired snapshots prompt a refresh even beyond the cached term")
         let sundayStart = ScheduleSnapshot(
             semesterStartDate: snapshot.semesterStartDate, semesterTotalWeeks: snapshot.semesterTotalWeeks,
             firstDayOfWeek: 7, dataThroughDate: snapshot.dataThroughDate,
@@ -185,6 +190,8 @@ struct WidgetSnapshotTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent(ScheduleSnapshot.filename)
         try JSONEncoder().encode(snapshot).write(to: url, options: .atomic)
+        let written = WidgetDate.calendar().date(from: DateComponents(year: 2026, month: 10, day: 30, hour: 12))!
+        try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: url.path)
         let initial = try ScheduleSnapshot.load(from: url)
         expect(initial == snapshot, "Snapshot loader reads the first valid file")
 
@@ -195,8 +202,16 @@ struct WidgetSnapshotTests {
             colors: [CourseColorSnapshot(lightArgb: "FFFF0000", darkArgb: "FFFF00FF")]
         )
         try JSONEncoder().encode(refreshed).write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: url.path)
         let newlyLoaded = try ScheduleSnapshot.load(from: url)
         expect(newlyLoaded == refreshed && newlyLoaded != initial, "New data and color writes are loaded after a timeline refresh")
+        var legacy = refreshed
+        legacy.dataThroughDate = "2026-12-03"
+        try JSONEncoder().encode(legacy).write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: url.path)
+        let bounded = try ScheduleSnapshot.load(from: url)
+        expect(bounded.dataThroughDate == "2026-11-05", "Old 35-day snapshots contain only seven days")
+
     }
 
     static func loadFixture() throws -> ScheduleSnapshot {

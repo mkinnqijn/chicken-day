@@ -119,6 +119,7 @@ fun runWindows(args: Array<String>) {
             var newDate by remember { mutableStateOf<String?>(null) }
             var taskId by remember { mutableStateOf<Long?>(null) }
             var searchRequested by remember { mutableStateOf(false) }
+            var pendingCompletion by remember { mutableStateOf<Long?>(null) }
             var file by remember { mutableStateOf<File?>(null) }
             var bring by remember { mutableIntStateOf(0) }
             var options by remember { mutableStateOf(false) }
@@ -162,7 +163,7 @@ fun runWindows(args: Array<String>) {
                             val id=fields[2]
                             when(fields[0]) {
                                 "open" -> if(fields[1]=="todo") openRow("t-$id") else openRow("c-"+id.removeSuffix("-"+id.takeLast(10)))
-                                "complete" -> if(fields[1]=="todo") id.toLongOrNull()?.let { scope.launch { cloud.exclusive { cloud.todos.complete(it,true); cloud.afterTodoEdit() } } }
+                                "complete" -> if(fields[1]=="todo") id.toLongOrNull()?.let { pendingCompletion = it; show() }
                                 "snooze" -> WindowsPrefs.put("snooze."+fields[1]+"/"+id,Instant.now().plusSeconds(600).epochSecond.toString())
                             }
                         }
@@ -268,6 +269,21 @@ fun runWindows(args: Array<String>) {
                         }
                     }
                     if(options) DesktopOptions(cloud,{options=false},{Hotkeys.start { currentDispatch(it) }},{showWidget(true)})
+                    pendingCompletion?.let { id ->
+                        val item = cloud.todos.snapshot.collectAsState().value.visibleTodos().firstOrNull { it.id == id }
+                        if (item != null) androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { pendingCompletion = null },
+                            title = { androidx.compose.material3.Text("完成待办？") },
+                            text = { androidx.compose.material3.Text(item.title) },
+                            confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                                pendingCompletion = null
+                                scope.launch { cloud.exclusive { cloud.todos.complete(id, true); cloud.afterTodoEdit() } }
+                            }) { androidx.compose.material3.Text("确认") } },
+                            dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingCompletion = null }) {
+                                androidx.compose.material3.Text("取消")
+                            } }
+                        )
+                    }
                     file?.let { selected-> ImportPrompt(selected,cloud){file=null} }
                 }
             }

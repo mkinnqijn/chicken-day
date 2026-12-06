@@ -151,9 +151,12 @@ fun CourseNameListScreen(
                                 if (selectedCourseNames.isNotEmpty()) {
                                     coroutineScope.launch {
                                         // 调用 ViewModel 执行批量删除
-                                        viewModel.deleteSelectedCourses(selectedCourseNames)
-                                        // 删除成功后退出多选模式
-                                        exitSelectionMode()
+                                        try {
+                                            viewModel.deleteSelectedCourses(selectedCourseNames)
+                                            exitSelectionMode()
+                                        } catch (failure: Exception) {
+                                            com.xingheyuzhuan.shiguangschedule.ui.components.ToastManager.show(failure.message ?: failure.toString())
+                                        }
                                     }
                                 }
                             },

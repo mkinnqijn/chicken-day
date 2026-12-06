@@ -29,6 +29,7 @@ import okio.openZip
 import okio.use
 import org.jetbrains.compose.resources.getString
 import org.koin.core.annotation.KoinViewModel
+import shiguangschedule.shared.generated.resources.webdav_password_reenter
 import shiguangschedule.shared.generated.resources.Res
 import shiguangschedule.shared.generated.resources.backup_err_connect_failed
 import shiguangschedule.shared.generated.resources.backup_err_corrupted
@@ -96,7 +97,8 @@ class BackupViewModel(
                         baseUrl = config?.baseUrl ?: "",
                         username = config?.username ?: "",
                         rootPath = config?.rootPath ?: "ShiguangSchedule",
-                        hasSavedPassword = !config?.password.isNullOrBlank()
+                        hasSavedPassword = !config?.password.isNullOrBlank(),
+                        testResult = if (config != null && config.password.isEmpty()) TestResult.Error(getString(Res.string.webdav_password_reenter)) else state.testResult
                     )
                 }
             }
@@ -126,7 +128,9 @@ class BackupViewModel(
             testClient?.close()
 
             if (isConnected) {
-                apiConfigRepository.saveWebDavConfig(testConfig)
+                try { apiConfigRepository.saveWebDavConfig(testConfig) } catch (failure: Exception) {
+                    _uiState.update { it.copy(isTesting = false, testResult = TestResult.Error(failure.message.orEmpty())) }; return@launch
+                }
                 _uiState.update { it.copy(isTesting = false, testResult = TestResult.Success) }
             } else {
                 val errMsg = getString(Res.string.backup_err_connect_failed)

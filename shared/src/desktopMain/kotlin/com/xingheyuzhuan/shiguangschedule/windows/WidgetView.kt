@@ -20,6 +20,12 @@ import shiguangschedule.shared.generated.resources.refresh_24px
 import java.time.*
 import java.time.format.DateTimeFormatter
 
+private fun widgetLabel(key: String): String {
+    val locale = java.util.Locale.getDefault()
+    val bundle = java.util.ResourceBundle.getBundle("WidgetLabels", locale)
+    return if (bundle.containsKey(key)) bundle.getString(key) else key
+}
+
 internal enum class WidgetMode(val title:String) {
     Agenda("今日安排"), Tiny("下一节课"), Compact("紧凑课表"), Vertical("课程列表"), TwoDays("今明两天"), Tasks("待办列表")
 }
@@ -147,29 +153,33 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
     Column(Modifier.fillMaxSize().padding(10.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("${day.monthValue}月${day.dayOfMonth}日",style=MaterialTheme.typography.titleLarge)
-                week?.let {Text("第 ${it} 周",style=MaterialTheme.typography.labelSmall)}
+                Text(day.format(java.time.format.DateTimeFormatter.ofPattern(if (java.util.Locale.getDefault().language == "en") "MMM d" else "M月d日")),style=MaterialTheme.typography.titleLarge)
+                week?.let {Text(widgetLabel("第 %d 周").format(it),style=MaterialTheme.typography.labelSmall)}
             }
             Box {
-                TextButton({menu=true}){Text(mode.title+" ▾")}
+                TextButton({menu=true}){Text(widgetLabel(mode.title)+" ▾")}
                 DropdownMenu(menu,{menu=false}) { WidgetMode.entries.forEach { it->
-                    DropdownMenuItem(text={Text(it.title)},onClick={WindowsPrefs.put("widget.mode",it.name);menu=false})
+                    DropdownMenuItem(text={Text(widgetLabel(it.title))},onClick={WindowsPrefs.put("widget.mode",it.name);menu=false})
                 } }
             }
             IconButton(onClick = cloud::requestSync, modifier = Modifier.size(32.dp)) {
-                Icon(painterResource(Res.drawable.refresh_24px), contentDescription = "云端同步",
+                Icon(painterResource(Res.drawable.refresh_24px), contentDescription = widgetLabel("云端同步"),
                     modifier = Modifier.size(20.dp))
             }
-            TextButton(add,contentPadding=PaddingValues(3.dp)){Text("＋ 新增")}
+            TextButton(add,contentPadding=PaddingValues(3.dp)){Text(widgetLabel("＋ 新增"))}
         }
         LazyColumn(verticalArrangement=Arrangement.spacedBy(4.dp)) {
             sections.forEach {(title,rows)->
                 item {
-                    Text(title, style = MaterialTheme.typography.labelMedium,
+                    Text(when {
+                        title.startsWith("今日剩余 ") -> widgetLabel("今日剩余 %d 节").format(title.substringAfter(' ').substringBefore(' ').toInt())
+                        title.startsWith("明天 ") || title.startsWith("后天 ") -> widgetLabel(title.substringBefore(' ')) + " " + title.substringAfter(' ')
+                        else -> widgetLabel(title)
+                    }, style = MaterialTheme.typography.labelMedium,
                         color = if (title == "已逾期") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp))
                 }
-                if(rows.isEmpty() && !title.contains("无课") && !title.contains("结束")) item {Text("没有安排",style=MaterialTheme.typography.bodySmall)}
+                if(rows.isEmpty() && !title.contains("无课") && !title.contains("结束")) item {Text(widgetLabel("没有安排"),style=MaterialTheme.typography.bodySmall)}
                 items(rows, key = { row -> "$title/${row.key}" }) { row ->
                     DayItem(row, true, { open(row.key) }, hideCompleted = { todo ->
                         todo.widgetCompletionToken()?.let { token ->

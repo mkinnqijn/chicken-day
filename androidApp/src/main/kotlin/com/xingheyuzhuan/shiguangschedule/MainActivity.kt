@@ -19,6 +19,8 @@ import com.nevoit.cresto.feature.widget.TodayTodoWidgetRefresh
 import com.xingheyuzhuan.shiguangschedule.cloud.AndroidCloudSettings
 
 class MainActivity : AppCompatActivity() {
+    companion object { const val OPEN_COURSE_SCHEDULE = "com.xingheyuzhuan.shiguangschedule.OPEN_COURSE_SCHEDULE" }
+    private var openCourseSchedule by mutableStateOf(false)
     private var openAgenda by mutableStateOf(false)
     private var widgetAddRequested by mutableStateOf(false)
     private var recognitionError by mutableStateOf<String?>(null)
@@ -40,8 +42,10 @@ class MainActivity : AppCompatActivity() {
             ChickenDayTheme {
                 OverdueWidgetCountMenuHost { openOverdueCountMenu ->
                     App(
-                        requestedDestination = if (openAgenda) Destination.TodaySchedule else null,
+                        requestedDestination = if (openCourseSchedule) Destination.CourseSchedule else if (openAgenda) Destination.TodaySchedule else null,
                         onDestinationOpened = {
+                            openCourseSchedule = false
+                            if (intent.action == OPEN_COURSE_SCHEDULE) intent.action = null
                             openAgenda = false
                             intent.removeExtra(EXTRA_OPEN_TODO)
                         },
@@ -81,6 +85,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readTodoIntent(intent: Intent) {
+        openCourseSchedule = intent.action == OPEN_COURSE_SCHEDULE
         openAgenda = intent.getBooleanExtra(EXTRA_OPEN_TODO, false)
         widgetAddRequested = intent.getBooleanExtra(EXTRA_WIDGET_ADD_TODO, false)
         recognitionError = intent.getStringExtra(RecognitionEvents.EXTRA_ERROR_MESSAGE)

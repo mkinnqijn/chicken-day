@@ -53,8 +53,10 @@ internal class IosSyncReceiver(
                 styles.styleUpdatedFlow.map { RefreshReason.STYLE }
             ).collect { reason ->
                 outputLock.withLock {
-                    if (reason == RefreshReason.SYSTEM) runRefresh("widget cache") { synchronizer.syncNow(false) }
-                    runRefresh("widget export") { exporter.exportSnapshot() }
+                    runRefresh("widget export") {
+                        if (reason == RefreshReason.SYSTEM) synchronizer.syncNow(false)
+                        exporter.exportSnapshot(styleOnly = reason == RefreshReason.STYLE)
+                    }
                     if (reason != RefreshReason.STYLE) runRefresh("course reminders") { scheduler.rebuildNotifications() }
                 }
             }

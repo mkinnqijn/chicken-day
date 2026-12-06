@@ -62,12 +62,12 @@ class CourseNotificationWorker(
             val zoneId = ZoneId.systemDefault()
 
             // 按顺序为未来课程分配槽位并设置闹钟
-            coursesToRemind.take(ALARM_SLOT_COUNT).forEachIndexed { index, course ->
-                val courseDate = LocalDate.parse(course.date)
-                val startDT = LocalDateTime.of(courseDate, LocalTime.parse(course.startTime))
-                val remindTime = startDT.minusMinutes(remindBeforeMinutes.toLong())
-
-                if (remindTime.isAfter(now)) {
+            coursesToRemind.mapNotNull { course ->
+                val time = courseAlarmTime(course.date, course.startTime)
+                    ?: return@mapNotNull null
+                val remindTime = time.minusMinutes(remindBeforeMinutes.toLong())
+                if (remindTime.isAfter(now)) course to remindTime else null
+            }.sortedBy { it.second }.take(ALARM_SLOT_COUNT).forEachIndexed { index, (course, remindTime) ->
                     setAlarmInternal(
                         requestCode = ALARM_SLOT_START_ID + index,
                         courseId = course.id,
@@ -76,7 +76,6 @@ class CourseNotificationWorker(
                         position = course.position,
                         teacher = course.teacher
                     )
-                }
             }
 
             Result.success()

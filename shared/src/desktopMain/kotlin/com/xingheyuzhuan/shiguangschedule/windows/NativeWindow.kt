@@ -73,7 +73,7 @@ internal object NativeWindow {
 internal data class WidgetPreferences(val showOverdue: Boolean, val overdueLimit: Int)
 internal object WidgetOptions {
     fun widgetPreferences() = WidgetPreferences(WindowsPrefs.getBoolean("widget.overdue", false),
-        WindowsPrefs.get("widget.limit","3").toIntOrNull()?.coerceIn(1,8) ?: 3)
+        WindowsPrefs.get("widget.limit","2").toIntOrNull()?.coerceIn(1,8) ?: 2)
     fun setWidgetPreferences(options: WidgetPreferences) {
         WindowsPrefs.putBoolean("widget.overdue",options.showOverdue)
         WindowsPrefs.put("widget.limit",options.overdueLimit.toString())

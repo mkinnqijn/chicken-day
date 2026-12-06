@@ -150,7 +150,7 @@ private struct CompactCoursesView: View {
         let courses = isPreview ? tomorrowCourses : todayCourses
 
         VStack(alignment: .leading, spacing: 4) {
-            WidgetHeading(title: isPreview ? "明日预告" : LocalizedStringKey(entry.date.formatted(.dateTime.weekday(.wide))), week: week)
+            WidgetHeading(title: isPreview ? "明日预告" : LocalizedStringKey(entry.date.formatted(.dateTime.weekday(.wide).locale(WidgetLanguage.locale))), week: week)
             if courses.isEmpty {
                 WidgetStatus(title: todayEmptyTitle(hasClasses: entry.today.hasClasses))
             } else {
@@ -177,7 +177,7 @@ private struct WideCoursesView: View {
     var body: some View {
         let isPreview = layout == .vertical && !entry.today.hasClasses && !entry.tomorrow.all.isEmpty
         let courses = isPreview ? entry.tomorrow.all : entry.today.remaining
-        let weekday = entry.date.formatted(.dateTime.weekday(.wide))
+        let weekday = entry.date.formatted(.dateTime.weekday(.wide).locale(WidgetLanguage.locale))
         let rowHeight: CGFloat = 24
         let rowSpacing: CGFloat = 4
 
@@ -253,12 +253,12 @@ private struct DoubleDaysView: View {
         _ title: String,
         date: Date,
         courses: [CourseSnapshot],
-        count: String,
+        count: LocalizedStringKey,
         emptyTitle: LocalizedStringKey
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("\(title) \(WidgetDate.courseWidgetLabel(date, calendar: entry.calendar))")
+                Text("\(WidgetLanguage.text(title)) \(WidgetDate.courseWidgetLabel(date, calendar: entry.calendar))")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WidgetColors.courseSecondary)
                     .minimumScaleFactor(0.8)
