@@ -17,6 +17,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
+            android:paddingEnd="24dp"
             android:orientation="horizontal">
 
             <TextView
@@ -137,4 +138,11 @@
             tools:text="期待新学期" />
         <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
     </LinearLayout>
+    <include
+        layout="@layout/widget_cloud_sync_button"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_alignParentEnd="true"
+        android:layout_marginTop="7dp"
+        android:layout_marginEnd="10dp" />
 </RelativeLayout>

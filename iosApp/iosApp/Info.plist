@@ -14,6 +14,10 @@
     <string>$(CHICKEN_SUPABASE_PUBLISHABLE_KEY)</string>
     <key>CFBundleLocalizations</key>
     <array><string>zh-Hans</string><string>zh-Hant</string><string>en</string></array>
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array><string>com.mkinnqijn.chickenday.cloud-refresh</string></array>
+    <key>UIBackgroundModes</key>
+    <array><string>fetch</string></array>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

@@ -40,13 +40,14 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import shiguangschedule.shared.generated.resources.*
 import kotlin.math.abs
 import kotlin.math.sign
 
 @Composable
 internal fun AgendaSwipeRow(
-    id: Long, open: Long?, enabled: Boolean, pinned: Boolean, allowPin: Boolean, onOpen: (Long?) -> Unit,
+    id: Long, open: Long?, enabled: Boolean, pinned: Boolean, deleted: Boolean, allowPin: Boolean, onOpen: (Long?) -> Unit,
     pin: () -> Unit, delete: () -> Unit, content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -105,8 +106,14 @@ internal fun AgendaSwipeRow(
             val scale by animateFloatAsState(if (shown) 1f else .6f, tween(if (shown) 300 else 200, easing = LinearOutSlowInEasing))
             val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(if (shown) 300 else 100, easing = LinearOutSlowInEasing))
             val actionColor = if (side > 0f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-            val label = if (side < 0f) "删除" else if (pinned) "取消置顶" else "置顶"
-            val icon = if (side < 0f) Res.drawable.agenda_trash else if (pinned) Res.drawable.agenda_pin_slash else Res.drawable.agenda_pin
+            val label = stringResource(when {
+                deleted && side < 0f -> Res.string.ios_agenda_permanent_delete_action
+                deleted -> Res.string.ios_agenda_restore
+                side < 0f -> Res.string.ios_agenda_remove
+                pinned -> Res.string.ios_agenda_unpin
+                else -> Res.string.ios_agenda_pin
+            })
+            val icon = if (side < 0f) Res.drawable.agenda_trash else if (deleted) Res.drawable.agenda_arrow_counterclockwise else if (pinned) Res.drawable.agenda_pin_slash else Res.drawable.agenda_pin
             Box(Modifier.align(if (side > 0f) Alignment.CenterStart else Alignment.CenterEnd)
                 .padding(horizontal = 12.dp).size(48.dp).graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
                 .clip(CircleShape).background(actionColor).clickable(enabled = shown && enabled, role = Role.Button) { performAction(side) },

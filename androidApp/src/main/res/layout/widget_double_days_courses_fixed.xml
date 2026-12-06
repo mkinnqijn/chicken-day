@@ -19,6 +19,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="end"
+            android:layout_marginEnd="24dp"
             android:textColor="@color/widget_text_secondary"
             android:textSize="10dp"
             tools:text="第 18 周" />
@@ -248,4 +249,11 @@
             tools:text="愿你的假期充满阳光" />
         <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
     </LinearLayout>
+    <include
+        layout="@layout/widget_cloud_sync_button"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_alignParentEnd="true"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="10dp" />
 </RelativeLayout>

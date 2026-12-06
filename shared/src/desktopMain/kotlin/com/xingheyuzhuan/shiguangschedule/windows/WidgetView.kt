@@ -14,14 +14,54 @@ import com.xingheyuzhuan.shiguangschedule.ui.formatCourseNameForDisplay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.mp.KoinPlatform
+import org.jetbrains.compose.resources.painterResource
+import shiguangschedule.shared.generated.resources.Res
+import shiguangschedule.shared.generated.resources.refresh_24px
 import java.time.*
+import java.time.format.DateTimeFormatter
 
 internal enum class WidgetMode(val title:String) {
     Agenda("今日安排"), Tiny("下一节课"), Compact("紧凑课表"), Vertical("课程列表"), TwoDays("今明两天"), Tasks("待办列表")
 }
 
+internal fun DesktopTodo.widgetCompletionToken(): String? =
+    completedAt?.takeIf { completed }?.let { "$id:$it" }
+
+private const val widgetUndoMinutes = 3L
+private val widgetClock = DateTimeFormatter.ofPattern("HH:mm")
+private val widgetDate = DateTimeFormatter.ofPattern("M/d")
+
+internal data class WidgetTaskMetadata(val range: String?, val time: String?, val location: String?)
+
+private fun DesktopTodo.completionTime(): LocalDateTime? =
+    completedAt?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
+
+private fun DesktopTodo.completedWithinWidgetWindow(now: LocalDateTime): Boolean =
+    completionTime()?.let { it <= now && it > now.minusMinutes(widgetUndoMinutes) } == true
+
+private fun String?.widgetDate() = this?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+private fun String?.widgetTime() = this?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+
+private fun DesktopTodo.scheduleEnd(): LocalDate? = endDate.widgetDate() ?: dueDate.widgetDate()
+
+private fun DesktopTodo.deadlineClock(): LocalTime? = endTime.widgetTime() ?: startTime.widgetTime()
+
+private fun DesktopTodo.isWidgetExpired(day: LocalDate, time: LocalTime): Boolean =
+    scheduleEnd()?.let { end -> end < day || (end == day && deadlineClock()?.let { time > it } == true) } == true
+
+private fun DesktopTodo.widgetGroupDate(day: LocalDate): LocalDate =
+    if (covers(day.toString())) day else LocalDate.parse(dueDate)
+
+private fun widgetDayLabel(date: LocalDate, today: LocalDate): String = when (date) {
+    today -> "今天"
+    today.plusDays(1) -> "明天 ${date.format(widgetDate)}"
+    today.plusDays(2) -> "后天 ${date.format(widgetDate)}"
+    else -> date.format(widgetDate)
+}
+
 internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses:List<WidgetCourse>,
-    tasks:List<DesktopTodo>,options:WidgetPreferences):List<Pair<String,List<DayRow>>> {
+    tasks:List<DesktopTodo>,options:WidgetPreferences, hidden: Set<String> = emptySet()):List<Pair<String,List<DayRow>>> {
     val key=day.toString()
     val tomorrow=day.plusDays(1).toString()
     val active=courses.filterNot {it.isSkipped}.sortedBy {it.startTime}
@@ -32,18 +72,20 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
         val name=if(mode in setOf(WidgetMode.Tiny,WidgetMode.Compact)) c.widgetShortName?.takeIf(String::isNotBlank) ?: formatCourseNameForDisplay(c.name) else c.name
         return DayRow("c-"+c.id.removeSuffix("-"+c.date),name,c.startTime,listOf(c.position,c.teacher).filter(String::isNotBlank).joinToString(" · "))
     }
-    fun task(t:DesktopTodo) = DayRow("t-"+t.id,t.title,t.startTime ?: t.endTime,listOfNotNull(t.location.takeIf(String::isNotBlank),t.group).joinToString(" · "),t)
+    fun task(todo: DesktopTodo): DayRow {
+        val time = todo.startTime.widgetTime()?.format(widgetClock)?.let { start ->
+            todo.endTime.widgetTime()?.let { "$start - ${it.format(widgetClock)}" } ?: start
+        }
+        val range = todo.endDate.widgetDate()?.let { "${todo.dueDate.widgetDate()?.format(widgetDate)} - ${it.format(widgetDate)}" }
+        val metadata = WidgetTaskMetadata(range, time, todo.location.trim().takeIf(String::isNotEmpty))
+        return DayRow("t-${todo.id}", todo.title, todo.startTime, "", todo, metadata)
+    }
     val now = day.atTime(time)
     val visible = tasks.filter { todo ->
-        val completedAt = todo.completedAt?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
-        !todo.deleted && (!todo.completed || completedAt?.isAfter(now.minusMinutes(3)) == true)
+        todo.dueDate.widgetDate() != null && !todo.deleted &&
+            (!todo.completed || (todo.completedWithinWidgetWindow(now) && todo.widgetCompletionToken() !in hidden))
     }
-    fun deadline(todo: DesktopTodo): LocalDateTime? {
-        val end = todo.endDate ?: todo.dueDate ?: return null
-        val at = todo.endTime ?: todo.startTime
-        return runCatching { LocalDate.parse(end).atTime(at?.let(LocalTime::parse) ?: LocalTime.MAX) }.getOrNull()
-    }
-    val chronological = compareBy<DesktopTodo> { it.dueDate }.thenBy { it.startTime }
+    val chronological = compareBy<DesktopTodo> { it.widgetGroupDate(day) }.thenBy { it.startTime }
         .thenBy { it.createdAt }.thenBy { it.id }
     val emptyLabel=if(today.isEmpty()) "今日无课" else "今日课程已结束"
     return when(mode) {
@@ -53,16 +95,23 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
         WidgetMode.Vertical -> listOf((if(remaining.isEmpty())emptyLabel else "今日剩余课程") to remaining.map(::course))
         WidgetMode.TwoDays -> listOf("今天" to remaining.map(::course),"明天" to next.map(::course))
         WidgetMode.Tasks,WidgetMode.Agenda -> buildList {
-            val due=visible.filter {it.covers(key) && deadline(it)?.isBefore(now) != true}.sortedWith(chronological).map(::task)
-            val events=if(mode==WidgetMode.Agenda) due+today.map(::course) else due
-            add("今天" to events.sortedWith(compareBy<DayRow>{ it.time!=null }.thenBy {it.time}))
-            if(options.showOverdue) {
-                val late=visible.filter { deadline(it)?.isBefore(now) == true }
-                    .sortedWith(compareByDescending<DesktopTodo>(::deadline).thenByDescending { it.createdAt }.thenByDescending { it.id }).take(options.overdueLimit)
-                if(late.isNotEmpty()) add("已逾期" to late.map {task(it).copy(time=it.endDate ?: it.dueDate)})
+            if (options.showOverdue) {
+                val late = visible.filter { it.isWidgetExpired(day, time) }
+                    .sortedWith(compareByDescending<DesktopTodo> {
+                        val date = requireNotNull(it.scheduleEnd())
+                        it.deadlineClock()?.let(date::atTime) ?: date.plusDays(1).atStartOfDay()
+                    }.thenByDescending { it.createdAt }.thenByDescending { it.id })
+                    .take(options.overdueLimit)
+                if (late.isNotEmpty()) add("已逾期" to late.map(::task))
             }
-            val upcoming=visible.filter { (it.dueDate ?: "")>key }.sortedWith(chronological)
-            upcoming.groupBy {it.dueDate!!}.forEach { (date,rows)-> add(date to rows.map(::task)) }
+            val upcoming = visible.filterNot { it.isWidgetExpired(day, time) }.sortedWith(chronological)
+                .groupBy { it.widgetGroupDate(day) }
+            val due = upcoming[day].orEmpty().map(::task)
+            val events = if (mode == WidgetMode.Agenda) due + today.map(::course) else due
+            add(widgetDayLabel(day, day) to events.sortedWith(compareBy<DayRow> { it.time != null }.thenBy { it.time }))
+            upcoming.filterKeys { it > day }.forEach { (date, rows) ->
+                add(widgetDayLabel(date, day) to rows.map(::task))
+            }
         }
     }
 }
@@ -74,9 +123,25 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
     val todos by cloud.todos.snapshot.collectAsState()
     val rev by WindowsPrefs.changes.collectAsState()
     val mode=remember(rev){WidgetMode.entries.firstOrNull {it.name==WindowsPrefs.get("widget.mode","Agenda")} ?: WidgetMode.Agenda}
-    var time by remember {mutableStateOf(LocalTime.now())}
-    LaunchedEffect(day){while(true){time=LocalTime.now();delay(30_000)}}
-    val sections=remember(mode,day,time,courses,todos,rev){widgetSections(mode,day,time,courses,todos.visibleTodos(),WidgetOptions.widgetPreferences())}
+    var time by remember { mutableStateOf(LocalTime.now()) }
+    LaunchedEffect(day, todos) {
+        while (true) {
+            val now = LocalDateTime.now()
+            time = now.toLocalTime()
+            val transition = todos.visibleTodos().asSequence().mapNotNull { todo ->
+                if (todo.completed) todo.completionTime()?.plusMinutes(widgetUndoMinutes)
+                else todo.scheduleEnd()?.takeIf { it == day }?.let { date ->
+                    todo.deadlineClock()?.let(date::atTime)?.plusNanos(1)
+                }
+            }.filter { it > now }.minOrNull()
+            val wait = transition?.let { Duration.between(now, it).toMillis() + 1 } ?: 15_000L
+            delay(wait.coerceIn(1L, 15_000L))
+        }
+    }
+    val hidden = remember(rev) { WindowsPrefs.get("widget.hidden-completions", "").lineSequence().toSet() }
+    val sections = remember(mode, day, time, courses, todos, rev) {
+        widgetSections(mode, day, LocalTime.now(), courses, todos.visibleTodos(), WidgetOptions.widgetPreferences(), hidden)
+    }
     var menu by remember {mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     Column(Modifier.fillMaxSize().padding(10.dp)) {
@@ -91,15 +156,39 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
                     DropdownMenuItem(text={Text(it.title)},onClick={WindowsPrefs.put("widget.mode",it.name);menu=false})
                 } }
             }
+            IconButton(onClick = cloud::requestSync, modifier = Modifier.size(32.dp)) {
+                Icon(painterResource(Res.drawable.refresh_24px), contentDescription = "云端同步",
+                    modifier = Modifier.size(20.dp))
+            }
             TextButton(add,contentPadding=PaddingValues(3.dp)){Text("＋ 新增")}
         }
         LazyColumn(verticalArrangement=Arrangement.spacedBy(4.dp)) {
             sections.forEach {(title,rows)->
-                item { Text(title,style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(top=6.dp)) }
+                item {
+                    Text(title, style = MaterialTheme.typography.labelMedium,
+                        color = if (title == "已逾期") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp))
+                }
                 if(rows.isEmpty() && !title.contains("无课") && !title.contains("结束")) item {Text("没有安排",style=MaterialTheme.typography.bodySmall)}
-                items(rows,key={ row -> title + "/" + row.key }){ row -> DayItem(row,true,{open(row.key)}){ t->
-                    scope.launch { cloud.exclusive { cloud.todos.complete(t.id,!t.completed);cloud.afterTodoEdit() } }
-                } }
+                items(rows, key = { row -> "$title/${row.key}" }) { row ->
+                    DayItem(row, true, { open(row.key) }, hideCompleted = { todo ->
+                        todo.widgetCompletionToken()?.let { token ->
+                            val now = LocalDateTime.now()
+                            val live = todos.visibleTodos().filter { it.completedWithinWidgetWindow(now) }
+                                .mapNotNull(DesktopTodo::widgetCompletionToken).toSet()
+                            if (token in live) {
+                                WindowsPrefs.put("widget.hidden-completions", ((hidden intersect live) + token).joinToString("\n"))
+                            }
+                        }
+                    }) { todo ->
+                        scope.launch {
+                            cloud.exclusive {
+                                cloud.todos.complete(todo.id, !todo.completed, todo.widgetCompletionToken())
+                                cloud.afterTodoEdit()
+                            }
+                        }
+                    }
+                }
             }
         }
     }

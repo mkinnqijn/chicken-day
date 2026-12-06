@@ -5,14 +5,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
@@ -49,8 +48,34 @@ import java.time.*
 import java.util.Locale
 import javax.swing.Timer
 
-private val tabs = linkedMapOf(Destination.DayPlan to "日程首页", Destination.CourseSchedule to "课程表",
-    Destination.TodaySchedule to "一日安排", Destination.Settings to "设置")
+internal val windowsTabs = linkedMapOf(
+    Destination.TodaySchedule to "日程", Destination.CourseSchedule to "课程表",
+    Destination.DayPlan to "总览", Destination.Settings to "设置"
+)
+private val tabKeys = listOf(Key.One, Key.Two, Key.Three, Key.Four)
+internal fun windowsTabForKey(key: Key): Destination? =
+    windowsTabs.keys.elementAtOrNull(tabKeys.indexOf(key))
+
+internal fun windowsStartupPage(setting: String?) =
+    if (setting == StartScreen.COURSE_SCHEDULE.value) Destination.CourseSchedule else Destination.TodaySchedule
+
+internal fun windowsRowDestination(key: String): Destination? = when {
+    key.startsWith("t-") && key.drop(2).toLongOrNull()?.let { it > 0 } == true -> Destination.TodaySchedule
+    key.startsWith("c-") && key.length > 2 -> Destination.AddEditCourse(key.drop(2))
+    else -> null
+}
+
+internal fun windowsWindowShortcut(
+    event: KeyEvent, add: () -> Unit, search: () -> Unit, select: (Destination) -> Unit
+): Boolean {
+    if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return false
+    when (event.key) {
+        Key.N -> add()
+        Key.F -> search()
+        else -> select(windowsTabForKey(event.key) ?: return false)
+    }
+    return true
+}
 
 fun runWindows(args: Array<String>) {
     val command = args.firstOrNull() ?: "open"
@@ -68,10 +93,14 @@ fun runWindows(args: Array<String>) {
         val iconUrl = requireNotNull(WindowsPrefs::class.java.getResource("/chicken.png"))
         val logo = Image.makeFromEncoded(iconUrl.readBytes()).toComposeImageBitmap()
         application {
+            DisposableEffect(cloud) {
+                val events = WindowsSyncEvents(cloud::setAwake, cloud::requestSync)
+                onDispose { events.close() }
+            }
             val appSettings by remember { koin.get<AppSettingsRepository>().getAppSettings() }.collectAsState(AppSettingsModel())
             val prefVersion by WindowsPrefs.changes.collectAsState()
             val scope = rememberCoroutineScope()
-            val stack = remember { mutableStateListOf<Destination>(Destination.DayPlan) }
+            val stack = remember { mutableStateListOf<Destination>(Destination.TodaySchedule) }
             fun go(target: Destination) {
                 if (target.isMainScreen) stack.clear()
                 if (stack.lastOrNull()!=target) stack.add(target)
@@ -89,32 +118,41 @@ fun runWindows(args: Array<String>) {
             var newTask by remember { mutableStateOf(false) }
             var newDate by remember { mutableStateOf<String?>(null) }
             var taskId by remember { mutableStateOf<Long?>(null) }
-            var searchSignal by remember { mutableLongStateOf(0L) }
-            var searchBox by remember { mutableStateOf(false) }
-            var query by remember { mutableStateOf("") }
+            var searchRequested by remember { mutableStateOf(false) }
             var file by remember { mutableStateOf<File?>(null) }
             var bring by remember { mutableIntStateOf(0) }
             var options by remember { mutableStateOf(false) }
             var mainWindow: Frame? by remember { mutableStateOf(null) }
             val quit = { mainWindow?.let { NativeWindow.save(it,"main") }; exitApplication() }
             fun show() { visible = true; bring++ }
-            fun openRow(key:String) {
+            fun openRow(key: String, fromOverview: Boolean = false) {
+                val target = windowsRowDestination(key) ?: return
                 show()
-                if (key.startsWith("t-")) { go(Destination.TodaySchedule); taskId = key.drop(2).toLongOrNull() }
-                if (key.startsWith("c-")) go(Destination.AddEditCourse(key.drop(2)))
+                if (target == Destination.TodaySchedule) {
+                    if (fromOverview && stack.last() == Destination.DayPlan) stack.add(target)
+                    else go(target)
+                    taskId = key.drop(2).toLong()
+                } else go(target)
             }
-            fun add() { newDate=if(stack.lastOrNull()==Destination.DayPlan) day.toString() else LocalDate.now().toString(); show(); go(Destination.TodaySchedule); newTask=true }
+            fun add(date: LocalDate) {
+                newDate = date.toString()
+                show()
+                go(Destination.TodaySchedule)
+                newTask = true
+            }
+            fun addFromPage() = add(if (stack.last() == Destination.DayPlan) day else today)
             fun search() {
-                if(stack.lastOrNull()==Destination.DayPlan) searchBox=true
-                else { go(Destination.TodaySchedule); searchSignal++ }
+                show()
+                go(Destination.TodaySchedule)
+                searchRequested = true
             }
             val dispatch: (String)->Unit = { value ->
                 when(value) {
                     "open" -> show()
                     "--tray" -> Unit
                     "toggle" -> if(visible) visible=false else show()
-                    "today" -> { show(); go(Destination.DayPlan); day=LocalDate.now() }
-                    "add" -> add()
+                    "today" -> { show(); go(Destination.TodaySchedule) }
+                    "add" -> add(LocalDate.now())
                     "widget" -> showWidget(!widget)
                     "pause" -> WindowsPrefs.putBoolean("paused",!WindowsPrefs.getBoolean("paused",false))
                     "quit" -> quit()
@@ -141,7 +179,7 @@ fun runWindows(args: Array<String>) {
                 if(command=="open" || command=="--tray") {
                     val stored = koin.get<androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>>(
                         org.koin.core.qualifier.named("AppSettings")).data.first()[AppSettingsModel.KEY_START_SCREEN]
-                    if(stored!=null) go(if(stored==StartScreen.COURSE_SCHEDULE.value) Destination.CourseSchedule else Destination.TodaySchedule)
+                    go(windowsStartupPage(stored))
                 }
                 if (command !in setOf("open","--tray")) currentDispatch(command)
                 for (cmd in commands) currentDispatch(cmd)
@@ -173,13 +211,9 @@ fun runWindows(args: Array<String>) {
             val state= rememberWindowState(width=1120.dp,height=740.dp)
             Window(onCloseRequest={ if(trayAvailable && WindowsPrefs.getBoolean("close.tray",true)) { mainWindow?.let { NativeWindow.save(it,"main") }; visible=false } else quit() },
                 state=state,title="鸡的一日",icon=BitmapPainter(logo),visible=visible,onPreviewKeyEvent={ event ->
-                    if(event.type!=KeyEventType.KeyDown) false
-                    else if(event.isCtrlPressed) when(event.key) {
-                        Key.N -> {add();true}; Key.F -> {search();true}
-                        Key.One,Key.Two,Key.Three,Key.Four -> {go(tabs.keys.elementAt(listOf(Key.One,Key.Two,Key.Three,Key.Four).indexOf(event.key)));true}
-                        else -> false
-                    } else if(event.key==Key.Escape && (searchBox || stack.size>1)) {
-                        if(searchBox){searchBox=false;query=""} else stack.removeAt(stack.lastIndex)
+                    if (windowsWindowShortcut(event, ::addFromPage, ::search, ::go)) true
+                    else if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && stack.size > 1) {
+                        stack.removeAt(stack.lastIndex)
                         true
                     } else false
                 }) {
@@ -188,8 +222,8 @@ fun runWindows(args: Array<String>) {
                     mainWindow=frame
                     frame.minimumSize=Dimension(620,450)
                     NativeWindow.restore(frame,"main")
-                    val cleanup = trackWindow(frame,"main") { picked->file=picked }
-                    onDispose {cleanup()}
+                    val cleanup = trackWindow(frame, "main", cloud::requestSync) { picked -> file = picked }
+                    onDispose { cleanup() }
                 }
                 LaunchedEffect(bring) { if(visible) { frame.extendedState=frame.extendedState and Frame.ICONIFIED.inv(); frame.toFront();frame.requestFocus() } }
                 ShiguangScheduleTheme(scheme,dark) {
@@ -204,7 +238,7 @@ fun runWindows(args: Array<String>) {
                                         androidx.compose.foundation.Image(logo,"鸡的一日",Modifier.size(if(narrow) 28.dp else 40.dp))
                                         Text("鸡的一日",fontWeight=FontWeight.Bold,fontSize=if(narrow) 15.sp else 21.sp)
                                     }
-                                    tabs.entries.forEachIndexed { i,(page,label) ->
+                                    windowsTabs.entries.forEachIndexed { i,(page,label) ->
                                         Surface(Modifier.fillMaxWidth().clickable { go(page) },shape=RoundedCornerShape(10.dp),
                                             color=if(page==stack.first()) scheme.primary.copy(alpha=.14f) else scheme.surface) {
                                             Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -221,18 +255,14 @@ fun runWindows(args: Array<String>) {
                                     Row(Modifier.fillMaxWidth().background(scheme.surface).padding(horizontal=14.dp,vertical=5.dp),
                                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                         if(stack.size>1) TextButton({stack.removeAt(stack.lastIndex)}) { Text("‹ 返回") }
-                                        Text(tabs[stack.first()] ?: "鸡的一日",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=19.sp)
+                                        Text(windowsTabs[stack.first()] ?: "鸡的一日",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=19.sp)
                                         TextButton({search()}) { Text("搜索") }
-                                        Button({add()}) { Text("＋ 新增事项") }
+                                        Button(::addFromPage) { Text("＋ 新增事项") }
                                     }
-                                    if(searchBox && dest==Destination.DayPlan) {
-                                        val focus=remember { FocusRequester() }
-                                        OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(horizontal=16.dp).focusRequester(focus),singleLine=true,
-                                            placeholder={Text("搜索当天的标题、地点或分组")},trailingIcon={TextButton({searchBox=false;query=""}){Text("关闭")}})
-                                        LaunchedEffect(Unit){focus.requestFocus()}
-                                    }
-                                    DesktopPage(dest, cloud, day, {day=it}, query, ::openRow, ::add, ::go,
-                                        { if(stack.size>1)stack.removeAt(stack.lastIndex) },newTask,newDate,{newTask=false},taskId,{taskId=null},searchSignal,{options=true})
+                                    DesktopPage(dest, cloud, day, { day = it }, "", { openRow(it, fromOverview = true) },
+                                        ::addFromPage, ::go, { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                                        newTask, newDate, { newTask = false }, taskId, { taskId = null },
+                                        if (searchRequested) 1L else 0L, { options = true }, { searchRequested = false })
                                 }
                             }
                         }
@@ -244,9 +274,9 @@ fun runWindows(args: Array<String>) {
             if(widget) Window(onCloseRequest={showWidget(false)},title="今日安排 · 鸡的一日",icon=BitmapPainter(logo),
                 state=rememberWindowState(width=360.dp,height=450.dp),alwaysOnTop=WindowsPrefs.getBoolean("widget.top",false)) {
                 DisposableEffect(window) { window.minimumSize=Dimension(260,200); NativeWindow.restore(window,"widget")
-                    val cleanup=trackWindow(window,"widget"){ file=it;show() };onDispose { cleanup() } }
+                    val cleanup=trackWindow(window, "widget", cloud::requestSync) { file=it;show() };onDispose { cleanup() } }
                 ShiguangScheduleTheme(scheme,dark) {
-                    Surface { WidgetView(cloud,today,::openRow,::add) }
+                    Surface { WidgetView(cloud,today,{ openRow(it) },{ add(today) }) }
                 }
             }
         }
@@ -255,31 +285,34 @@ fun runWindows(args: Array<String>) {
 
 @Composable internal fun DesktopPage(dest: Destination,cloud:DesktopCloudSync,day:LocalDate,setDay:(LocalDate)->Unit,
     query:String,open:(String)->Unit,add:()->Unit,go:(Destination)->Unit,back:()->Unit,newTask:Boolean,newDate:String?,
-    added:()->Unit,id:Long?,opened:()->Unit,searchSignal:Long,options:()->Unit) {
+    added:()->Unit,id:Long?,opened:()->Unit,searchSignal:Long,options:()->Unit, onSearchOpened: () -> Unit = {}) {
     val host = LocalViewModelStoreOwner.current
     val root = host ?: remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
     DisposableEffect(root) { onDispose { if (host == null) root.viewModelStore.clear() } }
+    val overviewState = rememberSaveableStateHolder()
     key(dest) {
         val child=remember { object : ViewModelStoreOwner { override val viewModelStore=ViewModelStore() } }
         DisposableEffect(child) { onDispose { child.viewModelStore.clear() } }
         CompositionLocalProvider(LocalViewModelStoreOwner provides child) {
             ScreenContent(dest,go,back,root,{},agenda={
                 DesktopAgendaScreen(cloud,{},requestedTodoId=id,onRequestedTodoOpened=opened,addRequested=newTask,requestedDate=newDate,
-                    onAddOpened=added,searchRequested=searchSignal)
-            },overview={DayOverview(cloud,day,setDay,query,open,add)},todoSettings={
+                    onAddOpened=added,searchRequested=searchSignal, onSearchOpened=onSearchOpened)
+            },overview={
+                overviewState.SaveableStateProvider("overview") { DayOverview(cloud,day,setDay,query,open,add) }
+            },todoSettings={
                 Column {
                     TextButton(options){Text("Windows 桌面与同步配置")}
                     val status by cloud.status.collectAsState()
+                    val lastSuccess by cloud.lastSuccess.collectAsState()
                     CloudSettings(cloud.account,status,cloud::syncNow,cloud::logout,{cloud.backupAvailable},
                         {com.xingheyuzhuan.shiguangschedule.tool.exportCopy(cloud.backupPath.toString())},{ bytes ->
                             val f=dataRoot.resolve("cache/conflicts.json");atomicWrite(f){Files.write(it,bytes)}
                             com.xingheyuzhuan.shiguangschedule.tool.exportCopy(f.toString())
-                        })
-                    val failure by cloud.failure.collectAsState()
-                    if(status==CloudStatus.Failed && failure!=null) Text(failure.orEmpty(),color=MaterialTheme.colorScheme.error)
+                        }, lastSuccess = lastSuccess)
                     DesktopAgendaSettings(cloud)
                 }
-            },settingsSwitch={checked,change->ChickenDaySettingsToggle(checked,change)})
+            },settingsSwitch={checked,change->ChickenDaySettingsToggle(checked,change)},
+                calendarIcsPath=dataRoot.resolve("课程表.ics").toString())
         }
     }
 }
@@ -295,10 +328,14 @@ internal fun makeTray(url:java.net.URL,handle:(String)->Unit):TrayIcon {
     }
 }
 
-private fun trackWindow(frame:Frame,key:String,pick:(File)->Unit):()->Unit {
+private fun trackWindow(frame:Frame,key:String,onForeground:()->Unit,pick:(File)->Unit):()->Unit {
     val timer=Timer(380){if(frame.isShowing) NativeWindow.save(frame,key)}.apply {isRepeats=false}
     val listener=object:ComponentAdapter(){override fun componentMoved(e:ComponentEvent){timer.restart()};override fun componentResized(e:ComponentEvent){timer.restart()}}
     frame.addComponentListener(listener)
+    val focus = object : java.awt.event.WindowAdapter() {
+        override fun windowGainedFocus(event: java.awt.event.WindowEvent) = onForeground()
+    }
+    frame.addWindowFocusListener(focus)
     val drop=DropTarget(frame,DnDConstants.ACTION_COPY,object:DropTargetAdapter(){
         override fun drop(event:DropTargetDropEvent) {
             if(!event.isDataFlavorSupported(DataFlavor.javaFileListFlavor)){event.rejectDrop();return}
@@ -308,5 +345,10 @@ private fun trackWindow(frame:Frame,key:String,pick:(File)->Unit):()->Unit {
             if(file?.isFile==true)EventQueue.invokeLater { pick(file) }
         }
     },true)
-    return {timer.stop();frame.removeComponentListener(listener);drop.isActive=false}
+    return {
+        timer.stop()
+        frame.removeWindowFocusListener(focus)
+        frame.removeComponentListener(listener)
+        drop.isActive = false
+    }
 }

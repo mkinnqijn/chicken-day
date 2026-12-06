@@ -12,6 +12,11 @@ import kotlinx.serialization.json.longOrNull
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
+internal data class DesktopBackupPreview(
+    val titles: List<String>, val total: Int, val duplicates: Int,
+    val groups: Int, val children: Int, val rules: Int
+)
+
 internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
     suspend fun export(): ByteArray = store.transaction { database ->
         val values = sections.entries.associate { (name, table) ->
@@ -31,15 +36,23 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
         ))).encodeToByteArray()
     }
 
-    suspend fun restore(bytes: ByteArray): Int {
-        require(bytes.size <= 32 * 1024 * 1024)
-        val root = syncJson.parseToJsonElement(bytes.decodeToString()).jsonObject
-        val version = (root["schemaVersion"] as? JsonPrimitive)?.longOrNull ?: 1
-        require(version in 1L..8L && root["todos"] is JsonArray)
-        val groups = root.rows("groups")
-        val rules = root.rows("repeatRules")
-        val tasks = root.rows("todos")
-        val children = root.rows("subTodos")
+    suspend fun preview(bytes: ByteArray): DesktopBackupPreview {
+        val (groups, rules, tasks, children) = parse(bytes)
+        val known = store.transaction { database ->
+            database.query("SELECT title,dueDate,endDate,creationDateTime FROM todo_items").groupingBy { it.fingerprint() }.eachCount()
+        }.toMutableMap()
+        val duplicates = tasks.count { row ->
+            val key = row.fingerprint()
+            val remaining = known[key] ?: 0
+            if (remaining > 0) known[key] = remaining - 1
+            remaining > 0
+        }
+        return DesktopBackupPreview(tasks.take(10).map { it.getValue("title") as String }, tasks.size, duplicates,
+            groups.size, children.size, rules.size)
+    }
+
+    suspend fun restore(bytes: ByteArray, skipDuplicates: Boolean = true): Int {
+        val (groups, rules, tasks, children) = parse(bytes)
         val inserted = store.transaction { database ->
             val existingTodos = database.query("SELECT id,title,dueDate,endDate,creationDateTime,repeatRuleId,seriesId FROM todo_items")
             val known = existingTodos.groupBy { it.fingerprint() }.mapValues { (_, rows) -> ArrayDeque(rows) }
@@ -59,7 +72,7 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
             val mappedTasks = mutableMapOf<Long, Long>()
             // Resolve all matching occurrences first. A newer export can contain new occurrences
             // before or after an existing row, but every one belongs to the same local series.
-            for (row in tasks) {
+            for (row in tasks.takeIf { skipDuplicates }.orEmpty()) {
                 val match = known[row.fingerprint()]?.removeFirstOrNull() ?: continue
                 mappedTasks[row.longId()] = match.getValue("id") as Long
                 val oldRule = row["repeatRuleId"] as? String
@@ -69,6 +82,7 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
                 if (oldRule != null && localRule != null) newRuleIds.putIfAbsent(oldRule, localRule)
                 if (oldSeries != null && localSeries != null) newSeriesIds.putIfAbsent(oldSeries, localSeries)
             }
+            val sourceSeries = rules.mapNotNull { it["seriesId"] as? String }.toSet()
             val newTasks = mutableSetOf<Long>()
             val parents = mutableMapOf<Long, Long>()
             for (row in tasks) {
@@ -89,11 +103,14 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
                     }
                     id to series
                 }
+                val series = attachedRule?.second ?: (row["seriesId"] as? String)
+                    ?.takeIf { it in sourceSeries && row["occurrenceDate"] is String }
+                    ?.let { old -> newSeriesIds.getOrPut(old) { Uuid.random().toString() } }
                 val newId = database.insert("todo_items", row - "id" + mapOf(
                     "isCompleted" to (row["isCompleted"] ?: 0L), "isPinned" to (row["isPinned"] ?: 0L),
                     "flag" to (row["flag"] ?: 0L), "notes" to (row["notes"] ?: ""), "location" to (row["location"] ?: ""),
                     "groupId" to (row["groupId"] as? Long)?.let(mappedGroups::get), "repeatRuleId" to attachedRule?.first,
-                    "seriesId" to attachedRule?.second, "occurrenceDate" to row["occurrenceDate"].takeIf { attachedRule != null },
+                    "seriesId" to series, "occurrenceDate" to row["occurrenceDate"].takeIf { series != null },
                     "generatedFromTodoId" to null, "reminderPersistent" to (row["reminderPersistent"] ?: 0L),
                     "reminderStrong" to (row["reminderStrong"] ?: 0L)
                 ))
@@ -116,6 +133,25 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
         }
         store.refresh()
         return inserted
+    }
+
+    private data class BackupRows(
+        val groups: List<Map<String, Any?>>, val rules: List<Map<String, Any?>>,
+        val tasks: List<Map<String, Any?>>, val children: List<Map<String, Any?>>
+    )
+
+    private fun parse(bytes: ByteArray): BackupRows {
+        require(bytes.size <= 32 * 1024 * 1024)
+        val root = syncJson.parseToJsonElement(bytes.decodeToString()).jsonObject
+        val version = (root["schemaVersion"] as? JsonPrimitive)?.longOrNull ?: 1
+        require(version in 1L..8L && root["todos"] is JsonArray)
+        val groups = root.rows("groups")
+        val rules = root.rows("repeatRules")
+        val tasks = root.rows("todos")
+        val children = root.rows("subTodos")
+        require(tasks.all { !(it["title"] as? String).isNullOrBlank() && it["creationDateTime"] is String })
+        require(tasks.map { it.longId() }.distinct().size == tasks.size)
+        return BackupRows(groups, rules, tasks, children)
     }
 
     private fun JsonObject.rows(key: String): List<Map<String, Any?>> =

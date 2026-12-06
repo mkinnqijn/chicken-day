@@ -9,15 +9,21 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.awt.Desktop
 
-internal class DesktopAgendaCalendarExporter {
+internal data class DesktopCalendarExport(val file: java.nio.file.Path, val count: Int, val opened: Boolean)
+
+internal class DesktopAgendaCalendarExporter(
+    private val directory: java.nio.file.Path = dataRoot,
+    private val openFile: (java.nio.file.Path) -> Unit = { Desktop.getDesktop().open(it.toFile()) }
+) {
     val automatic get() = WindowsPrefs.getBoolean("calendar.auto", false)
-    fun setAutomatic(enabled: Boolean): Boolean { WindowsPrefs.putBoolean("calendar.auto", enabled); return true }
+    fun setAutomatic(enabled: Boolean) { WindowsPrefs.putBoolean("calendar.auto", enabled) }
     fun refresh(rows: List<DesktopTodo>) { if (automatic) write(rows, "日程.ics") }
-    fun send(rows: List<DesktopTodo>): Int? {
-        val dated = rows.filter { it.dueDate != null }
-        if (dated.isEmpty()) return 0
+    fun send(rows: List<DesktopTodo>): DesktopCalendarExport? {
+        val dated = rows.filter { !it.deleted && it.dueDate != null }
+        if (dated.isEmpty()) return null
         val file = write(dated, "选中日程.ics")
-        return if (runCatching { Desktop.getDesktop().open(file.toFile()) }.isSuccess) dated.size else null
+        val opened = runCatching { openFile(file) }.isSuccess
+        return DesktopCalendarExport(file, dated.size, opened)
     }
     private fun write(rows: List<DesktopTodo>, name: String): java.nio.file.Path {
         fun escape(value: String) = value.replace("\\", "\\\\").replace("\r","").replace("\n","\\n").replace(",","\\,").replace(";","\\;")
@@ -35,11 +41,12 @@ internal class DesktopAgendaCalendarExporter {
             } else {
                 fun stamp(d: LocalDate, t: String) = dayText(d) + "T" + java.time.LocalTime.parse(t).format(DateTimeFormatter.ofPattern("HHmmss"))
                 lines += "DTSTART:${stamp(day,start)}"
-                row.endTime?.let { lines += "DTEND:${stamp(LocalDate.parse(row.endDate ?: row.dueDate),it)}" }
+                val endTime = row.endTime ?: start.takeIf { row.endDate != null }
+                endTime?.let { lines += "DTEND:${stamp(LocalDate.parse(row.endDate ?: row.dueDate), it)}" }
             }
             lines += "END:VEVENT"
         }
         lines += "END:VCALENDAR"
-        return dataRoot.resolve(name).also { path -> atomicWrite(path) { Files.writeString(it,lines.joinToString("\r\n",postfix="\r\n")) } }
+        return directory.resolve(name).also { path -> atomicWrite(path) { Files.writeString(it,lines.joinToString("\r\n",postfix="\r\n")) } }
     }
 }

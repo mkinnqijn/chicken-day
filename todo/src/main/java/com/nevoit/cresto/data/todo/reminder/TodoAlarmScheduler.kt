@@ -27,6 +27,7 @@ class TodoAlarmScheduler(
             .toInstant()
             .toEpochMilli()
 
+        // The same PendingIntent replaces a previously scheduled trigger, including after an upgrade.
         scheduleAt(todo, triggerAtMillis)
     }
 

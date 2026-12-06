@@ -41,7 +41,7 @@ internal object Reminders {
         when(reminder.mode) {
             "BeforeStart" -> start.atTime(LocalTime.parse(todo.startTime ?: return null)).atZone(zone).toInstant()
                 .minusSeconds(60 * (reminder.offsetMinutes ?: 0).coerceIn(0,525600))
-            "BeforeDueDate" -> start.minusDays((reminder.dayOffset ?: 0).coerceIn(0,366))
+            "BeforeDueDate" -> (todo.endDate?.let(LocalDate::parse) ?: start).minusDays((reminder.dayOffset ?: 0).coerceIn(0,366))
                 .atTime(LocalTime.parse(reminder.time ?: "09:00")).atZone(zone).toInstant()
             else -> null
         }
@@ -55,7 +55,7 @@ internal object Reminders {
             val effective = snooze?.takeIf { it > now } ?: at ?: return
             if (effective > now) rows += Reminder(target,title,body,effective,options?.persistent == true,options?.strong == true)
         }
-        todos.filter { !it.completed && !it.deleted }.forEach { add("todo/${it.id}",it.title,it.location.ifBlank { it.notes.ifBlank { "待办提醒" } },todoTime(it,zone),it.draft.reminder) }
+        todos.filter { !it.completed && !it.deleted && it.draft.reminder != null }.forEach { add("todo/${it.id}",it.title,it.location.ifBlank { it.notes.ifBlank { "待办提醒" } },todoTime(it,zone),it.draft.reminder) }
         if (settings.reminderEnabled) courses.filterNot { it.isSkipped }.forEach {
             val time = runCatching { LocalDateTime.parse(it.date+"T"+it.startTime).atZone(zone).toInstant().minusSeconds(60L*settings.remindBeforeMinutes) }.getOrNull()
             add("course/"+it.id,it.name,listOf(it.startTime,it.position).filter(String::isNotBlank).joinToString(" · "),time)

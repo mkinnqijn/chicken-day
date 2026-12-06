@@ -18,7 +18,7 @@
 
 - 记录以 `(kind, id)` 标识。课程沿用已有 UUID，旧字符串及复合主键按固定命名空间计算 UUIDv5。待办的本地整数主键通过映射表关联 UUID；同一系列与日期的新增待办实例使用确定性 UUID。
 - `chicken_sync_push` 接收 `p_device`、`p_batch`、`p_changes`。记录携带 `base_version` 和完整 `body`，`body: null` 表示删除。写入按账户加锁，整批校验版本，通过后更新记录并追加日志，`p_batch` 使传输重试幂等。每个账户有单独的连续游标。
-- `chicken_sync_pull` 接收上次确认的游标和页大小，返回按游标排序的历史。Realtime 订阅该账户的游标变化，恢复联网、前台定时和 Android WorkManager 也会触发补拉。
+- `chicken_sync_pull` 接收上次确认的游标和页大小，返回按游标排序的历史。Realtime 订阅该账户的游标变化，恢复联网、启动、进入前台、本地修改及后台调度都会触发双向同步。
 - 首次合并保留两端不同标识的记录。对同一标识使用三方合并，不同字段的并发编辑合入同一条记录；同字段冲突保留已经提交的值作为当前值，同时把本地、云端和基准版本写入冲突历史。删除与旧编辑冲突时保留墓碑和原始编辑。独立设备创建的同名待办分组会保留为不同分组。
 - 发生冲突后，登录用户可以在同步页面选择「导出冲突原始版本」，下载本账号的冲突记录 JSON。
 - 同步计划和每批进度先持久化，再提交和更新本地数据库。课程与待办分别入库，进程中断后按同一计划重放。全量备份文件独立于同步日志，可以单独恢复。
@@ -35,11 +35,22 @@ Windows 复用 `CloudTransport`、`SyncEngine`、`LocalSyncStore`、`SyncCheckpo
 4. Android 验收以两套隔离的本地数据和两个邮箱账号进行。先通过注册、邮件验证码、登录、重设密码和单设备退出，再验证两台设备使用同一账号执行首次合并、飞行模式编辑与删除、恢复联网、待办完成、壁纸切换及两个小组件更新。用另一个账号校验数据和文件隔离。最后导出首次同步前的备份并在新设备验证恢复。
 5. iOS 和 Windows 也可连接同一个测试项目。iOS 在模拟器验证界面与快照逻辑，在有 App Group 授权的设备上验证 WidgetKit。Windows 验证 AppData 隔离、离线恢复和桌面小组件刷新。
 
-iOS 工程在 `iosApp/iosApp.xcodeproj`。构建时在 Xcode Build Settings 或 `xcodebuild` 命令行设置 `CHICKEN_SUPABASE_URL` 和 `CHICKEN_SUPABASE_PUBLISHABLE_KEY`。App 和 WidgetKit 扩展需要同一 App Group `group.com.mkinnqijn.chickenday`。iOS 在前台、从后台恢复以及收到 Realtime 通知时补拉。系统挂起后由下次进入前台补拉。
+iOS 工程在 `iosApp/iosApp.xcodeproj`。构建时在 Xcode Build Settings 或 `xcodebuild` 命令行设置 `CHICKEN_SUPABASE_URL` 和 `CHICKEN_SUPABASE_PUBLISHABLE_KEY`。App 和 WidgetKit 扩展需要同一 App Group `group.com.mkinnqijn.chickenday`。iOS 在应用启动或进入前台时同步，并订阅 Realtime。后台由 iOS 决定实际执行时间。
 
 iOS 日程使用独立界面和 SQLite 数据库，沿用 Android v32 数据契约。支持分组、搜索、排序、多选、重复规则、子待办、软删除与恢复。完成触发的每日重复只显示下一条未完成实例，已有先前和未来实例仍参与增量同步。总览按选中日期合并课程和待办，课程卡可进入课程编辑。日程的系统日历与通知使用 iOS 权限。图片由 Apple Vision 在本机提取文字，用户确认日期、时间及标题后再保存。
 
 待办小组件读取 App Group 的快照，显示今天与后续到期事项，可选择显示逾期事项。点击待办进入主应用对应条目。小组件的刷新频率由 WidgetKit 调度。
+
+## 同步触发
+
+启动、进入前台、本地课表或待办发生变化、网络恢复及收到 Realtime 通知时，应用请求一次双向同步。同一设备串行执行。同步过程中收到的请求合并到下一轮。成功后刷新页面和小组件，并在「云端同步」显示本机上次成功时间。失败时保留该时间，并显示失败原因。
+
+| 平台 | 后台调度与小组件 |
+| --- | --- |
+| Android | WorkManager 周期任务使用系统允许的最短周期 15 分钟，受联网和系统电量策略约束。课表和待办小组件的同步图标提交联网后可执行的任务。 |
+| iOS | 通过 BGAppRefresh 请求最早 10 分钟后执行，实际由 iOS 调度。课表小组件在中、大尺寸通过同步图标打开应用并请求双向同步，小尺寸通过整块点按触发同步。待办小组件在支持多个链接的系统上提供独立的同步图标。iOS 16 的小尺寸待办小组件整块点按进入新增。 |
+| Windows | 应用或托盘驻留时以 10 分钟为后台目标。睡眠通知暂停调度，唤醒通知立即请求同步。所有桌面小组件视图都有同步图标。 |
+
 
 ## 备份与故障回滚
 

@@ -25,7 +25,7 @@ struct WidgetSnapshotTests {
           {"id":2,"title":"Due earlier","dueDate":"2026-11-30","endDate":"2026-11-30","endTime":"08:30","completed":false},
           {"id":3,"title":"Spanning","dueDate":"2026-11-29","endDate":"2026-12-02","completed":false},
           {"id":4,"title":"Tomorrow","dueDate":"2026-12-01","endDate":"2026-12-01","completed":false},
-          {"id":5,"title":"Recently done","dueDate":"2026-11-30","endDate":"2026-11-30","completed":true,"completedAt":"2026-11-30T08:58"},
+          {"id":5,"title":"Recently done","dueDate":"2026-11-30","endDate":"2026-11-30","completed":true,"completedAt":"2026-11-30T08:58","location":"Library"},
           {"id":6,"title":"Earlier completion","dueDate":"2026-11-30","endDate":"2026-11-30","completed":true,"completedAt":"2026-11-30T08:00"}
         ]}
         """
@@ -40,11 +40,41 @@ struct WidgetSnapshotTests {
         expect(sections.map { $0.items.map(\.id) } == [[2], [3, 5], [4]], "Agenda rows honor completion and overdue limits")
         let timed = AgendaWidgetItem(id: 7, title: "Due later", dueDate: "2026-11-30", endDate: "2026-11-30",
                                      startTime: "09:30", endTime: "10:00", completed: false, completedAt: nil)
+        let detailed = AgendaWidgetItem(id: 8, title: "Detailed", dueDate: "2026-11-29", endDate: "2026-12-02",
+                                      startTime: "09:30", endTime: "10:00", completed: false, completedAt: nil, location: "Library")
+        expect(detailed.rowHeight(large: false, compact: true) == 48, "Small row fits two title lines and location")
+        expect(detailed.rowHeight(large: false, compact: false) == 50, "Medium row fits three metadata lines")
+        expect(detailed.rowHeight(large: true, compact: false) == 56, "Large row fits larger metadata")
+        expect(payload.items[0].rowHeight(large: false, compact: false) == 34, "plain rows keep their original height")
         let transitions = AgendaWidgetSection.timelineDates(after: now, items: payload.items + [timed], calendar: calendar)
         expect(transitions == [now, date("2026-11-30T09:01:00Z"), date("2026-11-30T10:00:00Z"),
                                date("2026-12-01T00:00:00Z")], "Agenda refreshes at completion expiry, deadline and midnight")
         let hidden = AgendaWidgetSection.make(items: payload.items, at: now, calendar: calendar)
         expect(hidden.flatMap(\.items).map(\.id) == [3, 5, 4], "Overdue items are hidden by default")
+        let suite = "WidgetSnapshotTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let completed = payload.items[4]
+        expect(completed.location == "Library", "Agenda reads location from the shared snapshot")
+        expect(payload.items[0].location == nil, "Older snapshots without location remain readable")
+        let beforeExpiry = AgendaWidgetSection.make(items: [completed], at: date("2026-11-30T09:00:59Z"), calendar: calendar)
+        let afterExpiry = AgendaWidgetSection.make(items: [completed], at: date("2026-11-30T09:01:00Z"), calendar: calendar)
+        expect(beforeExpiry.flatMap(\.items).map(\.id) == [5] && afterExpiry.isEmpty, "Undo rows expire at three minutes")
+        let token = completed.completionToken!
+        AgendaWidgetHiddenCompletions.hide(token, in: defaults, now: now)
+        let hiddenTokens = AgendaWidgetHiddenCompletions.tokens(in: defaults, now: now)
+        let filtered = AgendaWidgetSection.make(items: payload.items, at: now, calendar: calendar,
+                                                hiddenCompletionTokens: hiddenTokens)
+        expect(filtered.flatMap(\.items).map(\.id) == [3, 4], "Only the hidden completion disappears")
+        expect(payload.items[4].completed, "Widget hiding must not change the todo snapshot")
+        let sameTaskCompletedAgain = AgendaWidgetItem(id: completed.id, title: completed.title,
+            dueDate: completed.dueDate, endDate: completed.endDate, startTime: nil, endTime: nil,
+            completed: true, completedAt: "2026-11-30T08:59")
+        let visibleAgain = AgendaWidgetSection.make(items: [sameTaskCompletedAgain], at: now,
+                                                   calendar: calendar, hiddenCompletionTokens: hiddenTokens)
+        expect(visibleAgain.flatMap(\.items).map(\.id) == [5], "A later completion is a different token")
+        expect(AgendaWidgetHiddenCompletions.tokens(in: defaults, now: now.addingTimeInterval(86_401)).isEmpty,
+               "Old hide markers expire")
         let legacy = try AgendaWidgetPayload.decode(Data("""
         [{"id":8,"title":"Prior snapshot","dueDate":"2026-11-30","endDate":"2026-11-30","completed":false}]
         """.utf8))

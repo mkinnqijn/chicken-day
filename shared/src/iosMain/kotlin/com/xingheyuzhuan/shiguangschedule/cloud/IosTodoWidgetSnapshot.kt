@@ -19,7 +19,7 @@ import platform.Foundation.NSUserDefaults
 @Serializable
 private data class WidgetTodo(val id: Long, val title: String, val dueDate: String, val endDate: String,
                              val startTime: String?, val endTime: String?, val completed: Boolean,
-                             val completedAt: String?)
+                             val completedAt: String?, val location: String?)
 
 @Serializable
 internal data class AgendaWidgetPreferences(val showOverdue: Boolean = false, val overdueLimit: Int = 2)
@@ -53,7 +53,7 @@ internal class IosTodoWidgetSnapshot {
             val items = todos.mapNotNull {
                 val dueDate = it.dueDate ?: return@mapNotNull null
                 if (it.deleted) return@mapNotNull null
-                WidgetTodo(it.id, it.title, dueDate, it.endDate ?: dueDate, it.startTime, it.endTime, it.completed, it.completedAt)
+                WidgetTodo(it.id, it.title, dueDate, it.endDate ?: dueDate, it.startTime, it.endTime, it.completed, it.completedAt, it.location.takeIf(String::isNotBlank))
             }
             val settings = widgetPreferences()
             val snapshot = syncJson.encodeToString(TodoWidgetPayload(items, settings.showOverdue, settings.overdueLimit))

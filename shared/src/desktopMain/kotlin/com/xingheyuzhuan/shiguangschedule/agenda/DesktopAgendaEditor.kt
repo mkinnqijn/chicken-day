@@ -2,6 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.agenda
 
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.widthIn
@@ -25,7 +26,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
@@ -42,13 +48,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopAgendaGroup
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopAgendaReminder
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodo
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodoDraft
+import com.xingheyuzhuan.shiguangschedule.cloud.DesktopRepeatScope
+import com.xingheyuzhuan.shiguangschedule.windows.MonthPanel
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaInts
 import kotlinx.datetime.DayOfWeek
@@ -64,12 +72,21 @@ internal fun DesktopAgendaEditor(
     initial: DesktopTodoDraft,
     groups: List<DesktopAgendaGroup>,
     today: LocalDate,
+    prefilledChildren: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onSendCalendar: (() -> Unit)?,
+    calendarNotice: String? = null,
     onCompleteChild: (Long, Boolean) -> Unit,
-    onExtractText: () -> Unit,
+    onExtractText: (String) -> Unit,
     onExtractImage: () -> Unit,
-    onSave: (DesktopTodoDraft, Map<Long?, List<String>>) -> Unit
+    showRecognition: Boolean = item == null,
+    recognizedImageText: String? = null,
+    extracting: Boolean = false,
+    onCancelExtraction: () -> Unit = {},
+    extractionNotice: String? = null,
+    onReadImageLocally: (() -> Unit)? = null,
+    onDraftFromLocalText: ((String) -> Unit)? = null,
+    onSave: (DesktopTodoDraft, Map<Long?, List<String>>, DesktopRepeatScope) -> Unit
 ) {
     var draft by remember(initial) { mutableStateOf(initial) }
     var frequency by remember(initial) { mutableStateOf(initial.rule?.frequency) }
@@ -88,9 +105,19 @@ internal fun DesktopAgendaEditor(
     var children by remember(item?.id) {
         mutableStateOf(item?.children.orEmpty().associate { it.id to it.description })
     }
-    var additionalChildren by remember(item?.id) { mutableStateOf("") }
-    var advance by remember(item?.id) { mutableStateOf(item != null) }
+    var additionalChildren by remember(item?.id, prefilledChildren) { mutableStateOf(prefilledChildren.joinToString("\n")) }
+    var advance by remember(item?.id, showRecognition) { mutableStateOf(!showRecognition) }
     var flags by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf<DesktopSchedulePicker?>(null) }
+    var chooseScope by remember { mutableStateOf(false) }
+    var strong by remember(initial) { mutableStateOf(initial.reminder?.strong == true) }
+    var persistent by remember(initial) { mutableStateOf(initial.reminder?.persistent == true) }
+    fun pickDate(label: String, selected: String?, apply: (String) -> Unit) {
+        picker = DesktopSchedulePicker(label, selected?.agendaDate()?.toString() ?: today.toString(), false, apply)
+    }
+    fun pickTime(label: String, selected: String?, apply: (String) -> Unit) {
+        picker = DesktopSchedulePicker(label, selected ?: "09:00", true, apply)
+    }
     val colors = MaterialTheme.colorScheme
 
     val startDate = draft.dueDate?.agendaDate()
@@ -120,59 +147,107 @@ internal fun DesktopAgendaEditor(
     }
 
     val canSave = draft.title.isNotBlank() && validRange && validRepeat && validReminder
-    val save = {
+    val repeat = frequency?.takeIf { validRepeat }?.let { selected ->
+        AgendaRecurrence(selected, anchor, requireNotNull(step),
+            weekdays.takeIf { selected == AgendaFrequency.Weekly }.orEmpty(),
+            monthDays.agendaInts(1..31).takeIf { selected in setOf(AgendaFrequency.Monthly, AgendaFrequency.Yearly) }.orEmpty(),
+            months.agendaInts(1..12).takeIf { selected == AgendaFrequency.Yearly }.orEmpty(), ruleEnd, count,
+            initial.rule?.createsNextOnCompletion ?: true)
+    }
+    fun save(scope: DesktopRepeatScope) {
         if (canSave) {
-            val repeat = frequency?.let { selected ->
-                AgendaRecurrence(selected, anchor, requireNotNull(step),
-                    weekdays.takeIf { selected == AgendaFrequency.Weekly }.orEmpty(),
-                    monthDays.agendaInts(1..31).takeIf { selected in setOf(AgendaFrequency.Monthly, AgendaFrequency.Yearly) }.orEmpty(),
-                    months.agendaInts(1..12).takeIf { selected == AgendaFrequency.Yearly }.orEmpty(), ruleEnd, count,
-                    initial.rule?.createsNextOnCompletion ?: true)
-            }
             val reminder = reminderMode?.let {
                 DesktopAgendaReminder(it, offset.takeIf { _ -> it == "BeforeStart" },
                     offset.takeIf { _ -> it == "BeforeDueDate" },
                     reminderClock?.toString().takeIf { _ -> it == "BeforeDueDate" },
-                    persistent = initial.reminder?.persistent == true, strong = initial.reminder?.strong == true)
+                    persistent = persistent, strong = strong)
             }
             val childEdits = children.mapKeys { it.key as Long? }.mapValues { listOf(it.value) } +
                 (null to additionalChildren.lines())
             onSave(draft.copy(dueDate = startDate?.toString(), endDate = endDate?.toString(),
-                startTime = startTime?.toString(), endTime = endTime?.toString(), rule = repeat, reminder = reminder), childEdits)
+                startTime = startTime?.toString(), endTime = endTime?.toString(), rule = repeat, reminder = reminder), childEdits, scope)
         }
     }
+    fun confirmSave() {
+        if (!canSave) return
+        if (item?.draft?.rule != null) chooseScope = true else save(DesktopRepeatScope.OnlyThis)
+    }
     val titleFocus = remember { FocusRequester() }
-    val editorContent: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).imePadding()) {
-            if (item == null) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.weight(1f).height(48.dp)
-                        .background(colors.surfaceVariant, RoundedCornerShape(12.dp))
-                        .clickable(onClick = onExtractText).padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.CenterStart) {
-                        Text("从文本中提取…", fontSize = 16.sp, color = colors.onSurfaceVariant)
+    var textToExtract by remember { mutableStateOf("") }
+    LaunchedEffect(recognizedImageText) {
+        if (recognizedImageText != null) textToExtract = recognizedImageText
+    }
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, sheetMaxWidth = 580.dp,
+        containerColor = colors.background) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).imePadding().testTag("agenda-editor-sheet")
+            .onPreviewKeyEvent {
+                when {
+                    it.type != KeyEventType.KeyDown || picker != null || chooseScope -> false
+                    it.key == Key.Enter && it.isCtrlPressed && canSave -> { confirmSave(); true }
+                    else -> false
+                }
+            }) {
+            if (showRecognition) {
+                if (extracting) {
+                    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LinearProgressIndicator(Modifier.weight(1f))
+                        TextButton(onCancelExtraction) { Text("取消识别") }
                     }
-                    AgendaIconButton(Res.drawable.agenda_photo, "从图像中提取", onExtractImage, background = colors.surface)
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        .background(colors.surfaceVariant, RoundedCornerShape(20.dp))
+                        .padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BasicTextField(textToExtract, { textToExtract = it },
+                            Modifier.weight(1f).testTag("agenda-recognition-input")
+                                .semantics { contentDescription = "从文本中提取" }
+                                .onPreviewKeyEvent {
+                                    if (it.type == KeyEventType.KeyDown && it.key == Key.Enter &&
+                                        !it.isCtrlPressed && textToExtract.isNotBlank()) {
+                                        onExtractText(textToExtract)
+                                        true
+                                    } else false
+                                }, singleLine = true, cursorBrush = SolidColor(colors.primary),
+                            textStyle = TextStyle(fontSize = 16.sp, color = colors.onSurface),
+                            decorationBox = { input ->
+                                if (textToExtract.isBlank()) Text("从文本中提取…", color = colors.onSurfaceVariant)
+                                input()
+                            })
+                        if (textToExtract.isBlank()) {
+                            AgendaIconButton(Res.drawable.agenda_photo, "从图像中提取", onExtractImage)
+                        } else TextButton({ onExtractText(textToExtract) }) { Text("提取") }
+                    }
+                }
+                extractionNotice?.let { Text(it, Modifier.padding(bottom = 6.dp), color = colors.error,
+                    style = MaterialTheme.typography.bodySmall) }
+                if (recognizedImageText != null && onDraftFromLocalText != null && !extracting) {
+                    TextButton({ onDraftFromLocalText(textToExtract) }, enabled = textToExtract.isNotBlank()) {
+                        Text("按本机读取的文字建立草稿")
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 AgendaIconButton(Res.drawable.agenda_cross, "取消", onDismiss, background = colors.surface)
                 Text(if (item == null) "新建待办事项" else "待办详情", style = MaterialTheme.typography.titleLarge)
-                AgendaIconButton(Res.drawable.agenda_checkmark, "完成", save,
+                AgendaIconButton(Res.drawable.agenda_checkmark, "完成", ::confirmSave,
                     background = if (canSave) colors.primary else colors.surface,
                     tint = if (canSave) colors.onPrimary else colors.onSurfaceVariant)
             }
-            Column(Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState())
+            Column(Modifier.heightIn(max = 620.dp).testTag("agenda-editor-form").verticalScroll(rememberScrollState())
                 .padding(top = 8.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(colors.surfaceVariant, RoundedCornerShape(12.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
                     LaunchedEffect(Unit) { titleFocus.requestFocus() }
-                    BasicTextField(draft.title, { draft = draft.copy(title = it) }, Modifier.fillMaxWidth().focusRequester(titleFocus),
+                    BasicTextField(draft.title, { draft = draft.copy(title = it) }, Modifier.fillMaxWidth()
+                        .testTag("agenda-editor-title").focusRequester(titleFocus).onPreviewKeyEvent {
+                            if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && !it.isShiftPressed && canSave) {
+                                confirmSave()
+                                true
+                            } else false
+                        },
                         singleLine = true, cursorBrush = SolidColor(colors.primary),
                         textStyle = TextStyle(fontSize = 16.sp, color = colors.onSurface),
                         decorationBox = { input ->
@@ -191,7 +266,9 @@ internal fun DesktopAgendaEditor(
                 }
                 if (!advance && item == null) {
                     Row {
-                        TextButton({ draft = draft.copy(dueDate = today.toString()); advance = true }) { Text("日期") }
+                        TextButton({
+                            pickDate("日期", draft.dueDate) { draft = draft.copy(dueDate = it) }
+                        }) { Text("日期") }
                         TextButton({ draft = draft.copy(dueDate = today.toString()) }) { Text("今天") }
                         TextButton({ draft = draft.copy(dueDate = today.plus(1, kotlinx.datetime.DateTimeUnit.DAY).toString()) }) {
                             Text("明天")
@@ -200,19 +277,37 @@ internal fun DesktopAgendaEditor(
                     draft.dueDate?.let { Text(it, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp)) }
                 }
                 if (advance) {
-                    if (onSendCalendar != null) TextButton(onSendCalendar) { Text("同步到系统日历") }
-                    AgendaField("日期（YYYY-MM-DD）", draft.dueDate.orEmpty()) {
-                        draft = draft.copy(dueDate = it.trim().ifBlank { null })
+                    if (onSendCalendar != null) {
+                        TextButton(onSendCalendar) { Text("生成 ICS 并打开日历应用") }
+                        calendarNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     }
-                    AgendaField("结束日期（可选）", draft.endDate.orEmpty()) {
-                        draft = draft.copy(endDate = it.trim().ifBlank { null })
+                    if (showRecognition && onReadImageLocally != null) {
+                        TextButton(onReadImageLocally) { Text("仅用本机读取图片文字") }
                     }
-                    AgendaField("开始时间（HH:MM）", draft.startTime.orEmpty()) {
-                        draft = draft.copy(startTime = it.trim().ifBlank { null })
-                    }
-                    AgendaField("结束时间（HH:MM）", draft.endTime.orEmpty()) {
-                        draft = draft.copy(endTime = it.trim().ifBlank { null })
-                    }
+                    DesktopScheduleButton("日期", draft.dueDate, {
+                        pickDate("日期", draft.dueDate) { draft = draft.copy(dueDate = it) }
+                    }, {
+                        draft = draft.copy(dueDate = null, endDate = null, startTime = null, endTime = null)
+                        reminderMode = null
+                    })
+                    DesktopScheduleButton("结束日期", draft.endDate, {
+                        pickDate("结束日期", draft.endDate ?: draft.dueDate) {
+                            draft = draft.copy(dueDate = draft.dueDate ?: today.toString(), endDate = it)
+                        }
+                    }, { draft = draft.copy(endDate = null) })
+                    DesktopScheduleButton("开始时间", draft.startTime, {
+                        pickTime("开始时间", draft.startTime) {
+                            draft = draft.copy(dueDate = draft.dueDate ?: today.toString(), startTime = it)
+                        }
+                    }, {
+                        draft = draft.copy(startTime = null)
+                        if (reminderMode == "BeforeStart") reminderMode = null
+                    })
+                    DesktopScheduleButton("结束时间", draft.endTime, {
+                        pickTime("结束时间", draft.endTime ?: draft.startTime) {
+                            draft = draft.copy(dueDate = draft.dueDate ?: today.toString(), endTime = it)
+                        }
+                    }, { draft = draft.copy(endTime = null) })
                     AgendaField("地点", draft.location) { draft = draft.copy(location = it) }
                     AgendaField("备注", draft.notes, singleLine = false) { draft = draft.copy(notes = it) }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -245,7 +340,9 @@ internal fun DesktopAgendaEditor(
                         if (frequency == AgendaFrequency.Yearly) {
                             AgendaField("月份（如 1,7，选填）", months) { months = it }
                         }
-                        AgendaField("重复截止日期（可选）", endsOn) { endsOn = it }
+                        DesktopScheduleButton("重复截止日期", endsOn.ifBlank { null }, {
+                            pickDate("重复截止日期", endsOn.ifBlank { startDate?.toString() }) { endsOn = it }
+                        }, { endsOn = "" })
                         AgendaField("最多重复次数（可选）", maxCount) { maxCount = it }
                     }
                     AgendaChoices("提醒") {
@@ -258,14 +355,23 @@ internal fun DesktopAgendaEditor(
                         FilterChip(reminderMode == "BeforeDueDate", {
                             reminderMode = "BeforeDueDate"
                             reminderOffset = "0"
-                        },
-                            { Text("截止日提醒") })
+                        }, { Text("截止日提醒") }, modifier = Modifier.testTag("agenda-due-reminder"))
                     }
                     if (reminderMode != null) {
                         AgendaField(if (reminderMode == "BeforeStart") "提前（分钟）" else "提前（天）", reminderOffset) {
                             reminderOffset = it
                         }
-                        if (reminderMode == "BeforeDueDate") AgendaField("提醒时间（HH:MM）", reminderTime) { reminderTime = it }
+                        if (reminderMode == "BeforeDueDate") DesktopScheduleButton("提醒时间", reminderTime, {
+                            pickTime("提醒时间", reminderTime) { reminderTime = it }
+                        })
+                        AgendaChoices("通知方式") {
+                            FilterChip(strong, { strong = !strong }, { Text("强提醒") })
+                            FilterChip(persistent, { persistent = !persistent }, { Text("持续提醒") })
+                        }
+                        if (strong || persistent) Text(
+                            "强提醒使用 Windows 提醒声音。持续提醒尝试停留到操作或关闭。呈现受通知权限和勿扰设置影响。",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
                 if (advance || item != null) {
@@ -288,19 +394,23 @@ internal fun DesktopAgendaEditor(
             }
         }
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Surface(modifier = Modifier.widthIn(max = 580.dp).fillMaxWidth(.94f).heightIn(max = 680.dp)
-                .padding(vertical = 12.dp).onPreviewKeyEvent {
-                    when {
-                        it.type != KeyEventType.KeyDown -> false
-                        it.key == Key.Escape -> { onDismiss(); true }
-                        it.key == Key.Enter && !it.isShiftPressed && canSave -> { save(); true }
-                        else -> false
-                    }
-                }, shape = RoundedCornerShape(18.dp), color = colors.background) { editorContent() }
-        }
+    picker?.let { request ->
+        DesktopPickerDialog(request) { picker = null }
     }
+    if (chooseScope) AlertDialog(
+        onDismissRequest = { chooseScope = false },
+        title = { Text("编辑重复待办") },
+        text = { Text(if (repeat == initial.rule || repeat == null)
+            "请选择本次改动的范围。" else "更改重复规则需要应用到整个系列。") },
+        confirmButton = {
+            TextButton({ chooseScope = false; save(DesktopRepeatScope.EntireSeries) }) { Text("改整个系列") }
+        },
+        dismissButton = {
+            TextButton({ chooseScope = false; save(DesktopRepeatScope.OnlyThis) },
+                enabled = repeat == initial.rule || repeat == null) { Text("只改这次") }
+        }
+    )
+
 }
 
 @Composable
@@ -325,4 +435,41 @@ internal val AgendaFrequency.label get() = when (this) {
     AgendaFrequency.Weekly -> "每周"
     AgendaFrequency.Monthly -> "每月"
     AgendaFrequency.Yearly -> "每年"
+}
+
+
+private data class DesktopSchedulePicker(
+    val label: String, val initial: String, val isTime: Boolean, val select: (String) -> Unit
+)
+
+@Composable
+private fun DesktopScheduleButton(label: String, value: String?, open: () -> Unit, clear: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(open, Modifier.weight(1f)) { Text(listOfNotNull(label, value).joinToString("  ")) }
+        if (value != null && clear != null) TextButton(clear) { Text("清除$label") }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DesktopPickerDialog(request: DesktopSchedulePicker, close: () -> Unit) {
+    if (request.isTime) {
+        val initial = request.initial.validTime() ?: LocalTime(9, 0)
+        val time = rememberTimePickerState(initial.hour, initial.minute, is24Hour = true)
+        AlertDialog(onDismissRequest = close, title = { Text(request.label) }, text = { TimePicker(time) },
+            dismissButton = { TextButton(close) { Text("取消") } },
+            confirmButton = { TextButton({
+                request.select(LocalTime(time.hour, time.minute).toString())
+                close()
+            }) { Text("确定") } })
+    } else {
+        var date by remember(request.initial) { mutableStateOf(java.time.LocalDate.parse(request.initial)) }
+        AlertDialog(onDismissRequest = close, title = { Text(request.label) },
+            text = { MonthPanel(date, yearControls = true) { date = it } },
+            dismissButton = { TextButton(close) { Text("取消") } },
+            confirmButton = {
+                TextButton({ request.select(date.toString()); close() }) { Text("确定") }
+            }
+        )
+    }
 }

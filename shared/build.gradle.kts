@@ -133,8 +133,13 @@ kotlin {
             implementation(libs.ktor.client.darwin)
         }
 
+        iosTest.dependencies {
+            implementation("io.ktor:ktor-client-mock:${libs.versions.ktor.get()}")
+        }
+
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${libs.versions.kotlinxCoroutines.get()}")
         }
     }
 }

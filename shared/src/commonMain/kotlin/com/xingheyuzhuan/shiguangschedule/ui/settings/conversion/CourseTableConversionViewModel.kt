@@ -163,20 +163,22 @@ class CourseTableConversionViewModel(
     /**
      * 点击同步到系统日历按钮触发的逻辑
      */
-    fun onSyncToCalendarClick() {
+    fun onSyncToCalendarClick(calendarIcsPath: String? = null) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
+            val failure = if (calendarIcsPath == null) Res.string.error_sync_calendar_failed else Res.string.error_calendar_ics_failed
             try {
                 val success = courseConversionRepository.syncCurrentTableToSystemCalendar()
-                val message = if (success) {
-                    getString(Res.string.toast_sync_calendar_success)
-                } else {
-                    getString(Res.string.error_sync_calendar_failed)
+                val message = when {
+                    !success -> getString(failure)
+                    calendarIcsPath != null -> getString(Res.string.toast_calendar_ics_generated, calendarIcsPath)
+                    else -> getString(Res.string.toast_sync_calendar_success)
                 }
                 _events.send(ConversionEvent.ShowMessage(message))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
-                val message = getString(Res.string.error_sync_calendar_failed)
-                _events.send(ConversionEvent.ShowMessage(message))
+                _events.send(ConversionEvent.ShowMessage(getString(failure)))
             } finally {
                 _uiState.value = _uiState.value.copy(isLoading = false)
             }

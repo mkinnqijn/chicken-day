@@ -1,5 +1,8 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.stringArrayResource
+import org.jetbrains.compose.resources.StringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -26,7 +29,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import androidx.compose.material3.Switch
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -50,7 +67,7 @@ import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaReminder
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoDraft
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
-import com.xingheyuzhuan.shiguangschedule.cloud.agendaInts
+import com.xingheyuzhuan.shiguangschedule.cloud.RepeatEditScope
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -64,21 +81,37 @@ internal fun IosAgendaEditor(
     initial: IosTodoDraft,
     groups: List<IosAgendaGroup>,
     today: LocalDate,
+    initialChildren: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onSendCalendar: (() -> Unit)?,
     onCompleteChild: (Long, Boolean) -> Unit,
     onExtractText: () -> Unit,
     onExtractImage: () -> Unit,
-    onSave: (IosTodoDraft, Map<Long?, List<String>>) -> Unit
+    onSave: (IosTodoDraft, Map<Long?, List<String>>, RepeatEditScope) -> Unit
 ) {
     var draft by remember(initial) { mutableStateOf(initial) }
     var frequency by remember(initial) { mutableStateOf(initial.rule?.frequency) }
-    var interval by remember(initial) { mutableStateOf((initial.rule?.interval ?: 1).toString()) }
+    var repeatMenu by remember { mutableStateOf(false) }
+    var repeatBeforeCustom by remember { mutableStateOf<AgendaRepeatOptions?>(null) }
+    var interval by remember(initial) { mutableStateOf(initial.rule?.interval ?: 1) }
     var weekdays by remember(initial) { mutableStateOf(initial.rule?.weekdays.orEmpty()) }
-    var monthDays by remember(initial) { mutableStateOf(initial.rule?.monthDays?.sorted()?.joinToString(",").orEmpty()) }
-    var months by remember(initial) { mutableStateOf(initial.rule?.months?.sorted()?.joinToString(",").orEmpty()) }
+    var monthDays by remember(initial) { mutableStateOf(initial.rule?.monthDays.orEmpty()) }
+    var months by remember(initial) { mutableStateOf(initial.rule?.months.orEmpty()) }
     var endsOn by remember(initial) { mutableStateOf(initial.rule?.end?.toString().orEmpty()) }
-    var maxCount by remember(initial) { mutableStateOf(initial.rule?.count?.toString().orEmpty()) }
+    var maxCount by remember(initial) { mutableStateOf(initial.rule?.count ?: 10) }
+    var endMode by remember(initial) {
+        mutableStateOf(when {
+            initial.rule?.end != null -> RepeatEnd.Date
+            initial.rule?.count != null -> RepeatEnd.Count
+            else -> RepeatEnd.Never
+        })
+    }
+    var strong by remember(initial) { mutableStateOf(initial.reminder?.strong == true) }
+    var persistent by remember(initial) { mutableStateOf(initial.reminder?.persistent == true) }
+    var chooseScope by remember { mutableStateOf(false) }
+    var datePicker by remember { mutableStateOf<AgendaPickerRequest?>(null) }
+    var timePicker by remember { mutableStateOf<AgendaPickerRequest?>(null) }
+
     var reminderMode by remember(initial) { mutableStateOf(initial.reminder?.mode) }
     var reminderOffset by remember(initial) {
         mutableStateOf((initial.reminder?.let { if (it.mode == "BeforeStart") it.offsetMinutes else it.dayOffset }
@@ -88,19 +121,24 @@ internal fun IosAgendaEditor(
     var children by remember(item?.id) {
         mutableStateOf(item?.children.orEmpty().associate { it.id to it.description })
     }
-    var additionalChildren by remember(item?.id) { mutableStateOf("") }
+    var additionalChildren by remember(item?.id, initialChildren) { mutableStateOf(initialChildren.joinToString("\n")) }
     var advance by remember(item?.id) { mutableStateOf(item != null) }
     var flags by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
+    val dateLabel = stringResource(Res.string.ios_agenda_date)
+    val endDateLabel = stringResource(Res.string.ios_agenda_end_date)
+    val startTimeLabel = stringResource(Res.string.ios_agenda_start_time)
+    val endTimeLabel = stringResource(Res.string.ios_agenda_end_time)
+    val repeatEndLabel = stringResource(Res.string.ios_agenda_repeat_end_date)
+    val reminderTimeLabel = stringResource(Res.string.ios_agenda_reminder_time)
 
     val startDate = draft.dueDate?.agendaDate()
     val endDate = draft.endDate?.agendaDate()
     val startTime = draft.startTime?.validTime()
     val endTime = draft.endTime?.validTime()
-    val ruleEnd = endsOn.trim().agendaDate()
+    val ruleEnd = endsOn.agendaDate().takeIf { endMode == RepeatEnd.Date }
     val anchor = initial.rule?.anchor ?: startDate ?: today
-    val step = interval.toIntOrNull()
-    val count = maxCount.toIntOrNull()
+    val count = maxCount.takeIf { endMode == RepeatEnd.Count }
     val offset = reminderOffset.toLongOrNull()
     val reminderClock = reminderTime.validTime()
     val validRange = (draft.dueDate == null || startDate != null)
@@ -108,11 +146,7 @@ internal fun IosAgendaEditor(
         && (draft.startTime == null || (startDate != null && startTime != null))
         && (draft.endTime == null || (startDate != null && endTime != null))
         && (endDate != null && startDate != null && endDate > startDate || startTime == null || endTime == null || endTime >= startTime)
-    val validRepeat = frequency == null || (step != null && step in 1..10_000 &&
-        (endsOn.isBlank() || (ruleEnd != null && ruleEnd >= anchor)) &&
-        (maxCount.isBlank() || count != null && count in 1..100_000) &&
-        (frequency !in setOf(AgendaFrequency.Monthly, AgendaFrequency.Yearly) || monthDays.validNumbers(1..31)) &&
-        (frequency != AgendaFrequency.Yearly || months.validNumbers(1..12)))
+    val validRepeat = frequency == null || endMode != RepeatEnd.Date || (ruleEnd != null && ruleEnd >= anchor)
     val validReminder = when (reminderMode) {
         "BeforeStart" -> startDate != null && startTime != null && offset != null && offset in 0L..10_080L
         "BeforeDueDate" -> startDate != null && reminderClock != null && offset != null && offset in 0L..366L
@@ -120,25 +154,25 @@ internal fun IosAgendaEditor(
     }
 
     val canSave = draft.title.isNotBlank() && validRange && validRepeat && validReminder
-    val save = {
+    val save: (RepeatEditScope) -> Unit = { editScope ->
         if (canSave) {
             val repeat = frequency?.let { selected ->
-                AgendaRecurrence(selected, anchor, requireNotNull(step),
+                AgendaRecurrence(selected, anchor, interval,
                     weekdays.takeIf { selected == AgendaFrequency.Weekly }.orEmpty(),
-                    monthDays.agendaInts(1..31).takeIf { selected in setOf(AgendaFrequency.Monthly, AgendaFrequency.Yearly) }.orEmpty(),
-                    months.agendaInts(1..12).takeIf { selected == AgendaFrequency.Yearly }.orEmpty(), ruleEnd, count,
+                    monthDays.takeIf { selected in setOf(AgendaFrequency.Monthly, AgendaFrequency.Yearly) }.orEmpty(),
+                    months.takeIf { selected == AgendaFrequency.Yearly }.orEmpty(), ruleEnd, count,
                     initial.rule?.createsNextOnCompletion ?: true)
             }
             val reminder = reminderMode?.let {
                 IosAgendaReminder(it, offset.takeIf { _ -> it == "BeforeStart" },
                     offset.takeIf { _ -> it == "BeforeDueDate" },
                     reminderClock?.toString().takeIf { _ -> it == "BeforeDueDate" },
-                    persistent = initial.reminder?.persistent == true, strong = initial.reminder?.strong == true)
+                    persistent = persistent, strong = strong)
             }
             val childEdits = children.mapKeys { it.key as Long? }.mapValues { listOf(it.value) } +
                 (null to additionalChildren.lines())
             onSave(draft.copy(dueDate = startDate?.toString(), endDate = endDate?.toString(),
-                startTime = startTime?.toString(), endTime = endTime?.toString(), rule = repeat, reminder = reminder), childEdits)
+                startTime = startTime?.toString(), endTime = endTime?.toString(), rule = repeat, reminder = reminder), childEdits, editScope)
         }
     }
     val editorContent: @Composable (closeAfter: (() -> Unit) -> Unit) -> Unit = { close ->
@@ -159,16 +193,21 @@ internal fun IosAgendaEditor(
                         .background(colors.surfaceVariant, RoundedCornerShape(12.dp))
                         .clickable(onClick = onExtractText).padding(horizontal = 16.dp),
                         contentAlignment = Alignment.CenterStart) {
-                        Text("从文本中提取…", fontSize = 16.sp, color = colors.onSurfaceVariant)
+                        Text(stringResource(Res.string.ios_agenda_extract_text) + "…", fontSize = 16.sp, color = colors.onSurfaceVariant)
                     }
-                    AgendaIconButton(Res.drawable.agenda_photo, "从图像中提取", onExtractImage, background = colors.surface)
+                    AgendaIconButton(Res.drawable.agenda_photo, stringResource(Res.string.ios_agenda_extract_image), onExtractImage, background = colors.surface)
                 }
             }
             Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
-                AgendaIconButton(Res.drawable.agenda_cross, "取消", { close(onDismiss) }, background = colors.surface)
-                Text(if (item == null) "新建待办事项" else "待办详情", style = MaterialTheme.typography.titleLarge)
-                AgendaIconButton(Res.drawable.agenda_checkmark, "完成", { if (canSave) close(save) },
+                AgendaIconButton(Res.drawable.agenda_cross, stringResource(Res.string.ios_agenda_cancel), { close(onDismiss) }, background = colors.surface)
+                Text(stringResource(if (item == null) Res.string.ios_agenda_new_todo else Res.string.ios_agenda_todo_detail), style = MaterialTheme.typography.titleLarge)
+                AgendaIconButton(Res.drawable.agenda_checkmark, stringResource(Res.string.ios_agenda_done), {
+                    if (canSave) {
+                        if (item?.ruleId != null) chooseScope = true
+                        else close { save(RepeatEditScope.OnlyThis) }
+                    }
+                },
                     background = if (canSave) colors.primary else colors.surface,
                     tint = if (canSave) colors.onPrimary else colors.onSurfaceVariant)
             }
@@ -182,25 +221,29 @@ internal fun IosAgendaEditor(
                         singleLine = true, cursorBrush = SolidColor(colors.primary),
                         textStyle = TextStyle(fontSize = 16.sp, color = colors.onSurface),
                         decorationBox = { input ->
-                            if (draft.title.isBlank()) Text("标题", color = colors.onSurfaceVariant)
+                            if (draft.title.isBlank()) Text(stringResource(Res.string.ios_agenda_enter_title), color = colors.onSurfaceVariant)
                             input()
                         })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton({ advance = !advance }) { Text(if (advance) "收起高级选项" else "高级选项") }
-                    TextButton({ flags = !flags }) { Text(if (draft.flag == 0L) "标记" else "标记 ${draft.flag}") }
+                    TextButton({ advance = !advance }) { Text(stringResource(if (advance) Res.string.ios_agenda_collapse_advanced else Res.string.ios_agenda_advanced)) }
+                    TextButton({ flags = !flags }) { Text(if (draft.flag == 0L) stringResource(Res.string.ios_agenda_flag) else stringResource(Res.string.ios_agenda_flag_number, draft.flag)) }
                 }
-                if (flags) AgendaChoices("标记") {
+                if (flags) AgendaChoices(stringResource(Res.string.ios_agenda_flag)) {
                     for (flag in 0L..7L) FilterChip(draft.flag == flag,
                         { draft = draft.copy(flag = flag); flags = false },
-                        { Text(listOf("无", "红", "橙", "黄", "绿", "蓝", "紫", "灰")[flag.toInt()]) })
+                        { Text(stringArrayResource(Res.array.ios_agenda_flag_colors)[flag.toInt()]) })
                 }
                 if (!advance && item == null) {
                     Row {
-                        TextButton({ draft = draft.copy(dueDate = today.toString()); advance = true }) { Text("日期") }
-                        TextButton({ draft = draft.copy(dueDate = today.toString()) }) { Text("今天") }
+                        TextButton({
+                            datePicker = AgendaPickerRequest(dateLabel, draft.dueDate) { chosen ->
+                                draft = draft.copy(dueDate = chosen)
+                            }
+                        }) { Text(stringResource(Res.string.ios_agenda_date)) }
+                        TextButton({ draft = draft.copy(dueDate = today.toString()) }) { Text(stringResource(Res.string.ios_agenda_today)) }
                         TextButton({ draft = draft.copy(dueDate = today.plus(1, kotlinx.datetime.DateTimeUnit.DAY).toString()) }) {
-                            Text("明天")
+                            Text(stringResource(Res.string.ios_agenda_tomorrow))
                         }
                     }
                     draft.dueDate?.let { Text(it, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp)) }
@@ -209,72 +252,100 @@ internal fun IosAgendaEditor(
                     enter = slideInHorizontally(agendaSpring(300)) { it },
                     exit = slideOutHorizontally(agendaSpring(300)) { it }) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (onSendCalendar != null) TextButton(onSendCalendar) { Text("同步到系统日历") }
-                        AgendaField("日期（YYYY-MM-DD）", draft.dueDate.orEmpty()) {
-                            draft = draft.copy(dueDate = it.trim().ifBlank { null })
-                        }
-                        AgendaField("结束日期（可选）", draft.endDate.orEmpty()) {
-                            draft = draft.copy(endDate = it.trim().ifBlank { null })
-                        }
-                        AgendaField("开始时间（HH:MM）", draft.startTime.orEmpty()) {
-                            draft = draft.copy(startTime = it.trim().ifBlank { null })
-                        }
-                        AgendaField("结束时间（HH:MM）", draft.endTime.orEmpty()) {
-                            draft = draft.copy(endTime = it.trim().ifBlank { null })
-                        }
-                        AgendaField("地点", draft.location) { draft = draft.copy(location = it) }
-                        AgendaField("备注", draft.notes, singleLine = false) { draft = draft.copy(notes = it) }
+                        if (onSendCalendar != null) TextButton(onSendCalendar) { Text(stringResource(Res.string.ios_agenda_sync_calendar)) }
+                        AgendaPickerRow(stringResource(Res.string.ios_agenda_date), draft.dueDate,
+                            open = { datePicker = AgendaPickerRequest(dateLabel, draft.dueDate) { draft = draft.copy(dueDate = it) } },
+                            clear = { draft = draft.copy(dueDate = null, endDate = null, startTime = null, endTime = null); reminderMode = null })
+                        AgendaPickerRow(stringResource(Res.string.ios_agenda_end_date), draft.endDate,
+                            open = { datePicker = AgendaPickerRequest(endDateLabel, draft.endDate ?: draft.dueDate) {
+                                draft = draft.copy(dueDate = draft.dueDate ?: today.toString(), endDate = it)
+                            } }, clear = { draft = draft.copy(endDate = null) })
+                        AgendaPickerRow(stringResource(Res.string.ios_agenda_start_time), draft.startTime,
+                            open = { timePicker = AgendaPickerRequest(startTimeLabel, draft.startTime) {
+                                draft = draft.copy(dueDate = draft.dueDate ?: today.toString(), startTime = it)
+                            } }, clear = { draft = draft.copy(startTime = null); if (reminderMode == "BeforeStart") reminderMode = null })
+                        AgendaPickerRow(stringResource(Res.string.ios_agenda_end_time), draft.endTime,
+                            open = { timePicker = AgendaPickerRequest(endTimeLabel, draft.endTime ?: draft.startTime) {
+                                draft = draft.copy(dueDate = draft.dueDate ?: today.toString(), endTime = it)
+                            } }, clear = { draft = draft.copy(endTime = null) })
+                        AgendaField(stringResource(Res.string.ios_agenda_location), draft.location) { draft = draft.copy(location = it) }
+                        AgendaField(stringResource(Res.string.ios_agenda_notes), draft.notes, singleLine = false) { draft = draft.copy(notes = it) }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(draft.pinned, { draft = draft.copy(pinned = !draft.pinned) }, { Text("置顶") })
+                            FilterChip(draft.pinned, { draft = draft.copy(pinned = !draft.pinned) }, { Text(stringResource(Res.string.ios_agenda_pinned)) })
                         }
-                        AgendaChoices("分组") {
-                            FilterChip(draft.groupId == null, { draft = draft.copy(groupId = null) }, { Text("未分组") })
+                        AgendaChoices(stringResource(Res.string.ios_agenda_group)) {
+                            FilterChip(draft.groupId == null, { draft = draft.copy(groupId = null) }, { Text(stringResource(Res.string.ios_agenda_ungrouped)) })
                             groups.forEach { group ->
                                 FilterChip(draft.groupId == group.id, { draft = draft.copy(groupId = group.id) }, { Text(group.name) })
                             }
                         }
-                        AgendaChoices("重复") {
-                            FilterChip(frequency == null, { frequency = null }, { Text("不重复") })
-                            AgendaFrequency.entries.forEach { option ->
-                                FilterChip(frequency == option, { frequency = option }, { Text(option.label) })
-                            }
+                        val customRule = interval != 1 || weekdays.isNotEmpty() || monthDays.isNotEmpty() ||
+                            months.isNotEmpty() || endMode != RepeatEnd.Never
+                        val repeatLabel = stringResource(Res.string.ios_agenda_repeat)
+                        val repeatSummary = when {
+                            frequency == null -> stringResource(Res.string.ios_agenda_no_repeat)
+                            customRule -> stringResource(Res.string.ios_agenda_custom_repeat)
+                            else -> requireNotNull(frequency).localizedLabel()
                         }
-                        if (frequency != null) {
-                            AgendaField("间隔", interval) { interval = it }
-                            if (frequency == AgendaFrequency.Weekly) AgendaChoices("星期（空白为与起始日一致）") {
-                                DayOfWeek.entries.forEach { day ->
-                                    FilterChip(day in weekdays, {
-                                        weekdays = if (day in weekdays) weekdays - day else weekdays + day
-                                    }, { Text("一二三四五六日"[day.ordinal].toString()) })
+                        Box {
+                            TextButton({ repeatMenu = true }) { Text("$repeatLabel · $repeatSummary") }
+                            DropdownMenu(repeatMenu, { repeatMenu = false }) {
+                                fun preset(option: AgendaFrequency?) {
+                                    frequency = option
+                                    interval = 1
+                                    weekdays = emptySet()
+                                    monthDays = emptySet()
+                                    months = emptySet()
+                                    endMode = RepeatEnd.Never
+                                    repeatMenu = false
                                 }
+                                AgendaFrequency.entries.forEach { option ->
+                                    DropdownMenuItem(text = { Text(option.localizedLabel()) }, onClick = { preset(option) })
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.ios_agenda_custom_repeat)) },
+                                    onClick = {
+                                        repeatBeforeCustom = AgendaRepeatOptions(frequency, interval, weekdays, monthDays, months, endMode, endsOn, maxCount)
+                                        if (frequency == null) frequency = AgendaFrequency.Weekly
+                                        repeatMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(text = { Text(stringResource(Res.string.ios_agenda_no_repeat)) },
+                                    onClick = { preset(null) })
                             }
-                            if (frequency in setOf(AgendaFrequency.Monthly, AgendaFrequency.Yearly)) {
-                                AgendaField("日期（如 1,15，选填）", monthDays) { monthDays = it }
-                            }
-                            if (frequency == AgendaFrequency.Yearly) {
-                                AgendaField("月份（如 1,7，选填）", months) { months = it }
-                            }
-                            AgendaField("重复截止日期（可选）", endsOn) { endsOn = it }
-                            AgendaField("最多重复次数（可选）", maxCount) { maxCount = it }
                         }
-                        AgendaChoices("提醒") {
-                            FilterChip(reminderMode == null, { reminderMode = null }, { Text("关闭") })
+                        AgendaChoices(stringResource(Res.string.ios_agenda_reminder)) {
+                            FilterChip(reminderMode == null, { reminderMode = null }, { Text(stringResource(Res.string.ios_agenda_close)) })
                             FilterChip(reminderMode == "BeforeStart", {
                                 reminderMode = "BeforeStart"
                                 reminderOffset = "10"
                             },
-                                { Text("开始前") })
+                                { Text(stringResource(Res.string.ios_agenda_before_start)) })
                             FilterChip(reminderMode == "BeforeDueDate", {
                                 reminderMode = "BeforeDueDate"
                                 reminderOffset = "0"
                             },
-                                { Text("截止日提醒") })
+                                { Text(stringResource(Res.string.ios_agenda_due_reminder)) })
                         }
                         if (reminderMode != null) {
-                            AgendaField(if (reminderMode == "BeforeStart") "提前（分钟）" else "提前（天）", reminderOffset) {
+                            AgendaField(if (reminderMode == "BeforeStart") stringResource(Res.string.ios_agenda_minutes_early) else stringResource(Res.string.ios_agenda_days_early), reminderOffset) {
                                 reminderOffset = it
                             }
-                            if (reminderMode == "BeforeDueDate") AgendaField("提醒时间（HH:MM）", reminderTime) { reminderTime = it }
+                            if (reminderMode == "BeforeDueDate") AgendaPickerRow(stringResource(Res.string.ios_agenda_reminder_time), reminderTime, open = {
+                                timePicker = AgendaPickerRequest(reminderTimeLabel, reminderTime) { reminderTime = it }
+                            })
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(Res.string.ios_agenda_strong))
+                                Switch(strong, { strong = it })
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(Res.string.ios_agenda_persistent))
+                                Switch(persistent, { persistent = it })
+                            }
+                            if (strong || persistent) Text(stringResource(Res.string.ios_agenda_reminder_system_limits),
+                                style = MaterialTheme.typography.bodySmall)
                         }
                 }
                 }
@@ -286,14 +357,14 @@ internal fun IosAgendaEditor(
                                 onCompleteChild(id, state)
                             }
                             Box(Modifier.weight(1f)) {
-                                AgendaField("子待办（清空可移除）", text) { children = children + (id to it) }
+                                AgendaField(stringResource(Res.string.ios_agenda_child_clear), text) { children = children + (id to it) }
                             }
                         }
                     }
-                    AgendaField("新增子待办（每行一项）", additionalChildren, singleLine = false) { additionalChildren = it }
+                    AgendaField(stringResource(Res.string.ios_agenda_child_add), additionalChildren, singleLine = false) { additionalChildren = it }
                 }
                 if (!validRange || !validRepeat || !validReminder) {
-                    Text("请检查日期、时间、重复范围和提醒设置。", color = colors.error)
+                    Text(stringResource(Res.string.ios_agenda_invalid_schedule), color = colors.error)
                 }
             }
         }
@@ -303,6 +374,164 @@ internal fun IosAgendaEditor(
     } else {
         Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) { editorContent { after -> after() } }
+        }
+    }
+    repeatBeforeCustom?.let { previous ->
+        val cancel = {
+            frequency = previous.frequency
+            interval = previous.interval
+            weekdays = previous.weekdays
+            monthDays = previous.monthDays
+            months = previous.months
+            endMode = previous.end
+            endsOn = previous.endDate
+            maxCount = previous.count
+            repeatBeforeCustom = null
+        }
+        AlertDialog(onDismissRequest = cancel,
+            title = { Text(stringResource(Res.string.ios_agenda_custom_repeat)) },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AgendaChoices(stringResource(Res.string.ios_agenda_repeat)) {
+                        AgendaFrequency.entries.forEach { option ->
+                            FilterChip(option == frequency, { frequency = option }, { Text(option.localizedLabel()) })
+                        }
+                    }
+                    AgendaStepper(stringResource(Res.string.ios_agenda_repeat_interval), interval, 10_000) { interval = it }
+                    val weekdayLabels = stringArrayResource(Res.array.week_days_short_names)
+                    if (frequency == AgendaFrequency.Weekly) AgendaChoices(stringResource(Res.string.ios_agenda_repeat_weekdays)) {
+                        DayOfWeek.entries.forEach { day ->
+                            FilterChip(day in weekdays, {
+                                weekdays = if (day in weekdays) weekdays - day else weekdays + day
+                            }, { Text(weekdayLabels[day.ordinal]) })
+                        }
+                    }
+                    if (frequency in setOf(AgendaFrequency.Monthly, AgendaFrequency.Yearly)) {
+                        AgendaNumberChoices(stringResource(Res.string.ios_agenda_repeat_month_days), 1..31, monthDays) { monthDays = it }
+                    }
+                    if (frequency == AgendaFrequency.Yearly) {
+                        AgendaNumberChoices(stringResource(Res.string.ios_agenda_repeat_months), 1..12, months) { months = it }
+                    }
+                    AgendaChoices(stringResource(Res.string.ios_agenda_repeat_end)) {
+                        RepeatEnd.entries.forEach { option ->
+                            FilterChip(endMode == option, {
+                                endMode = option
+                                if (option == RepeatEnd.Date && endsOn.isBlank()) {
+                                    endsOn = anchor.plus(1, kotlinx.datetime.DateTimeUnit.MONTH).toString()
+                                }
+                            }, { Text(stringResource(option.label)) })
+                        }
+                    }
+                    if (endMode == RepeatEnd.Date) AgendaPickerRow(stringResource(Res.string.ios_agenda_repeat_end_date), endsOn, open = {
+                        datePicker = AgendaPickerRequest(repeatEndLabel, endsOn) { endsOn = it }
+                    })
+                    if (endMode == RepeatEnd.Count) AgendaStepper(stringResource(Res.string.ios_agenda_repeat_count), maxCount, 100_000) { maxCount = it }
+                }
+            },
+            confirmButton = {
+                TextButton({ repeatBeforeCustom = null }, enabled = validRepeat) {
+                    Text(stringResource(Res.string.ios_agenda_confirm))
+                }
+            },
+            dismissButton = { TextButton(cancel) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
+    }
+    if (chooseScope) AlertDialog(onDismissRequest = { chooseScope = false }, title = { Text(stringResource(Res.string.ios_agenda_edit_repeating)) },
+        text = {
+            Column {
+                if (frequency == initial.rule?.frequency && interval == initial.rule?.interval &&
+                    weekdays == initial.rule?.weekdays && monthDays == initial.rule?.monthDays &&
+                    months == initial.rule?.months && ruleEnd == initial.rule?.end && count == initial.rule?.count ||
+                    frequency == null) {
+                    TextButton({ chooseScope = false; save(RepeatEditScope.OnlyThis) }) { Text(stringResource(Res.string.ios_agenda_only_this)) }
+                } else Text(stringResource(Res.string.ios_agenda_repeat_scope_help))
+                TextButton({ chooseScope = false; save(RepeatEditScope.EntireSeries) }) { Text(stringResource(Res.string.ios_agenda_whole_series)) }
+            }
+        }, confirmButton = { TextButton({ chooseScope = false }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
+    datePicker?.let { picker ->
+        val selected = picker.current?.agendaDate() ?: today
+        val firstYear = minOf(today.year - 1, selected.year)
+        val lastYear = maxOf(today.year + 20, selected.year)
+        val monthNames = stringArrayResource(Res.array.agenda_overview_months)
+        var year by remember(picker) { mutableStateOf(selected.year) }
+        var month by remember(picker) { mutableStateOf(selected.monthNumber) }
+        var day by remember(picker) { mutableStateOf(selected.dayOfMonth) }
+        val dayCount = LocalDate(year, month, 1).plus(1, kotlinx.datetime.DateTimeUnit.MONTH)
+            .plus(-1, kotlinx.datetime.DateTimeUnit.DAY).dayOfMonth
+        AlertDialog(onDismissRequest = { datePicker = null }, title = { Text(picker.label) },
+            text = {
+                Box(contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().height(40.dp)
+                        .background(colors.surfaceVariant, RoundedCornerShape(12.dp)))
+                    Row {
+                        AgendaWheel(lastYear - firstYear + 1, selected.year - firstYear, Modifier.weight(1f),
+                            label = { (firstYear + it).toString() }) { year = firstYear + it }
+                        AgendaWheel(12, selected.monthNumber - 1, Modifier.weight(1.2f),
+                            label = { monthNames[it] }) { month = it + 1 }
+                        key(dayCount) {
+                            AgendaWheel(dayCount, day.coerceAtMost(dayCount) - 1, Modifier.weight(1f),
+                                label = { (it + 1).toString() }) { day = it + 1 }
+                        }
+                    }
+                }
+            }, confirmButton = {
+                TextButton({
+                    picker.select(LocalDate(year, month, day.coerceAtMost(dayCount)).toString())
+                    datePicker = null
+                }) { Text(stringResource(Res.string.ios_agenda_confirm)) }
+            }, dismissButton = { TextButton({ datePicker = null }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
+    }
+    timePicker?.let { picker ->
+        val selected = picker.current?.validTime() ?: LocalTime(13, 0)
+        var hour by remember(picker) { mutableStateOf(selected.hour) }
+        var minute by remember(picker) { mutableStateOf(selected.minute) }
+        AlertDialog(onDismissRequest = { timePicker = null }, title = { Text(picker.label) },
+            text = {
+                Box(contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().height(40.dp)
+                        .background(colors.surfaceVariant, RoundedCornerShape(12.dp)))
+                    Row {
+                        AgendaWheel(24, selected.hour, Modifier.weight(1f)) { hour = it }
+                        AgendaWheel(60, selected.minute, Modifier.weight(1f)) { minute = it }
+                    }
+                }
+            }, confirmButton = {
+                TextButton({
+                    picker.select(LocalTime(hour, minute).toString())
+                    timePicker = null
+                }) { Text(stringResource(Res.string.ios_agenda_confirm)) }
+            }, dismissButton = { TextButton({ timePicker = null }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AgendaWheel(
+    count: Int, initial: Int, modifier: Modifier,
+    label: (Int) -> String = { it.toString().padStart(2, '0') },
+    onSelect: (Int) -> Unit
+) {
+    val state = rememberLazyListState(initial)
+    val scope = rememberCoroutineScope()
+    val centered by remember(state) {
+        derivedStateOf {
+            val layout = state.layoutInfo
+            val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2f
+            layout.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2f - center) }?.index ?: initial
+        }
+    }
+    LaunchedEffect(centered) { onSelect(centered) }
+    LazyColumn(modifier.height(200.dp), state = state,
+        contentPadding = PaddingValues(vertical = 80.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        flingBehavior = rememberSnapFlingBehavior(lazyListState = state)) {
+        items(count) { value ->
+            Box(Modifier.fillMaxWidth().height(40.dp).clickable {
+                scope.launch { state.animateScrollToItem(value) }
+            }, contentAlignment = Alignment.Center) {
+                Text(label(value), fontSize = (if (value == centered) 22 else 16).sp,
+                    color = if (value == centered) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -321,12 +550,55 @@ private fun AgendaChoices(label: String, content: @Composable () -> Unit) {
 }
 
 private fun String.validTime(): LocalTime? = runCatching { LocalTime.parse(trim()) }.getOrNull()
-private fun String.validNumbers(range: IntRange): Boolean =
-    isBlank() || split(',').all { it.trim().toIntOrNull()?.let(range::contains) == true }
+private data class AgendaPickerRequest(val label: String, val current: String?, val select: (String) -> Unit)
 
-internal val AgendaFrequency.label get() = when (this) {
-    AgendaFrequency.Daily -> "每天"
-    AgendaFrequency.Weekly -> "每周"
-    AgendaFrequency.Monthly -> "每月"
-    AgendaFrequency.Yearly -> "每年"
+private data class AgendaRepeatOptions(
+    val frequency: AgendaFrequency?, val interval: Int, val weekdays: Set<DayOfWeek>,
+    val monthDays: Set<Int>, val months: Set<Int>, val end: RepeatEnd, val endDate: String, val count: Int
+)
+
+@Composable
+private fun AgendaFrequency.localizedLabel() = stringResource(when (this) {
+    AgendaFrequency.Daily -> Res.string.ios_agenda_repeat_daily
+    AgendaFrequency.Weekly -> Res.string.ios_agenda_repeat_weekly
+    AgendaFrequency.Monthly -> Res.string.ios_agenda_repeat_monthly
+    AgendaFrequency.Yearly -> Res.string.ios_agenda_repeat_yearly
+})
+
+private enum class RepeatEnd(val label: StringResource) {
+    Never(Res.string.ios_agenda_repeat_never), Date(Res.string.ios_agenda_repeat_specific_date),
+    Count(Res.string.ios_agenda_repeat_specific_count)
+}
+
+@Composable
+private fun AgendaPickerRow(label: String, value: String?, open: () -> Unit, clear: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(open, modifier = Modifier.weight(1f)) {
+            Text(value?.let { "$label  ${it.take(10)}" } ?: label)
+        }
+        if (value != null && clear != null) TextButton(clear) { Text(stringResource(Res.string.ios_agenda_clear)) }
+    }
+}
+
+@Composable
+private fun AgendaStepper(label: String, value: Int, maximum: Int, change: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f))
+        TextButton({ change(value - 1) }, enabled = value > 1) { Text("−") }
+        Text(value.toString())
+        TextButton({ change(value + 1) }, enabled = value < maximum) { Text("+") }
+    }
+}
+
+@Composable
+private fun AgendaNumberChoices(label: String, options: IntRange, selected: Set<Int>, change: (Set<Int>) -> Unit) {
+    Text(label, style = MaterialTheme.typography.labelLarge)
+    options.chunked(5).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            row.forEach { value ->
+                FilterChip(value in selected, { change(if (value in selected) selected - value else selected + value) },
+                    { Text(value.toString(), maxLines = 1) }, modifier = Modifier.weight(1f))
+            }
+        }
+    }
 }

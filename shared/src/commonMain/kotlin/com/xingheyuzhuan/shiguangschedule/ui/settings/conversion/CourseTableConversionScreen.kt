@@ -63,6 +63,8 @@ import shiguangschedule.shared.generated.resources.desc_export_personalized_cour
 import shiguangschedule.shared.generated.resources.desc_import_json
 import shiguangschedule.shared.generated.resources.desc_import_personalized_course
 import shiguangschedule.shared.generated.resources.desc_sync_to_system_calendar
+import shiguangschedule.shared.generated.resources.item_generate_calendar_ics
+import shiguangschedule.shared.generated.resources.desc_generate_calendar_ics
 import shiguangschedule.shared.generated.resources.item_backup_restore
 import shiguangschedule.shared.generated.resources.item_export_course_file
 import shiguangschedule.shared.generated.resources.item_export_ics_file
@@ -89,7 +91,8 @@ fun CourseTableConversionScreen(
     viewModel: CourseTableConversionViewModel = koinViewModel(),
     appStorage: AppStorage = koinInject(),
     showPersonalizedImport: Boolean = true,
-    showPersonalizedExport: Boolean = false
+    showPersonalizedExport: Boolean = false,
+    calendarIcsPath: String? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -265,9 +268,11 @@ fun CourseTableConversionScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     ConversionRow(
-                        title = stringResource(Res.string.item_sync_to_system_calendar),
-                        desc = stringResource(Res.string.desc_sync_to_system_calendar),
-                        onClick = { viewModel.onSyncToCalendarClick() }
+                        title = stringResource(if (calendarIcsPath == null) Res.string.item_sync_to_system_calendar
+                            else Res.string.item_generate_calendar_ics),
+                        desc = stringResource(if (calendarIcsPath == null) Res.string.desc_sync_to_system_calendar
+                            else Res.string.desc_generate_calendar_ics),
+                        onClick = { viewModel.onSyncToCalendarClick(calendarIcsPath) }
                     )
                     HorizontalDivider()
                     ConversionRow(

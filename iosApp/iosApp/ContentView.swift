@@ -14,22 +14,5 @@ struct ContentView: View {
     var body: some View {
         ComposeView()
             .ignoresSafeArea()
-            .onOpenURL { url in
-                guard url.scheme == "chickenday" else { return }
-                if url.host == "schedule" {
-                    MainViewControllerKt.openCourseSchedulePage()
-                    return
-                }
-                guard url.host == "agenda" else { return }
-                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-                if query.contains(where: { $0.name == "action" && $0.value == "add" }) {
-                    MainViewControllerKt.openTodayTodoAdd()
-                } else if let value = query.first(where: { $0.name == "todo" })?.value,
-                          let id = Int64(value), id > 0 {
-                    MainViewControllerKt.openTodayTodoItem(id: id)
-                } else {
-                    MainViewControllerKt.openTodayTodoPage()
-                }
-            }
     }
 }

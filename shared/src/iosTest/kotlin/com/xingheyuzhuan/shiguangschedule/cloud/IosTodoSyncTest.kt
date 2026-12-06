@@ -14,6 +14,107 @@ import kotlin.uuid.Uuid
 
 class IosTodoSyncTest {
     @Test
+    fun singleOccurrenceEditAndDisableLeaveTheSeriesIntactAcrossSync() = runBlocking {
+        val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "chicken-occurrence-${Uuid.random()}"
+        FileSystem.SYSTEM.createDirectories(dir)
+        try {
+            val store = IosTodoStore((dir / "source.sqlite").toString())
+            val mirror = IosTodoStore((dir / "mirror.sqlite").toString())
+            val date = LocalDate.parse("2026-12-01")
+            val original = IosTodoDraft("系列原名", date.toString(), rule = AgendaRecurrence(AgendaFrequency.Daily, date))
+            val item = store.save(null, original)
+            store.save(item, original.copy(title = "仅此条改名"), repeatScope = RepeatEditScope.OnlyThis)
+            val edited = store.snapshot.value.todos
+            assertEquals("仅此条改名", edited.single { it.id == item }.title)
+            assertEquals("系列原名", edited.single { it.id != item }.title)
+            store.complete(item, true)
+            store.complete(item, false)
+            assertEquals("系列原名", store.snapshot.value.todos.single { it.id != item }.title)
+
+            val source = SqlSyncStore.todos(store)
+            val target = SqlSyncStore.todos(mirror)
+            val initial = source.snapshot()
+            target.apply(emptyMap(), initial)
+            store.save(item, original.copy(title = "仅此条改名", rule = null), repeatScope = RepeatEditScope.OnlyThis)
+            val disabled = source.snapshot()
+            target.apply(initial, (initial.keys + disabled.keys).associateWith { disabled[it] })
+            mirror.refresh()
+            assertEquals(disabled, target.snapshot())
+            val exception = mirror.snapshot.value.todos.single { it.title == "仅此条改名" }
+            val next = mirror.snapshot.value.todos.single { it.title == "系列原名" }
+            assertEquals(null, exception.rule)
+            assertEquals(original.rule, next.rule)
+            assertEquals("2026-12-02", next.dueDate)
+
+            val recovered = IosTodoStore((dir / "recovered.sqlite").toString())
+            assertEquals(2, IosAgendaBackup(recovered).restore(IosAgendaBackup(store).export()))
+            val restoredException = recovered.snapshot.value.todos.single { it.title == "仅此条改名" }
+            val restoredSeries = recovered.snapshot.value.todos.single { it.title == "系列原名" }
+            assertEquals(null, restoredException.rule)
+            assertEquals(restoredSeries.seriesId, restoredException.seriesId)
+            assertEquals("2026-12-01", restoredException.occurrenceDate)
+
+            store.save(next.id, next.draft.copy(title = "整个系列改名"), repeatScope = RepeatEditScope.EntireSeries)
+            assertEquals(setOf("仅此条改名", "整个系列改名"), store.snapshot.value.todos.map { it.title }.toSet())
+        } finally {
+            FileSystem.SYSTEM.deleteRecursively(dir)
+        }
+    }
+
+    @Test
+    fun widgetUndoValidatesCompletionTokenAndExpiryBeforeChangingTheSeries() = runBlocking {
+        val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "chicken-widget-undo-${Uuid.random()}"
+        FileSystem.SYSTEM.createDirectories(dir)
+        try {
+            val store = IosTodoStore((dir / "todos.sqlite").toString())
+            val date = LocalDate.parse("2026-12-01")
+            val id = store.save(null, IosTodoDraft("日常练习", date.toString(), rule = AgendaRecurrence(AgendaFrequency.Daily, date)))
+            store.complete(id, true)
+            val completed = store.snapshot.value.todos.single { it.id == id }
+            val token = "$id:${completed.completedAt}"
+            store.complete(id, true)
+            store.complete(id, false, "$id:wrong")
+            assertEquals(2, store.snapshot.value.todos.size)
+            assertTrue(store.snapshot.value.todos.single { it.id == id }.completed)
+            store.complete(id, false, token)
+            assertEquals(id, store.snapshot.value.todos.single().id)
+            assertTrue(!store.snapshot.value.todos.single().completed)
+
+            store.complete(id, true)
+            val expired = "2020-01-01T00:00:00"
+            store.transaction {
+                it.execute("UPDATE todo_items SET completedDateTime=? WHERE id=?", listOf(expired, id))
+            }
+            store.complete(id, false, "$id:$expired")
+            assertTrue(store.snapshot.value.todos.single { it.id == id }.completed)
+        } finally {
+            FileSystem.SYSTEM.deleteRecursively(dir)
+        }
+    }
+
+    @Test
+    fun trashRestoreAndBulkFlagKeepOriginalTasksAndSubtasks() = runBlocking {
+        val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "chicken-trash-${Uuid.random()}"
+        FileSystem.SYSTEM.createDirectories(dir)
+        try {
+            val store = IosTodoStore((dir / "tasks.sqlite").toString())
+            val first = store.save(null, IosTodoDraft("测试甲"), mapOf(null to listOf("步骤")))
+            val second = store.save(null, IosTodoDraft("测试乙"))
+            store.delete(second, false)
+            store.flagSelected(listOf(first, second), 3L)
+            val before = store.snapshot.value.todos.associateBy { it.id }
+            assertEquals(3L, before.getValue(first).draft.flag)
+            assertEquals(0L, before.getValue(second).draft.flag)
+            assertTrue(!before.getValue(second).deletedAt.isNullOrBlank())
+            store.restore(second)
+            assertEquals(null, store.snapshot.value.visibleTodos().single { it.id == second }.deletedAt)
+            assertEquals("步骤", store.snapshot.value.visibleTodos().single { it.id == first }.children.single().description)
+        } finally {
+            FileSystem.SYSTEM.deleteRecursively(dir)
+        }
+    }
+
+    @Test
     fun localTodoProjectsToAnotherNativeDatabaseAndKeepsCalendarDateAndCompletion() = runBlocking {
         val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "chicken-sync-${Uuid.random()}"
         FileSystem.SYSTEM.createDirectories(dir)
@@ -95,13 +196,25 @@ class IosTodoSyncTest {
             source.complete(id, true)
             val file = IosAgendaBackup(source).export()
             val restore = IosAgendaBackup(target)
+            val preview = restore.preview(file)
+            assertEquals(2, preview.todoCount)
+            assertEquals(2, preview.childCount)
+            assertEquals(0, preview.duplicateCount)
+            assertTrue(target.snapshot.value.todos.isEmpty())
             assertEquals(2, restore.restore(file))
+            assertEquals(2, restore.preview(file).duplicateCount)
             assertEquals(0, restore.restore(file))
             val rows = target.snapshot.value.todos
             assertTrue(rows.all { it.notes == "练习第一段" && it.group == "个人" })
             assertTrue(rows.all { it.children.single().description == "指法" })
             target.complete(rows.single(IosTodo::completed).id, false)
             assertEquals(1, target.snapshot.value.todos.size)
+            assertEquals(2, restore.restore(file, skipDuplicates = false))
+            assertEquals(2, target.snapshot.value.todos.groupBy { it.seriesId }.size)
+            val legacy = """{"todos":[{"id":99,"title":"旧备份","creationDateTime":"2022-01-01T12:00:00","isCompleted":false}]}"""
+                .encodeToByteArray()
+            assertEquals(1, restore.preview(legacy).todoCount)
+            assertEquals(1, restore.restore(legacy))
         } finally {
             FileSystem.SYSTEM.deleteRecursively(dir)
         }

@@ -106,7 +106,7 @@ fun TodoItem.reminderDateTime(): LocalDateTime? {
         }
 
         TodoReminderMode.BeforeDueDate -> {
-            val date = dueDate ?: return null
+            val date = semanticEndDate() ?: return null
             val time = reminderTime ?: return null
             val dayOffset = reminderDayOffset ?: return null
             date.minusDays(dayOffset.toLong()).atTime(time)

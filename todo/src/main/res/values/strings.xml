@@ -405,4 +405,5 @@
     <string name="due_time">Due Time</string>
     <string name="recognition_failed">Recognition failed</string>
     <string name="share_to_chicken_day">Share to 鸡的一日</string>
+    <string name="widget_cloud_sync">Sync with cloud</string>
 </resources>

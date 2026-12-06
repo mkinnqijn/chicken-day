@@ -27,11 +27,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 sealed interface CloudStatus {
     data object Idle : CloudStatus
     data object Working : CloudStatus
-    data object Failed : CloudStatus
+    data class Failed(val reason: String) : CloudStatus
     data class Synced(val conflicts: Int) : CloudStatus
 }
 
@@ -45,7 +48,8 @@ fun CloudSettings(
     logout: suspend () -> Unit,
     backupAvailable: () -> Boolean = { false },
     exportBackup: () -> Unit = {},
-    exportConflicts: suspend (ByteArray) -> Unit = {}
+    exportConflicts: suspend (ByteArray) -> Unit = {},
+    lastSuccess: Instant? = null
 ) {
     var open by remember { mutableStateOf(false) }
     ListItem(headlineContent = { Text("云端同步") }, modifier = Modifier.clickable { open = true })
@@ -103,12 +107,17 @@ fun CloudSettings(
     AlertDialog(onDismissRequest = { if (!busy) open = false }, title = { Text("云端同步") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val signedIn = current
+            if (signedIn != null || lastSuccess != null) {
+                val localTime = lastSuccess?.toLocalDateTime(TimeZone.currentSystemDefault())
+                val formatted = localTime?.let { "${it.date} ${it.time.toString().take(8)}" }
+                Text("上次成功同步：${formatted ?: "尚未成功同步"}")
+            }
             if (signedIn != null) {
                 Text(signedIn.user.email.orEmpty())
                 Text(when (status) {
                     CloudStatus.Idle -> "等待同步"
                     CloudStatus.Working -> "正在同步…"
-                    CloudStatus.Failed -> "同步暂未完成。本次更改已保存在本机。"
+                    is CloudStatus.Failed -> status.reason
                     is CloudStatus.Synced -> if (status.conflicts == 0) "同步完成" else
                         "同步完成，变更历史已保留 ${status.conflicts} 处冲突的原始版本。"
                 })
@@ -124,6 +133,7 @@ fun CloudSettings(
                     }) { Text("导出冲突原始版本") }
                 }
             } else {
+                if (status is CloudStatus.Failed) Text(status.reason)
                 if (form == AccountForm.Login) Text("首次同步会备份本机数据，并合并本机与账号中的数据。")
                 OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("邮箱") },
                     singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),

@@ -62,6 +62,42 @@ fun openCourseSchedulePage() {
     requestedDestination.value = Destination.CourseSchedule
 }
 
+fun requestCloudSync() {
+    initKoin()
+    dayCloud.requestSync()
+}
+
+suspend fun changeWidgetTodoCompletion(id: Long, completed: Boolean, token: String) {
+    try {
+        initKoin()
+        dayCloud.changeWidgetCompletion(id, completed, token)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // Keep the existing snapshot when storage is unavailable.
+    }
+}
+
+suspend fun snoozeAgendaReminder(id: Long) {
+    try {
+        initKoin()
+        dayCloud.snoozeAgendaReminder(id)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // A deleted task or unavailable database cannot be snoozed.
+    }
+}
+
+suspend fun runBackgroundCloudSync(): Boolean {
+    initKoin()
+    return dayCloud.runBackgroundRefresh()
+}
+
+fun endBackgroundCloudSync() {
+    dayCloud.endBackgroundRefresh()
+}
+
 fun MainViewController() = run {
     initKoin()
     val repository = KoinPlatform.getKoin().get<AppSettingsRepository>()
@@ -70,6 +106,7 @@ fun MainViewController() = run {
     ComposeUIViewController {
         val settings by remember { repository.getAppSettings() }.collectAsState(AppSettingsModel())
         val status by cloud.status.collectAsState()
+        val lastSuccess by cloud.lastSuccess.collectAsState()
         val destination by requestedDestination.collectAsState()
         val requestedTodo by agendaTodoToOpen.collectAsState()
         val addRequested by agendaAddRequested.collectAsState()
@@ -93,6 +130,7 @@ fun MainViewController() = run {
                 },
                 todoSettings = {
                     CloudSettings(cloud.account, status, cloud::syncNow, cloud::logout,
+                        lastSuccess = lastSuccess,
                         backupAvailable = { cloud.backupAvailable }, exportBackup = {
                             platformShareFile(cloud.backupPath.toString(), "application/zip")
                         }, exportConflicts = { bytes ->
