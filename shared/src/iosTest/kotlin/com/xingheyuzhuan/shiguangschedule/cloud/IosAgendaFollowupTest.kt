@@ -30,6 +30,37 @@ import kotlin.uuid.Uuid
 
 class IosAgendaFollowupTest {
     @Test
+    fun groupRenamesExcludeTheirOwnName() = temporaryDirectory { dir ->
+        val store = IosTodoStore((dir / "groups.sqlite").toString())
+        store.saveGroup(null, "Work")
+        store.saveGroup(null, " Work ")
+        store.saveGroup(null, "Life")
+        val id = store.snapshot.value.groups.last().id
+        store.saveGroup(id, "Work")
+        store.saveGroup(id, "Work (2)")
+        assertFails { store.saveGroup(id, " ") }
+        assertEquals(listOf("Work", "Work (1)", "Work (2)"), store.snapshot.value.groups.map { it.name })
+    }
+
+    @Test
+    fun missingReferencesAbortBeforeEditorCommit() = temporaryDirectory { dir ->
+        val store = IosTodoStore((dir / "editor.sqlite").toString())
+        val id = store.save(null, IosTodoDraft("original"), mapOf(null to listOf("child")))
+        val child = store.snapshot.value.todos.single().children.single().id
+        store.transaction { it.execute("DELETE FROM sub_todo_items WHERE id=?", listOf(child)) }
+        val draft = IosTodoDraft("unsaved")
+        var commits = 0
+        assertFails { store.save(id, draft, mapOf(child to listOf("edited"))) { commits++ } }
+        assertFails { store.save(id, draft.copy(groupId = 99)) { commits++ } }
+        store.refresh()
+        assertEquals("original", store.snapshot.value.todos.single().title)
+        assertEquals(0, commits)
+        store.save(id, draft, mapOf(child to listOf(""))) { commits++ }
+        assertEquals(1, commits)
+        assertEquals("unsaved", store.snapshot.value.todos.single().title)
+    }
+
+    @Test
     fun duplicateSeriesMatchTheirOwnOccurrencesAndSubtasks() = temporaryDirectory { dir ->
         val source = IosTodoStore((dir / "source.sqlite").toString())
         val target = IosTodoStore((dir / "target.sqlite").toString())

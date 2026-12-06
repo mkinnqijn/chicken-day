@@ -185,6 +185,57 @@ class CloudSyncIntegrationTest {
     }
 
     @Test
+    @Config(shadows = [BackupPreferences::class], instrumentedPackages = ["com.tencent.mmkv"])
+    fun duplicateSeriesBackupAddsOnlyMissingOccurrences() = runBlocking {
+        Device().use { device ->
+            val repo = device.todoRepository
+            val common = """"title":"same","dueDate":null,"creationDateTime":"2026-12-01T12:00:00",
+                "isCompleted":false,"flag":0,"completedDateTime":null,"startTime":null,"endTime":null"""
+            fun row(id: Int, series: Int, day: Int, parent: Int? = null) =
+                """{"id":$id,$common,"seriesId":"s$series","repeatRuleId":"r$series","occurrenceDate":"2026-12-0$day","generatedFromTodoId":$parent}"""
+            fun backup(rows: List<String>, children: String) = """{"exportedAt":"now","repeatRules":[
+                {"id":"r1","seriesId":"s1","frequency":"Daily","anchorDate":"2026-12-01"},
+                {"id":"r2","seriesId":"s2","frequency":"Daily","anchorDate":"2026-12-01"},
+                {"id":"r3","seriesId":"s3","frequency":"Weekly","anchorDate":"2026-12-01"}],
+                "todos":[${rows.joinToString()}],"subTodos":[$children]}"""
+            val partial = backup(listOf(row(20, 2, 1)),
+                """{"id":2,"parentId":20,"description":"right","isCompleted":false}""")
+            val full = backup(listOf(row(11, 1, 2, 10), row(21, 2, 2, 20), row(10, 1, 1),
+                row(20, 2, 1), row(30, 3, 1), """{"id":90,$common}"""),
+                """{"id":1,"parentId":10,"description":"left","isCompleted":false},
+                   {"id":2,"parentId":20,"description":"right","isCompleted":false}""")
+            val skip = DuplicatePolicy.SKIP_DUPLICATES
+            assertEquals(1, repo.importFromJson(partial, skip).imported)
+            val unchanged = device.snapshot()
+            assertEquals(1, repo.previewImportDuplicates(full).duplicate)
+            assertEquals(unchanged, device.snapshot())
+            assertEquals(5, repo.importFromJson(full, skip).imported)
+            assertEquals(6, repo.previewImportDuplicates(full).duplicate)
+            assertEquals(0, repo.importFromJson(full, skip).imported)
+            val rows = device.todoDb.todoDao().getAllTodosSnapshot()
+            assertEquals(3, rows.mapNotNull { it.seriesId }.distinct().size)
+            assertEquals(1, rows.count { it.seriesId == null })
+            val children = device.todoDb.todoDao().getAllSubTodosSnapshot().associateBy { it.parentId }
+            val next = rows.filter { it.generatedFromTodoId != null }
+            assertEquals(setOf("left", "right"), next.map { children.getValue(it.generatedFromTodoId!!).description }.toSet())
+            next.forEach { child -> assertEquals(child.seriesId, rows.single { it.id == child.generatedFromTodoId }.seriesId) }
+        }
+    }
+
+    // Windows JVM tests have no Android MMKV native library. Keep calendar mirroring disabled.
+    @org.robolectric.annotation.Implements(className = "com.tencent.mmkv.MMKV", isInAndroidSdk = false)
+    class BackupPreferences {
+        companion object {
+            @JvmStatic @org.robolectric.annotation.Implementation
+            fun defaultMMKV(): com.tencent.mmkv.MMKV = com.tencent.mmkv.MMKV::class.java
+                .getDeclaredConstructor(Long::class.javaPrimitiveType).apply { isAccessible = true }.newInstance(0L)
+        }
+        @org.robolectric.annotation.Implementation fun decodeBool(key: String, fallback: Boolean) = fallback
+        @org.robolectric.annotation.Implementation fun decodeInt(key: String, fallback: Int) = fallback
+        @org.robolectric.annotation.Implementation fun decodeString(key: String, fallback: String?) = fallback
+    }
+
+    @Test
     fun failedBackupImportRollsBackGroupsRulesTodosAndSubtasks() = runBlocking {
         Device().use { device ->
             device.seed("原有", "existing-table")

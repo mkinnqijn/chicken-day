@@ -163,7 +163,7 @@ internal fun IosAgendaScreen(
     val store = cloud.todos
     val data by store.snapshot.collectAsState()
     val scope = rememberCoroutineScope()
-    var editRequest by remember { mutableStateOf<AgendaEdit?>(null) }
+    val editor = remember { AgendaEditorState<AgendaEdit>() }
     var askingDelete by remember { mutableStateOf<List<IosTodo>>(emptyList()) }
     var showTrash by rememberSaveable { mutableStateOf(false) }
     var groupId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -185,7 +185,6 @@ internal fun IosAgendaScreen(
     var inputText by remember { mutableStateOf<String?>(null) }
     var aiJob by remember { mutableStateOf<Job?>(null) }
     var aiFailure by remember { mutableStateOf<String?>(null) }
-    var savingRecognition by remember { mutableStateOf(false) }
     var aiResults by remember { mutableStateOf(emptyList<RecognizedAgendaTodo>()) }
     var mergeTitle by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())) }
@@ -203,7 +202,7 @@ internal fun IosAgendaScreen(
             try {
                 val recognized = agendaAiClient.extract(IosAgendaAiPreferences.settings(), IosAgendaAiPreferences.key(),
                     text, image?.let { agendaImageDataUrl(it) }, now, data.groups)
-                editRequest = null
+                editor.request = null
                 aiResults = recognized
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -245,7 +244,7 @@ internal fun IosAgendaScreen(
         }
         showTrash = false
         selected = null
-        editRequest = item?.let { AgendaEdit(it, it.draft) }
+        editor.request = item?.let { AgendaEdit(it, it.draft) }
         onRequestedTodoOpened()
     }
 
@@ -316,7 +315,7 @@ internal fun IosAgendaScreen(
     val actionBackground = color.onBackground.copy(alpha = if (LocalIsDarkTheme.current) .1f else .05f)
         .compositeOver(color.background)
     fun openNew() {
-        editRequest = AgendaEdit(null, IosTodoDraft(
+        editor.request = AgendaEdit(null, IosTodoDraft(
             dueDate = if (overview != null) dayKey else today.toString(),
             groupId = groupId.takeIf { overview == null && !filterUngrouped }
         ))
@@ -325,7 +324,7 @@ internal fun IosAgendaScreen(
         if (addRequested) {
             showTrash = false
             selected = null
-            editRequest = AgendaEdit(null, IosTodoDraft(dueDate = today.toString()))
+            editor.request = AgendaEdit(null, IosTodoDraft(dueDate = today.toString()))
             onAddOpened()
         }
     }
@@ -345,7 +344,7 @@ internal fun IosAgendaScreen(
             AgendaHomeCard(
                 rendered, selected?.contains(row.id), today, now.time, overview == null && !row.deleted && agendaPrefs.markToday, !row.deleted && agendaPrefs.markOverdue,
                 openSwipe, { openSwipe = it },
-                onOpen = { if (selected != null) toggleRow(row) else if (!row.deleted) editRequest = AgendaEdit(row, row.draft) },
+                onOpen = { if (selected != null) toggleRow(row) else if (!row.deleted) editor.request = AgendaEdit(row, row.draft) },
                 onLongClick = { openSwipe = null; toggleRow(row) },
                 onComplete = { state, center ->
                     if (state && overview == null) {
@@ -580,26 +579,25 @@ internal fun IosAgendaScreen(
         burst?.let { current -> AgendaConfetti(current) { if (burst === current) burst = null } }
     }
 
-    editRequest?.let { request ->
+    editor.request?.let { request ->
         val item = request.item?.let { old -> data.todos.firstOrNull { it.id == old.id } ?: old }
         IosAgendaEditor(item, request.draft, data.groups, today, initialChildren = request.recognition?.children.orEmpty(),
             onCompleteChild = { id, checked -> change { store.completeChild(id, checked) } },
             onExtractText = { inputText = "" },
             onExtractImage = { photoPicker.pickImage() },
-            onDismiss = { editRequest = null },
+            onDismiss = { if (!editor.saving) editor.request = null },
+            saving = editor.saving, saveError = error.takeIf { editor.failed },
             onSendCalendar = request.item?.takeIf { it.dueDate != null }?.let { row -> { sendCalendar(listOf(row)) } },
             onSave = { draft, children, editScope ->
-                savingRecognition = request.recognition != null
-                editRequest = null
-                change {
-                    try {
-                        store.save(request.item?.id, draft, children, editScope)
+                editor.save(scope, request, onFailure = { error = getString(Res.string.ios_agenda_operation_failed) }) { committed ->
+                    error = null
+                    store.save(request.item?.id, draft, children, editScope) {
+                        committed()
                         request.recognition?.let { aiResults = aiResults - it }
-                        if (draft.reminder != null && !requestCourseNotificationPermission()) {
-                            error = getString(Res.string.ios_agenda_notification_permission)
-                        }
-                    } finally {
-                        if (request.recognition != null) savingRecognition = false
+                    }
+                    cloud.afterTodoEdit()
+                    if (draft.reminder != null && !requestCourseNotificationPermission()) {
+                        error = getString(Res.string.ios_agenda_notification_permission)
                     }
                 }
             })
@@ -625,13 +623,13 @@ internal fun IosAgendaScreen(
             text = { Text(failure) },
             confirmButton = { TextButton({ aiFailure = null }) { Text(stringResource(Res.string.ios_agenda_confirm)) } })
     }
-    if (aiResults.isNotEmpty() && editRequest == null && !savingRecognition) {
+    if (aiResults.isNotEmpty() && editor.request == null && !editor.saving) {
         AlertDialog(onDismissRequest = { aiResults = emptyList() }, title = { Text(stringResource(Res.string.ios_agenda_check_recognition)) },
             text = {
                 Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
                     aiResults.forEach { result ->
                         TextButton(onClick = {
-                            editRequest = AgendaEdit(null, result.draft, result)
+                            editor.request = AgendaEdit(null, result.draft, result)
                         }) {
                             Text(listOfNotNull(result.draft.title, result.draft.dueDate,
                                 result.draft.startTime, result.draft.location.takeIf(String::isNotBlank)).joinToString(" · "))
@@ -1006,7 +1004,7 @@ private fun AgendaGroupEditor(
         text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(Res.string.ios_agenda_group_name)) }) },
         confirmButton = {
             TextButton(
-                enabled = name.isNotBlank() && groups.none { it.id != group?.id && it.name == name.trim() },
+                enabled = name.isNotBlank(),
                 onClick = { save(group, name.trim()); editing = false }
             ) { Text(stringResource(Res.string.ios_agenda_save)) }
         },

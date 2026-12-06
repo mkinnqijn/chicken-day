@@ -1024,6 +1024,9 @@ class TodoRepository(
         val endDate: String?,
         val creationDateTime: String,
         val isCompleted: Boolean,
+        val isPinned: Boolean,
+        val location: String,
+        val deletedAt: String?,
         val flag: Int,
         val completedDateTime: String?,
         val startTime: String?,
@@ -1039,7 +1042,8 @@ class TodoRepository(
         val occurrenceDate: String?,
         val generatedFromTodoId: Int?,
         val occurrenceEditedAt: String?,
-        val subTodos: List<SubTodoFingerprint>
+        val subTodos: List<SubTodoFingerprint>,
+        val groupName: String? = null
     )
 
     private val backupJson = Json {
@@ -1144,43 +1148,30 @@ class TodoRepository(
             LocalDate.parse(rule.anchorDate)
             rule.endDate?.let(LocalDate::parse)
         }
-        val repeatRuleIdMap = backup.repeatRules.associate { it.id to UUID.randomUUID().toString() }
-        val seriesIdMap =
-            backup.repeatRules.associate { it.seriesId to UUID.randomUUID().toString() }
+        val matches = if (policy == DuplicatePolicy.SKIP_DUPLICATES) matchBackup(backup) else BackupMatches()
+        val repeatRuleIdMap = matches.rules.toMutableMap()
+        val seriesIdMap = matches.series.toMutableMap()
         val groupIdMap = importTodoGroups(backup.groups)
-        val importedRuleIds = mutableSetOf<String>()
-        val todoIdMap = mutableMapOf<Int, Int>()
-
-        val existingFingerprints = todoDao.getAllTodosWithSubTodosSnapshot()
-            .map { it.toFingerprint() }
-            .toMutableSet()
-
+        val todoIdMap = matches.todos.toMutableMap()
+        val pendingParents = mutableMapOf<Int, Int>()
         val importedTodoIds = mutableListOf<Int>()
 
+        val rulesById = backup.repeatRules.associateBy { it.id }
+        val knownSeries = backup.repeatRules.mapTo(mutableSetOf()) { it.seriesId }
         for (todoDto in backup.todos) {
             val relatedSubDtos = subTodosByParent[todoDto.id].orEmpty()
-            val fp = buildFingerprint(todoDto, relatedSubDtos)
+            if (todoDto.id in matches.todos) continue
             val deletedAt = todoDto.deletedAt?.let(LocalDateTime::parse)
-
-            if (policy == DuplicatePolicy.SKIP_DUPLICATES && fp in existingFingerprints) {
-                continue
-            }
-
-            val mappedRepeatRuleId = todoDto.repeatRuleId?.let(repeatRuleIdMap::get)
-            val mappedSeriesId = todoDto.seriesId?.let(seriesIdMap::get)
-            val mappedGroupId = todoDto.groupId?.let(groupIdMap::get)
-            if (todoDto.repeatRuleId != null && mappedRepeatRuleId != null && mappedRepeatRuleId !in importedRuleIds) {
-                backup.repeatRules.firstOrNull { it.id == todoDto.repeatRuleId }?.let { ruleDto ->
-                    todoDao.insertRepeatRuleForImport(
-                        ruleDto.toRepeatRule(
-                            mappedRepeatRuleId,
-                            mappedSeriesId ?: UUID.randomUUID().toString()
-                        )
-                    )
-                    importedRuleIds += mappedRepeatRuleId
+            val rule = rulesById[todoDto.repeatRuleId]
+            val sourceSeries = todoDto.seriesId?.takeIf(knownSeries::contains) ?: rule?.seriesId
+            val mappedSeriesId = sourceSeries?.let { seriesIdMap.getOrPut(it) { UUID.randomUUID().toString() } }
+            val mappedRepeatRuleId = rule?.let {
+                repeatRuleIdMap[it.id] ?: UUID.randomUUID().toString().also { id ->
+                    todoDao.insertRepeatRuleForImport(it.toRepeatRule(id, requireNotNull(mappedSeriesId)))
+                    repeatRuleIdMap[it.id] = id
                 }
             }
-
+            val mappedGroupId = todoDto.groupId?.let(groupIdMap::get)
             val newTodoId = todoDao.insertTodoForImport(
                 TodoItem(
                     id = 0, // auto-generate
@@ -1203,7 +1194,7 @@ class TodoRepository(
                     repeatRuleId = mappedRepeatRuleId,
                     seriesId = mappedSeriesId,
                     occurrenceDate = todoDto.occurrenceDate?.let(LocalDate::parse),
-                    generatedFromTodoId = todoDto.generatedFromTodoId?.let(todoIdMap::get),
+                    generatedFromTodoId = null,
                     occurrenceEditedAt = todoDto.occurrenceEditedAt?.let(LocalDateTime::parse),
                     location = todoDto.location,
                     groupId = mappedGroupId,
@@ -1224,11 +1215,11 @@ class TodoRepository(
                 )
             }
 
-            if (policy == DuplicatePolicy.SKIP_DUPLICATES) {
-                existingFingerprints.add(fp)
-            }
+            todoDto.generatedFromTodoId?.let { pendingParents[newTodoId] = it }
         }
-
+        for ((child, sourceParent) in pendingParents) {
+            todoIdMap[sourceParent]?.let { todoDao.setImportedParent(child, it) }
+        }
         return importedTodoIds
     }
 
@@ -1239,6 +1230,9 @@ class TodoRepository(
             endDate = todoItem.endDate?.toString(),
             creationDateTime = todoItem.creationDateTime.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
             isCompleted = todoItem.isCompleted,
+            isPinned = todoItem.isPinned,
+            location = todoItem.location,
+            deletedAt = todoItem.deletedAt?.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
             flag = todoItem.flag,
             completedDateTime = todoItem.completedDateTime?.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
             startTime = todoItem.startTime?.format(DateTimeFormatter.ISO_LOCAL_TIME),
@@ -1274,23 +1268,26 @@ class TodoRepository(
             title = todo.title,
             dueDate = todo.dueDate,
             endDate = todo.endDate,
-            creationDateTime = todo.creationDateTime,
+            creationDateTime = LocalDateTime.parse(todo.creationDateTime).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
             isCompleted = todo.isCompleted,
+            isPinned = todo.isPinned,
+            location = todo.location,
+            deletedAt = todo.deletedAt?.let(LocalDateTime::parse)?.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
             flag = todo.flag,
-            completedDateTime = todo.completedDateTime,
-            startTime = todo.startTime,
-            endTime = todo.endTime,
+            completedDateTime = todo.completedDateTime?.let(LocalDateTime::parse)?.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
+            startTime = todo.startTime?.let(LocalTime::parse)?.format(DateTimeFormatter.ISO_LOCAL_TIME),
+            endTime = todo.endTime?.let(LocalTime::parse)?.format(DateTimeFormatter.ISO_LOCAL_TIME),
             reminderMode = todo.reminderMode,
             reminderOffsetMinutes = todo.reminderOffsetMinutes,
             reminderDayOffset = todo.reminderDayOffset,
-            reminderTime = todo.reminderTime,
+            reminderTime = todo.reminderTime?.let(LocalTime::parse)?.format(DateTimeFormatter.ISO_LOCAL_TIME),
             reminderPersistent = todo.reminderPersistent,
             reminderStrong = todo.reminderStrong,
             repeatRuleId = todo.repeatRuleId,
             seriesId = todo.seriesId,
             occurrenceDate = todo.occurrenceDate,
             generatedFromTodoId = todo.generatedFromTodoId,
-            occurrenceEditedAt = todo.occurrenceEditedAt,
+            occurrenceEditedAt = todo.occurrenceEditedAt?.let(LocalDateTime::parse)?.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
             subTodos = subTodos
                 .map { SubTodoFingerprint(it.description, it.isCompleted) }
                 .sortedWith(
@@ -1310,34 +1307,89 @@ class TodoRepository(
 
     suspend fun previewImportDuplicates(json: String): ImportPreviewResult {
         val backup = backupJson.decodeFromString<TodoBackupFile>(json)
-        val subTodosByParent = backup.subTodos.groupBy { it.parentId }
+        val duplicates = todoDatabase.withTransaction { matchBackup(backup).todos.size }
+        return ImportPreviewResult(backup.todos.size, duplicates, backup.todos.size - duplicates)
+    }
 
-        val existing = todoDao.getAllTodosWithSubTodosSnapshot()
-            .map { it.toFingerprint() }
-            .toMutableSet()
+    private data class BackupMatches(
+        val todos: MutableMap<Int, Int> = mutableMapOf(),
+        val rules: MutableMap<String, String> = mutableMapOf(),
+        val series: MutableMap<String, String> = mutableMapOf()
+    )
 
-        var duplicateCount = 0
-        var uniqueCount = 0
+    private fun RepeatRule.normalized(): RepeatRule {
+        fun String?.sortedValues() = this?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)
+            ?.distinct()?.sorted()?.joinToString(",")?.ifEmpty { null }
+        return copy(id = "", seriesId = "", weekdays = weekdays.sortedValues(), months = months.sortedValues(),
+            monthDays = monthDays.sortedValues() ?: monthDay?.toString(), monthDay = null)
+    }
 
-        val seenInThisBackup = mutableSetOf<TodoFingerprint>()
+    private suspend fun matchBackup(backup: TodoBackupFile): BackupMatches {
+        val matches = BackupMatches()
+        val children = backup.subTodos.groupBy { it.parentId }
+        val incomingRules = backup.repeatRules.associateBy { it.id }
+        val knownSeries = backup.repeatRules.mapTo(mutableSetOf()) { it.seriesId }
+        val sourceGroups = backup.groups.associate { it.id to it.name.trim().ifEmpty { null } }
+        val localGroups = todoDao.getAllTodoGroupsSnapshot().associate { it.id to it.name }
+        val source = backup.todos.associate { row ->
+            val rule = incomingRules[row.repeatRuleId]
+            row.id to buildFingerprint(row, children[row.id].orEmpty()).copy(
+                repeatRuleId = rule?.id,
+                seriesId = row.seriesId?.takeIf(knownSeries::contains) ?: rule?.seriesId,
+                groupName = sourceGroups[row.groupId]
+            )
+        }
+        val local = todoDao.getAllTodosWithSubTodosSnapshot().associate { row ->
+            row.todoItem.id to row.toFingerprint().copy(groupName = localGroups[row.todoItem.groupId])
+        }
+        val sourceRules = incomingRules.mapValues { (_, rule) -> rule.toRepeatRule("", "").normalized() }
+        val localRules = todoDao.getAllRepeatRulesSnapshot().associate { it.id to it.normalized() }
 
-        for (todoDto in backup.todos) {
-            val fp = buildFingerprint(todoDto, subTodosByParent[todoDto.id].orEmpty())
-
-            val isDuplicate = fp in existing || fp in seenInThisBackup
-            if (isDuplicate) {
-                duplicateCount++
-            } else {
-                uniqueCount++
-                seenInThisBackup.add(fp)
+        data class Occurrence(val content: TodoFingerprint, val rule: RepeatRule?, val parent: TodoFingerprint?)
+        fun TodoFingerprint.content() = copy(seriesId = null, repeatRuleId = null, generatedFromTodoId = null)
+        fun occurrences(rows: Map<Int, TodoFingerprint>, rules: Map<String, RepeatRule>) = rows.mapValues { (_, row) ->
+            Occurrence(row.content(), rules[row.repeatRuleId], rows[row.generatedFromTodoId]?.content())
+        }
+        val incoming = occurrences(source, sourceRules)
+        val existing = occurrences(local, localRules)
+        val localSeries = local.keys.groupBy { local.getValue(it).seriesId }
+        val sourceSeries = source.keys.groupBy { source.getValue(it).seriesId }
+        val candidates = existing.entries.groupBy({ it.value }, { local.getValue(it.key).seriesId })
+            .mapValues { (_, series) -> series.filterNotNull().groupingBy { it }.eachCount() }
+        data class Pairing(val source: String, val local: String, val overlap: Int)
+        val pairings = sourceSeries.flatMap { (series, ids) ->
+            if (series == null) return@flatMap emptyList()
+            val scores = mutableMapOf<String, Int>()
+            for ((key, count) in ids.groupingBy(incoming::getValue).eachCount()) {
+                for ((candidate, available) in candidates[key].orEmpty()) {
+                    scores[candidate] = scores.getOrDefault(candidate, 0) + minOf(count, available)
+                }
+            }
+            scores.map { (candidate, score) -> Pairing(series, candidate, score) }
+        }
+        val claimed = mutableSetOf<String>()
+        for (pair in pairings.sortedByDescending { it.overlap }) {
+            if (pair.source !in matches.series && claimed.add(pair.local)) matches.series[pair.source] = pair.local
+        }
+        for ((series, ids) in sourceSeries) {
+            val selected = if (series == null) null else matches.series[series] ?: continue
+            val localIds = localSeries[selected].orEmpty()
+            val buckets = localIds.groupBy(existing::getValue).mapValues { (_, values) -> ArrayDeque(values) }
+            val slots = localIds.mapNotNull { id -> local.getValue(id).occurrenceDate?.let { it to id } }.toMap()
+            for (id in ids) {
+                val row = source.getValue(id)
+                // A bound series owns each date slot even after a local edit.
+                val candidate = if (series != null && row.occurrenceDate != null) slots[row.occurrenceDate]
+                    else buckets[incoming.getValue(id)]?.removeFirstOrNull()
+                if (candidate == null) continue
+                matches.todos[id] = candidate
+                val mapped = local.getValue(candidate).repeatRuleId
+                if (row.repeatRuleId != null && mapped != null && sourceRules[row.repeatRuleId] == localRules[mapped]) {
+                    matches.rules[row.repeatRuleId] = mapped
+                }
             }
         }
-
-        return ImportPreviewResult(
-            total = backup.todos.size,
-            duplicate = duplicateCount,
-            unique = uniqueCount
-        )
+        return matches
     }
 
     fun searchTodos(query: String): Flow<List<TodoItemWithSubTodos>> {
