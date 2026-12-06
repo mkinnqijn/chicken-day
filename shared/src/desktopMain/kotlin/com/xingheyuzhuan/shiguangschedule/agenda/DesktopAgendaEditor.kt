@@ -27,6 +27,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.FilterChip
@@ -45,8 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopAgendaGroup
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopAgendaReminder
@@ -72,9 +75,17 @@ internal fun DesktopAgendaEditor(
     prefilledChildren: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onSendCalendar: (() -> Unit)?,
+    calendarNotice: String? = null,
     onCompleteChild: (Long, Boolean) -> Unit,
-    onExtractText: () -> Unit,
+    onExtractText: (String) -> Unit,
     onExtractImage: () -> Unit,
+    showRecognition: Boolean = item == null,
+    recognizedImageText: String? = null,
+    extracting: Boolean = false,
+    onCancelExtraction: () -> Unit = {},
+    extractionNotice: String? = null,
+    onReadImageLocally: (() -> Unit)? = null,
+    onDraftFromLocalText: ((String) -> Unit)? = null,
     onSave: (DesktopTodoDraft, Map<Long?, List<String>>, DesktopRepeatScope) -> Unit
 ) {
     var draft by remember(initial) { mutableStateOf(initial) }
@@ -95,7 +106,7 @@ internal fun DesktopAgendaEditor(
         mutableStateOf(item?.children.orEmpty().associate { it.id to it.description })
     }
     var additionalChildren by remember(item?.id, prefilledChildren) { mutableStateOf(prefilledChildren.joinToString("\n")) }
-    var advance by remember(item?.id, prefilledChildren) { mutableStateOf(item != null || prefilledChildren.isNotEmpty()) }
+    var advance by remember(item?.id, showRecognition) { mutableStateOf(!showRecognition) }
     var flags by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf<DesktopSchedulePicker?>(null) }
     var chooseScope by remember { mutableStateOf(false) }
@@ -162,19 +173,57 @@ internal fun DesktopAgendaEditor(
         if (item?.draft?.rule != null) chooseScope = true else save(DesktopRepeatScope.OnlyThis)
     }
     val titleFocus = remember { FocusRequester() }
-    val editorContent: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).imePadding()) {
-            if (item == null) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.weight(1f).height(48.dp)
-                        .background(colors.surfaceVariant, RoundedCornerShape(12.dp))
-                        .clickable(onClick = onExtractText).padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.CenterStart) {
-                        Text("从文本中提取…", fontSize = 16.sp, color = colors.onSurfaceVariant)
+    var textToExtract by remember { mutableStateOf("") }
+    LaunchedEffect(recognizedImageText) {
+        if (recognizedImageText != null) textToExtract = recognizedImageText
+    }
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, sheetMaxWidth = 580.dp,
+        containerColor = colors.background) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).imePadding().testTag("agenda-editor-sheet")
+            .onPreviewKeyEvent {
+                when {
+                    it.type != KeyEventType.KeyDown || picker != null || chooseScope -> false
+                    it.key == Key.Enter && it.isCtrlPressed && canSave -> { confirmSave(); true }
+                    else -> false
+                }
+            }) {
+            if (showRecognition) {
+                if (extracting) {
+                    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LinearProgressIndicator(Modifier.weight(1f))
+                        TextButton(onCancelExtraction) { Text("取消识别") }
                     }
-                    AgendaIconButton(Res.drawable.agenda_photo, "从图像中提取", onExtractImage, background = colors.surface)
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        .background(colors.surfaceVariant, RoundedCornerShape(20.dp))
+                        .padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BasicTextField(textToExtract, { textToExtract = it },
+                            Modifier.weight(1f).testTag("agenda-recognition-input")
+                                .semantics { contentDescription = "从文本中提取" }
+                                .onPreviewKeyEvent {
+                                    if (it.type == KeyEventType.KeyDown && it.key == Key.Enter &&
+                                        !it.isCtrlPressed && textToExtract.isNotBlank()) {
+                                        onExtractText(textToExtract)
+                                        true
+                                    } else false
+                                }, singleLine = true, cursorBrush = SolidColor(colors.primary),
+                            textStyle = TextStyle(fontSize = 16.sp, color = colors.onSurface),
+                            decorationBox = { input ->
+                                if (textToExtract.isBlank()) Text("从文本中提取…", color = colors.onSurfaceVariant)
+                                input()
+                            })
+                        if (textToExtract.isBlank()) {
+                            AgendaIconButton(Res.drawable.agenda_photo, "从图像中提取", onExtractImage)
+                        } else TextButton({ onExtractText(textToExtract) }) { Text("提取") }
+                    }
+                }
+                extractionNotice?.let { Text(it, Modifier.padding(bottom = 6.dp), color = colors.error,
+                    style = MaterialTheme.typography.bodySmall) }
+                if (recognizedImageText != null && onDraftFromLocalText != null && !extracting) {
+                    TextButton({ onDraftFromLocalText(textToExtract) }, enabled = textToExtract.isNotBlank()) {
+                        Text("按本机读取的文字建立草稿")
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceBetween,
@@ -192,7 +241,13 @@ internal fun DesktopAgendaEditor(
                 Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(colors.surfaceVariant, RoundedCornerShape(12.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
                     LaunchedEffect(Unit) { titleFocus.requestFocus() }
-                    BasicTextField(draft.title, { draft = draft.copy(title = it) }, Modifier.fillMaxWidth().focusRequester(titleFocus),
+                    BasicTextField(draft.title, { draft = draft.copy(title = it) }, Modifier.fillMaxWidth()
+                        .testTag("agenda-editor-title").focusRequester(titleFocus).onPreviewKeyEvent {
+                            if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && !it.isShiftPressed && canSave) {
+                                confirmSave()
+                                true
+                            } else false
+                        },
                         singleLine = true, cursorBrush = SolidColor(colors.primary),
                         textStyle = TextStyle(fontSize = 16.sp, color = colors.onSurface),
                         decorationBox = { input ->
@@ -222,7 +277,13 @@ internal fun DesktopAgendaEditor(
                     draft.dueDate?.let { Text(it, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp)) }
                 }
                 if (advance) {
-                    if (onSendCalendar != null) TextButton(onSendCalendar) { Text("同步到系统日历") }
+                    if (onSendCalendar != null) {
+                        TextButton(onSendCalendar) { Text("生成 ICS 并打开日历应用") }
+                        calendarNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    if (showRecognition && onReadImageLocally != null) {
+                        TextButton(onReadImageLocally) { Text("仅用本机读取图片文字") }
+                    }
                     DesktopScheduleButton("日期", draft.dueDate, {
                         pickDate("日期", draft.dueDate) { draft = draft.copy(dueDate = it) }
                     }, {
@@ -331,19 +392,6 @@ internal fun DesktopAgendaEditor(
                     Text("请检查日期、时间、重复范围和提醒设置。", color = colors.error)
                 }
             }
-        }
-    }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Surface(modifier = Modifier.widthIn(max = 580.dp).fillMaxWidth(.94f).heightIn(max = 680.dp)
-                .padding(vertical = 12.dp).onPreviewKeyEvent {
-                    when {
-                        it.type != KeyEventType.KeyDown || picker != null || chooseScope -> false
-                        it.key == Key.Escape -> { onDismiss(); true }
-                        it.key == Key.Enter && !it.isShiftPressed && canSave -> { confirmSave(); true }
-                        else -> false
-                    }
-                }, shape = RoundedCornerShape(18.dp), color = colors.background) { editorContent() }
         }
     }
     picker?.let { request ->

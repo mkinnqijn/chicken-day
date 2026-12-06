@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.asSkiaBitmap
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.EncodedImageFormat
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import com.xingheyuzhuan.shiguangschedule.cloud.*
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
@@ -46,17 +48,21 @@ class DesktopPageInteractionTest {
         val settings = koin.get<AppSettingsRepository>()
         val originalSettings = runBlocking { settings.getAppSettingsOnce() }
         val fixtureName = "CI 课表 " + System.nanoTime()
-        val courseTitle = "CI 午后课程"
+        val courseTitle = "CI 上午课程"
+        val alternate = if (day.dayOfWeek == java.time.DayOfWeek.SUNDAY) day.minusDays(1) else day.plusDays(1)
         val table = runBlocking {
             repo.createNewCourseTable(fixtureName)
             val table = repo.getAllCourseTables().first().single { it.name == fixtureName }
             val config = requireNotNull(settings.getCourseConfigOnce(table.id))
-            settings.insertOrUpdateCourseConfig(config.copy(semesterStartDate = day.toString()))
+            val monday = day.minusDays((day.dayOfWeek.value - 1).toLong())
+            settings.insertOrUpdateCourseConfig(config.copy(semesterStartDate = monday.toString(), showWeekends = true))
             settings.insertOrUpdateAppSettings(originalSettings.copy(currentCourseTableId = table.id))
             repo.upsertCourse(Course("ci-" + table.id, table.id, courseTitle, "", "CI 教室",
-                day.dayOfWeek.value, null, null, true, "15:00", "16:00", 1), listOf(1))
+                day.dayOfWeek.value, null, null, true, "08:30", "09:30", 1), listOf(1))
             table
         }
+        val markerName = "CI 日期标记 $title"
+        val markerId = runBlocking { cloud.todos.save(null, DesktopTodoDraft(markerName, alternate.toString())) }
         try { runComposeUiTest {
             setContent {
                 val palette = desktopChickenDayColors(false, 0xffff8a30L)
@@ -89,14 +95,33 @@ class DesktopPageInteractionTest {
             onNodeWithContentDescription("添加新待办事项").assertExists()
             shortcut(Key.Three)
             onAllNodesWithText("今天").onFirst().assertExists()
-            onNodeWithContentDescription(day.plusDays(1).toString()).performClick()
-            assertEquals(day.plusDays(1), selectedDay)
+            val markedDate = onNode(hasContentDescription(alternate.toString()) and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "有待办"))
+            markedDate.assertIsDisplayed().performClick()
+            assertEquals(alternate, selectedDay)
+            onNodeWithText(markerName).assertIsDisplayed()
             onNodeWithContentDescription(day.toString()).performClick()
             waitUntilAtLeastOneExists(hasText(courseTitle), 15_000)
+            val collapsed = hasText("展开月历")
+            onNode(collapsed).assertIsDisplayed()
+            val agenda = onNodeWithTag("overview-agenda")
+            agenda.performMouseInput { moveTo(center); scroll(-900f) }
+            onNodeWithText("收起月历").assertIsDisplayed()
+            onNodeWithTag("overview-month-grid").performMouseInput {
+                moveTo(center)
+                press()
+                moveBy(Offset(-140f, 0f))
+                release()
+            }
+            val next = java.time.YearMonth.from(day).plusMonths(1)
+            waitUntilAtLeastOneExists(hasText("${next.year}年${next.monthValue}月"), 5_000)
+            onNodeWithText("今天").performClick()
+            waitUntilAtLeastOneExists(hasText("${day.year}年${day.monthValue}月"), 5_000)
+            agenda.performMouseInput { moveTo(center); scroll(900f) }
+            onNode(collapsed).assertIsDisplayed()
             capture("overview")
             shortcut(Key.Two)
-            waitForIdle()
-            assertTrue(onAllNodes(hasClickAction()).fetchSemanticsNodes().isNotEmpty())
+            waitUntilAtLeastOneExists(hasText(courseTitle, substring = true), 15_000)
             capture("courses")
             shortcut(Key.Four)
             val desktopSettings = hasText("Windows 桌面与同步配置")
@@ -111,7 +136,7 @@ class DesktopPageInteractionTest {
             capture("agenda")
             shortcut(Key.N)
             onNodeWithText("新建待办事项").assertExists()
-            onAllNodes(hasSetTextAction()).onFirst().performTextInput(title)
+            onNodeWithTag("agenda-editor-title").performTextInput(title)
             onNodeWithContentDescription("完成").performClick()
             waitUntil(timeoutMillis = 15000) { cloud.todos.snapshot.value.todos.any { it.title == title } }
             shortcut(Key.F)
@@ -127,9 +152,18 @@ class DesktopPageInteractionTest {
             assertTrue(onNodeWithText(title).fetchSemanticsNode().boundsInRoot.top <
                 onNodeWithText(courseTitle).fetchSemanticsNode().boundsInRoot.top)
             capture("windows-overview-mixed")
+            agenda.performMouseInput { moveTo(center); scroll(-900f) }
+            onNodeWithText("收起月历").assertIsDisplayed()
+            capture("windows-overview-expanded")
+            agenda.performMouseInput { moveTo(center); scroll(900f) }
             onNodeWithText(courseTitle).performClick()
             assertEquals(Destination.AddEditCourse("ci-" + table.id), dest.value)
+            runOnIdle { dest.value = Destination.DayPlan }
+            assertEquals(day, selectedDay)
+            onNodeWithText(title).performClick()
+            assertEquals(Destination.TodaySchedule, dest.value)
         } } finally { runBlocking {
+            cloud.todos.delete(markerId, hard = true)
             settings.insertOrUpdateAppSettings(originalSettings)
             repo.deleteCourseTable(table)
         } }

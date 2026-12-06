@@ -4,10 +4,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -16,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.xingheyuzhuan.shiguangschedule.agenda.AgendaFrequency
 import com.xingheyuzhuan.shiguangschedule.agenda.AgendaRecurrence
 import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaBackupReview
+import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaCalendarExporter
 import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaEditor
 import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaScreen
 import com.xingheyuzhuan.shiguangschedule.cloud.*
@@ -68,7 +71,7 @@ class WindowsAgendaAcceptanceTest {
         val id = runBlocking { store.save(null, DesktopTodoDraft("CI 系列", base.toString(), rule = repeat)) }
         val original = store.snapshot.value.todos.single()
         var result: Pair<DesktopTodoDraft, DesktopRepeatScope>? = null
-        runComposeUiTest {
+        runSkikoComposeUiTest(size = Size(500f, 450f)) {
             setContent {
                 ShiguangScheduleTheme(desktopChickenDayColors(false, 0xffff8a30L), false) {
                     DesktopAgendaEditor(original, original.draft, emptyList(), base,
@@ -92,7 +95,8 @@ class WindowsAgendaAcceptanceTest {
             onNodeWithText("持续提醒").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
             onNodeWithText("持续提醒").assertIsSelected()
             capture("windows-reminder-editor", "待办详情")
-            onNodeWithContentDescription("完成").performClick()
+            onNodeWithTag("agenda-editor-title").performScrollTo().performClick()
+            onNodeWithTag("agenda-editor-title").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }
             onNodeWithText("只改这次").performClick()
         }
         val (draft, scope) = requireNotNull(result)
@@ -125,6 +129,39 @@ class WindowsAgendaAcceptanceTest {
             store.save(other.id, other.draft.copy(title = "改整个系列"), repeatScope = DesktopRepeatScope.EntireSeries)
         }
         assertEquals("CI 系列", store.snapshot.value.todos.single { it.id == id }.title)
+    }
+
+    @Test fun rangeRemindersUseTheDeadlineWithoutMovingTheStartReminder() {
+        fun reminder(config: DesktopAgendaReminder, end: String? = "2026-12-07"): Instant? {
+            val draft = DesktopTodoDraft("CI 提醒", "2026-12-05", endDate = end, startTime = "08:30",
+                reminder = config)
+            val row = DesktopTodo(1, draft, false, "", null, false, null, emptyList(), null, null, null)
+            return Reminders.todoTime(row, ZoneOffset.UTC)
+        }
+        val due = DesktopAgendaReminder("BeforeDueDate", dayOffset = 0, time = "09:00")
+        assertEquals(Instant.parse("2026-12-07T09:00:00Z"), reminder(due))
+        assertEquals(Instant.parse("2026-12-06T09:00:00Z"), reminder(due.copy(dayOffset = 1)))
+        assertEquals(Instant.parse("2026-12-05T09:00:00Z"), reminder(due, end = null))
+        assertEquals(Instant.parse("2026-12-05T08:20:00Z"),
+            reminder(DesktopAgendaReminder("BeforeStart", offsetMinutes = 10)))
+    }
+
+    @Test fun calendarFileIsAvailableWithoutAnAssociatedCalendarApplication() {
+        val dir = Files.createTempDirectory("chicken-ics-acceptance")
+        val exporter = DesktopAgendaCalendarExporter(dir) { throw UnsupportedOperationException("No ICS handler") }
+        val row = DesktopTodo(1, DesktopTodoDraft("跨日", "2026-12-05", "2026-12-07",
+            startTime = "08:30", location = "CI 教室"), false, "", null, false, null, emptyList(), null, null, null)
+        try {
+            val export = assertNotNull(exporter.send(listOf(row)))
+            assertEquals(1, export.count)
+            assertFalse(export.opened)
+            val file = Files.readString(export.file)
+            assertContains(file, "DTSTART:20261205T083000")
+            assertContains(file, "DTEND:20261207T083000")
+            assertContains(file, "LOCATION:CI 教室")
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
     }
 
     @Test fun groupHandleReordersWithMouse() {
@@ -209,21 +246,29 @@ class WindowsAgendaAcceptanceTest {
         val cloud = DesktopCloudSync(store)
         val day = LocalDate.now()
         val title = "CI 小组件点击"
-        val id = runBlocking { store.save(null, DesktopTodoDraft(title, day.toString(), location = "CI 地点")) }
+        val id = runBlocking {
+            store.save(null, DesktopTodoDraft(title, day.minusDays(1).toString(), day.plusDays(1).toString(),
+                startTime = "08:30", endTime = "12:40", location = "CI 地点"))
+        }
         val oldMode = WindowsPrefs.value("widget.mode")
         val oldHidden = WindowsPrefs.value("widget.hidden-completions")
+        val oldOverdue = WindowsPrefs.value("widget.overdue")
         WindowsPrefs.put("widget.mode", "Tasks")
+        WindowsPrefs.putBoolean("widget.overdue", true)
         WindowsPrefs.remove("widget.hidden-completions")
         var opened: String? = null
         try {
             runComposeUiTest {
                 setContent {
                     ShiguangScheduleTheme(desktopChickenDayColors(false, 0xffff8a30L), false) {
-                        Box(Modifier.width(280.dp)) { WidgetView(cloud, day, { opened = it }, {}) }
+                        Surface(Modifier.width(280.dp)) { WidgetView(cloud, day, { opened = it }, {}) }
                     }
                 }
                 val hideSelector = hasContentDescription("从小组件隐藏已完成待办")
                 onNodeWithText(title).assertExists()
+                onNodeWithText("08:30 - 12:40").assertIsDisplayed()
+                onNodeWithText("CI 地点").assertIsDisplayed()
+                onNodeWithText("${day.minusDays(1).monthValue}/${day.minusDays(1).dayOfMonth} - ${day.plusDays(1).monthValue}/${day.plusDays(1).dayOfMonth}").assertIsDisplayed()
                 onNodeWithContentDescription("完成待办").performClick()
                 waitUntilAtLeastOneExists(hideSelector, 15_000)
                 onNodeWithContentDescription("撤销完成").performClick()
@@ -247,10 +292,16 @@ class WindowsAgendaAcceptanceTest {
                 waitUntilAtLeastOneExists(hideSelector, 15_000)
                 onNodeWithText(title).performMouseInput { click(center) }
                 assertEquals("t-$id", opened)
+                runBlocking { store.save(null, DesktopTodoDraft("CI 过期待办", day.minusDays(1).toString())) }
+                waitUntilAtLeastOneExists(hasText("CI 过期待办"), 15_000)
+                assertTrue(onNodeWithText("已逾期").fetchSemanticsNode().boundsInRoot.top <
+                    onNodeWithText("今天").fetchSemanticsNode().boundsInRoot.top)
+                capture("windows-widget-overdue")
             }
         } finally {
             if (oldMode == null) WindowsPrefs.remove("widget.mode") else WindowsPrefs.put("widget.mode", oldMode)
             if (oldHidden == null) WindowsPrefs.remove("widget.hidden-completions") else WindowsPrefs.put("widget.hidden-completions", oldHidden)
+            if (oldOverdue == null) WindowsPrefs.remove("widget.overdue") else WindowsPrefs.put("widget.overdue", oldOverdue)
         }
     }
 }

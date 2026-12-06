@@ -1,11 +1,20 @@
 package com.xingheyuzhuan.shiguangschedule.windows
 
-import androidx.compose.ui.graphics.ImageBitmap
-import com.nevoit.cresto.feature.recognition.AiTodoExtractor
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.test.*
+import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaScreen
+import com.xingheyuzhuan.shiguangschedule.cloud.DesktopCloudSync
+import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodoStore
+import com.xingheyuzhuan.shiguangschedule.initKoin
+import com.xingheyuzhuan.shiguangschedule.ui.theme.ShiguangScheduleTheme
+import com.xingheyuzhuan.shiguangschedule.ui.theme.desktopChickenDayColors
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
 import com.nevoit.cresto.feature.settings.util.SettingsManager
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
-import com.xingheyuzhuan.shiguangschedule.agenda.asDataUrl
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.Path
@@ -17,13 +26,15 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import kotlin.test.*
 
+@OptIn(ExperimentalTestApi::class)
 class DesktopRecognitionWireTest {
-    @Test fun configuredWindowsExtractorPostsTextAndRealJpegToLocalService() {
+    @Test fun configuredWindowsExtractorPostsOriginalFileAndOnlySavesAfterReview() {
         val keyPath = Files.createTempDirectory("chicken-recognition-tls").resolve("server.p12")
+        val source = keyPath.resolveSibling("source.jpeg").toFile()
+        assertTrue(ImageIO.write(BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB), "jpeg", source))
         val password = "synthetic-password"
         val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool.exe").toString()
         val process = ProcessBuilder(keytool, "-genkeypair", "-keyalg", "RSA", "-alias", "localhost",
@@ -59,15 +70,44 @@ class DesktopRecognitionWireTest {
             HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
             SettingsManager.save("https://localhost:" + server.address.port + "/v1", "ci-only-test-key", "ci-text", "ci-vision")
             assertNotEquals("ci-only-test-key", WindowsPrefs.value("recognition.secret"))
-            val (text, image) = runBlocking {
-                val client = AiTodoExtractor()
-                val textResult = client.extractFromText("合成待办文字")
-                val imageResult = client.extractFromImage(asDataUrl(ImageBitmap(16, 16)))
-                textResult.items.single() to imageResult.items.single()
+            initKoin()
+            val store = DesktopTodoStore(keyPath.resolveSibling("acceptance.sqlite").toString())
+            val cloud = DesktopCloudSync(store)
+            runComposeUiTest {
+                setContent {
+                    ShiguangScheduleTheme(desktopChickenDayColors(false, 0xffff8a30L), false) {
+                        DesktopAgendaScreen(cloud, {}, chooseRecognitionImage = { source })
+                    }
+                }
+                fun openEditor() = onNodeWithContentDescription("添加新待办事项").performClick()
+                fun awaitReview() = waitUntilAtLeastOneExists(hasText("核对识别结果"), 15_000)
+                openEditor()
+                val textInput = onNodeWithTag("agenda-recognition-input")
+                textInput.performTextInput("合成待办文字")
+                onNodeWithText("提取").performClick()
+                awaitReview()
+                assertTrue(store.snapshot.value.todos.isEmpty())
+                onNodeWithText("关闭").performClick()
+
+                openEditor()
+                val dir = Files.createDirectories(Path.of("build", "reports", "windows-screens"))
+                val bitmap = onNodeWithTag("agenda-editor-sheet").captureToImage().asSkiaBitmap()
+                Image.makeFromBitmap(bitmap).use { image ->
+                    requireNotNull(image.encodeToData(EncodedImageFormat.PNG)).use {
+                        Files.write(dir.resolve("windows-inline-recognition.png"), it.bytes)
+                    }
+                }
+                onNodeWithContentDescription("从图像中提取").performClick()
+                awaitReview()
+                assertTrue(store.snapshot.value.todos.isEmpty())
+                onNodeWithText("CI 待办", substring = true).performClick()
+                onNodeWithContentDescription("完成").performClick()
+                waitUntil(timeoutMillis = 15_000) { store.snapshot.value.todos.size == 1 }
             }
-            assertEquals(text, image)
-            assertEquals("CI 地点", image.location)
-            assertEquals(listOf("CI 子事项"), image.subTasks)
+            val created = store.snapshot.value.todos.single()
+            assertEquals("CI 待办", created.title)
+            assertEquals("CI 地点", created.location)
+            assertEquals(listOf("CI 子事项"), created.children.map { it.description })
             assertEquals(listOf("ci-text", "ci-vision"), requests.map { it.second.getValue("model").jsonPrimitive.content })
             assertTrue(requests.all { it.first == "Bearer ci-only-test-key" })
             val textInput = requests[0].second.getValue("messages").jsonArray.last().jsonObject.getValue("content")
@@ -77,12 +117,11 @@ class DesktopRecognitionWireTest {
                 .getValue("image_url").jsonObject.getValue("url").jsonPrimitive.content
             assertTrue(url.startsWith("data:image/jpeg;base64,"))
             val bytes = Base64.getDecoder().decode(url.substringAfter(','))
-            assertTrue(bytes.take(3) == listOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte()))
+            assertContentEquals(source.readBytes(), bytes)
         } finally {
             HttpsURLConnection.setDefaultSSLSocketFactory(previousFactory)
             server.stop(0)
-            Files.deleteIfExists(keyPath)
-            Files.deleteIfExists(keyPath.parent)
+            keyPath.parent.toFile().deleteRecursively()
             previousSettings.forEach { (key, value) ->
                 if (value == null) WindowsPrefs.remove(key) else WindowsPrefs.put(key, value)
             }

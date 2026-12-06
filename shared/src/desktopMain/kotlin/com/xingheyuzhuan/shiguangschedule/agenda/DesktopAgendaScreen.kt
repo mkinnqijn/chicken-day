@@ -37,6 +37,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -73,8 +74,7 @@ import com.xingheyuzhuan.shiguangschedule.cloud.DesktopCloudSync
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodo
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodoDraft
 import com.xingheyuzhuan.shiguangschedule.service.requestCourseNotificationPermission
-import com.xingheyuzhuan.shiguangschedule.tool.FileManagerCallbacks
-import com.xingheyuzhuan.shiguangschedule.tool.rememberFileManager
+import com.xingheyuzhuan.shiguangschedule.tool.selectFile
 import com.xingheyuzhuan.shiguangschedule.data.model.ScheduleGridStyle
 import com.xingheyuzhuan.shiguangschedule.ui.today.CalendarCourseCard
 import com.xingheyuzhuan.shiguangschedule.ui.theme.LocalIsDarkTheme
@@ -93,6 +93,9 @@ import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.coroutines.delay
@@ -111,6 +114,7 @@ private data class AgendaEdit(val item: DesktopTodo?, val draft: DesktopTodoDraf
 
 internal data class DesktopOverviewActions(val onCourse: (String) -> Unit, val onBack: () -> Unit)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DesktopAgendaScreen(
     cloud: DesktopCloudSync,
@@ -122,7 +126,8 @@ internal fun DesktopAgendaScreen(
     requestedDate: String? = null,
     searchRequested: Long = 0L,
     onSearchOpened: () -> Unit = {},
-    onAddOpened: () -> Unit = {}
+    onAddOpened: () -> Unit = {},
+    chooseRecognitionImage: () -> File? = { selectFile(false, extensions = listOf("png", "jpg", "jpeg", "webp", "gif")) }
 ) {
     val store = cloud.todos
     val data by store.snapshot.collectAsState()
@@ -154,12 +159,11 @@ internal fun DesktopAgendaScreen(
     var showCompleted by rememberSaveable { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var imageChoice by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var extracted by remember { mutableStateOf<List<EventItem>>(emptyList()) }
     var extractionJob by remember { mutableStateOf<Job?>(null) }
     var extractionNotice by remember { mutableStateOf<String?>(null) }
     var savingRecognition by remember { mutableStateOf(false) }
-    var inputText by remember { mutableStateOf<String?>(null) }
+    var recognizedImageText by remember { mutableStateOf<String?>(null) }
     var mergeTitle by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())) }
     val today = now.date
@@ -169,9 +173,6 @@ internal fun DesktopAgendaScreen(
             now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
         }
     }
-    val photoPicker = rememberFileManager(FileManagerCallbacks(onImagePicked = { image ->
-        imageChoice = image
-    }))
     var dayKey by rememberSaveable { mutableStateOf(today.toString()) }
     val day = LocalDate.parse(dayKey)
     var monthKey by rememberSaveable { mutableStateOf(LocalDate(today.year, today.monthNumber, 1).toString()) }
@@ -206,16 +207,16 @@ internal fun DesktopAgendaScreen(
     fun sendCalendar(todos: List<DesktopTodo>) {
         scope.launch {
             try {
-                val count = cloud.agendaCalendar.send(todos)
-                notice = when (count) {
-                    null -> "请在系统设置中允许访问日历。"
-                    0 -> "请选择有日期的待办。"
-                    else -> "已生成 $count 项日历事件，请在日历应用中确认导入。"
+                val export = withContext(Dispatchers.IO) { cloud.agendaCalendar.send(todos) }
+                notice = when {
+                    export == null -> "请选择有日期的待办。"
+                    export.opened -> "已生成 ${export.count} 项日历事件，请在日历应用中确认导入。"
+                    else -> "已生成 ICS。请在日历应用中选择并导入 ${export.file}。"
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                notice = "系统日历同步失败。"
+                notice = "无法生成 ICS 日历文件。"
             }
         }
     }
@@ -368,7 +369,7 @@ internal fun DesktopAgendaScreen(
                     }) { Text("取消完成") }
                     TextButton(enabled = selectedRows.any { it.dueDate != null }, onClick = {
                         sendCalendar(selectedRows)
-                    }) { Text("系统日历") }
+                    }) { Text("生成 ICS") }
                     TextButton(enabled = selectedRows.isNotEmpty(), onClick = {
                         change { store.duplicate(selectedRows.map(DesktopTodo::id)) }
                         selected = null
@@ -446,16 +447,91 @@ internal fun DesktopAgendaScreen(
         }
     }
 
+    fun extract(action: suspend () -> List<EventItem>) {
+        if (extractionJob != null) return
+        if (SettingsManager.aiApiKey.isBlank()) {
+            extractionNotice = "请先在「设置 → 日程设置 → 待办识别 API」填写 API Key，并核对识别服务和模型。"
+            return
+        }
+        extractionNotice = null
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val results = action()
+                if (results.isEmpty()) extractionNotice = "没有识别到可用的待办。"
+                else {
+                    editRequest = null
+                    recognizedImageText = null
+                    extracted = results
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                extractionNotice = "识别失败，请检查网络、接口地址或模型是否支持此输入。"
+            } finally {
+                if (extractionJob == coroutineContext.job) extractionJob = null
+            }
+        }
+        extractionJob = job
+        job.start()
+    }
+    fun readImageLocally() {
+        if (extractionJob != null) return
+        val file = chooseRecognitionImage() ?: return
+        extractionNotice = null
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                recognizedImageText = recognizeAgendaImage(file)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                extractionNotice = "系统文字识别失败，请检查 Windows 语言包。"
+            } finally {
+                if (extractionJob == coroutineContext.job) extractionJob = null
+            }
+        }
+        extractionJob = job
+        job.start()
+    }
+
     editRequest?.let { request ->
         val item = request.item?.let { old -> data.todos.firstOrNull { it.id == old.id } ?: old }
         DesktopAgendaEditor(item, request.draft, data.groups, today,
             prefilledChildren = request.recognized?.subTasks.orEmpty(),
             onCompleteChild = { id, checked -> change { store.completeChild(id, checked) } },
-            onExtractText = { inputText = "" },
-            onExtractImage = { photoPicker.pickImage() },
-            onDismiss = { editRequest = null },
+            onExtractText = { text ->
+                extract { AiTodoExtractor().extractFromText(text, data.groups.map { it.name }).items }
+            },
+            onExtractImage = {
+                chooseRecognitionImage()?.let { file ->
+                    extract {
+                        AiTodoExtractor().extractFromImage(asDataUrl(file), availableGroups = data.groups.map { it.name }).items
+                    }
+                }
+            },
+            showRecognition = request.item == null && request.recognized == null,
+            recognizedImageText = recognizedImageText,
+            extracting = extractionJob != null,
+            onCancelExtraction = { extractionJob?.cancel(); extractionJob = null },
+            extractionNotice = extractionNotice,
+            onReadImageLocally = ::readImageLocally,
+            onDraftFromLocalText = { text ->
+                recognizedImageText = null
+                editRequest = AgendaEdit(null, agendaDraftFromText(text, today))
+            },
+            onDismiss = {
+                extractionJob?.cancel()
+                extractionJob = null
+                extractionNotice = null
+                recognizedImageText = null
+                editRequest = null
+            },
             onSendCalendar = request.item?.takeIf { it.dueDate != null }?.let { row -> { sendCalendar(listOf(row)) } },
+            calendarNotice = notice,
             onSave = { draft, children, repeatScope ->
+                extractionJob?.cancel()
+                extractionJob = null
+                extractionNotice = null
+                recognizedImageText = null
                 editRequest = null
                 savingRecognition = request.recognized != null
                 scope.launch {
@@ -476,59 +552,11 @@ internal fun DesktopAgendaScreen(
                 }
             })
     }
-    fun extract(action: suspend () -> List<EventItem>) {
-        if (extractionJob != null) return
-        if (SettingsManager.aiApiKey.isBlank()) {
-            extractionNotice = "请先在「设置 → 日程设置 → 待办识别 API」填写 API Key，并核对识别服务和模型。"
-            return
-        }
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                val results = action()
-                if (results.isEmpty()) extractionNotice = "没有识别到可用的待办。"
-                else {
-                    editRequest = null
-                    extracted = results
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                extractionNotice = "识别失败，请检查网络、接口地址或模型是否支持此输入。"
-            } finally {
-                if (extractionJob == coroutineContext.job) extractionJob = null
-            }
-        }
-        extractionJob = job
-        job.start()
-    }
-    imageChoice?.let { bitmap ->
-        AlertDialog(onDismissRequest = { imageChoice = null }, title = { Text("识别图片") },
-            text = {
-                Column {
-                    Text("API 识别会直接将图片发送给配置的图像模型。")
-                    TextButton({
-                        imageChoice = null
-                        scope.launch {
-                            try {
-                                inputText = recognizeAgendaImage(bitmap)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                extractionNotice = "系统文字识别失败，请检查 Windows 语言包。"
-                            }
-                        }
-                    }) { Text("仅用本机读取图片文字") }
-                }
-            },
-            confirmButton = { TextButton({
-                imageChoice = null
-                extract { AiTodoExtractor().extractFromImage(asDataUrl(bitmap), availableGroups = data.groups.map { it.name }).items }
-            }) { Text("发给图像模型") } },
-            dismissButton = { TextButton({ imageChoice = null }) { Text("取消") } })
-    }
     if (extracted.isNotEmpty() && editRequest == null && !savingRecognition) {
-        AlertDialog(onDismissRequest = { extracted = emptyList() }, title = { Text("核对识别结果") },
-            text = {
+        ModalBottomSheet(onDismissRequest = { extracted = emptyList() },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), sheetMaxWidth = 580.dp) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("核对识别结果", style = MaterialTheme.typography.titleLarge)
                 Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
                     extracted.forEach { event ->
                         TextButton({ editRequest = AgendaEdit(null, event.toDraft(data.groups), event) }) {
@@ -536,33 +564,9 @@ internal fun DesktopAgendaScreen(
                         }
                     }
                 }
-            }, confirmButton = { TextButton({ extracted = emptyList() }) { Text("关闭") } })
-    }
-    extractionJob?.let { job ->
-        fun cancel() { job.cancel(); extractionJob = null }
-        AlertDialog(onDismissRequest = ::cancel, title = { Text("正在识别") },
-            text = { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth()) },
-            confirmButton = { TextButton(::cancel) { Text("取消") } })
-    }
-    extractionNotice?.let { message ->
-        AlertDialog(onDismissRequest = { extractionNotice = null }, title = { Text("待办识别") },
-            text = { Text(message) }, confirmButton = { TextButton({ extractionNotice = null }) { Text("确定") } })
-    }
-    inputText?.let { recognized ->
-        AlertDialog(onDismissRequest = { inputText = null }, title = { Text("识别日程文字") }, text = {
-            Column {
-                OutlinedTextField(recognized, { inputText = it }, label = { Text("粘贴文字或核对图片文字") }, maxLines = 8)
-                TextButton(enabled = recognized.isNotBlank(), onClick = {
-                    editRequest = AgendaEdit(null, agendaDraftFromText(recognized, today))
-                    inputText = null
-                }) { Text("手动建立草稿") }
+                TextButton({ extracted = emptyList() }) { Text("关闭") }
             }
-        }, confirmButton = {
-            TextButton(enabled = recognized.isNotBlank(), onClick = {
-                inputText = null
-                extract { AiTodoExtractor().extractFromText(recognized, data.groups.map { it.name }).items }
-            }) { Text("发给文本模型") }
-        }, dismissButton = { TextButton({ inputText = null }) { Text("取消") } })
+        }
     }
     mergeTitle?.let { title ->
         AlertDialog(onDismissRequest = { mergeTitle = null }, title = { Text("合并为子待办") }, text = {

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -284,6 +285,7 @@ fun runWindows(args: Array<String>) {
     val host = LocalViewModelStoreOwner.current
     val root = host ?: remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
     DisposableEffect(root) { onDispose { if (host == null) root.viewModelStore.clear() } }
+    val overviewState = rememberSaveableStateHolder()
     key(dest) {
         val child=remember { object : ViewModelStoreOwner { override val viewModelStore=ViewModelStore() } }
         DisposableEffect(child) { onDispose { child.viewModelStore.clear() } }
@@ -291,7 +293,9 @@ fun runWindows(args: Array<String>) {
             ScreenContent(dest,go,back,root,{},agenda={
                 DesktopAgendaScreen(cloud,{},requestedTodoId=id,onRequestedTodoOpened=opened,addRequested=newTask,requestedDate=newDate,
                     onAddOpened=added,searchRequested=searchSignal, onSearchOpened=onSearchOpened)
-            },overview={DayOverview(cloud,day,setDay,query,open,add)},todoSettings={
+            },overview={
+                overviewState.SaveableStateProvider("overview") { DayOverview(cloud,day,setDay,query,open,add) }
+            },todoSettings={
                 Column {
                     TextButton(options){Text("Windows 桌面与同步配置")}
                     val status by cloud.status.collectAsState()
@@ -304,7 +308,8 @@ fun runWindows(args: Array<String>) {
                     if(status==CloudStatus.Failed && failure!=null) Text(failure.orEmpty(),color=MaterialTheme.colorScheme.error)
                     DesktopAgendaSettings(cloud)
                 }
-            },settingsSwitch={checked,change->ChickenDaySettingsToggle(checked,change)})
+            },settingsSwitch={checked,change->ChickenDaySettingsToggle(checked,change)},
+                calendarIcsPath=dataRoot.resolve("课程表.ics").toString())
         }
     }
 }

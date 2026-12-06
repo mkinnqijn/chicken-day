@@ -14,6 +14,7 @@ actual object CalendarAccountManager {
             semesterTotalWeeks, firstDayOfWeekInt, alarmMinutes, skippedDates)
         val file = dataRoot.resolve("课程表.ics")
         atomicWrite(file) { Files.writeString(it, content) }
-        return runCatching { Desktop.getDesktop().open(file.toFile()) }.isSuccess
+        runCatching { Desktop.getDesktop().open(file.toFile()) }
+        return true
     }
 }

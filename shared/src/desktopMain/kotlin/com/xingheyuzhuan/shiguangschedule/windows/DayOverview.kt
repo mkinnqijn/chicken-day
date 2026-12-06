@@ -6,15 +6,23 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
-import shiguangschedule.shared.generated.resources.Res
-import shiguangschedule.shared.generated.resources.agenda_trash
+import shiguangschedule.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,7 +35,10 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal data class DayRow(val key: String,val title: String,val time: String?,val detail: String,val todo: DesktopTodo? = null)
+internal data class DayRow(
+    val key: String, val title: String, val time: String?, val detail: String,
+    val todo: DesktopTodo? = null, val widgetMetadata: WidgetTaskMetadata? = null
+)
 internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<CourseDisplayModel>): List<DayRow> {
     val todos = tasks.filter { it.covers(day) }.map {
         DayRow("t-${it.id}",it.title,it.startTime.takeIf { _ -> it.dueDate == day } ?: it.endTime.takeIf { _ -> (it.endDate ?: it.dueDate) == day },
@@ -47,44 +58,61 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
     LaunchedEffect(day) { if (cloud.todos.prepareCalendar(kotlinx.datetime.LocalDate.parse(day.toString()))) cloud.afterTodoEdit() }
     val active = remember(store) { store.visibleTodos() }
     val rows = dayRows(day.toString(), active, courses).filter { it.title.contains(search,true) || it.detail.contains(search,true) }
+    var expansion by rememberSaveable { mutableStateOf(0f) }
+    val gridTravel = with(LocalDensity.current) { (overviewWeekHeight * 5).toPx() }
+    val nestedScroll = remember(gridTravel) {
+        object : NestedScrollConnection {
+            fun move(delta: Float): Offset {
+                val before = expansion
+                expansion = (before + delta / gridTravel).coerceIn(0f, 1f)
+                return Offset(0f, (expansion - before) * gridTravel)
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource) =
+                if (available.y < 0) move(available.y) else Offset.Zero
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+                if (available.y > 0) move(available.y) else Offset.Zero
+        }
+    }
     val colors = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxSize().padding(20.dp)) {
-        val showCalendar = maxWidth >= 760.dp
-        var calendarExpanded by remember { mutableStateOf(false) }
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(day.format(DateTimeFormatter.ofPattern("M月d日  EEEE",Locale.CHINA)),fontSize=28.sp,fontWeight=FontWeight.Bold)
-                        Text(if(rows.isEmpty()) "当天没有安排" else "${rows.size} 项安排",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
-                    }
-                    Row {
-                        TextButton({setDay(day.minusDays(1))}) { Text("上一天") }
-                        TextButton({setDay(LocalDate.now())}) { Text("今天") }
-                        TextButton({setDay(day.plusDays(1))}) { Text("下一天") }
-                    }
-                }
-                if (!showCalendar) {
-                    TextButton({ calendarExpanded = !calendarExpanded }) {
-                        Text(if (calendarExpanded) "收起月历" else "展开月历")
-                    }
-                    if (calendarExpanded) MonthPanel(day) { date -> setDay(date); calendarExpanded = false }
-                }
-                LazyColumn(verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                    items(rows, key=DayRow::key) { row -> DayItem(row,false,{open(row.key)}) { task ->
-                        scope.launch { cloud.exclusive { cloud.todos.complete(task.id,!task.completed); cloud.afterTodoEdit() } }
-                    } }
-                    if (rows.isEmpty()) item {
-                        Surface(shape=RoundedCornerShape(16.dp),color=colors.surface) {
-                            Row(Modifier.fillMaxWidth().padding(20.dp),verticalAlignment=Alignment.CenterVertically) {
-                                Text(if (search.isBlank()) "这一天还没有课程或待办。" else "没有匹配的安排。",Modifier.weight(1f))
-                                TextButton(add) { Text("新增事项") }
-                            }
-                        }
+    val listState = rememberLazyListState()
+    Column(Modifier.fillMaxSize().nestedScroll(nestedScroll)) {
+        OverviewMonthCalendar(day, store, expansion, { expansion = it }, setDay)
+        LazyColumn(Modifier.weight(1f).testTag("overview-agenda").pointerInput(listState) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.type != PointerEventType.Scroll) continue
+                    val wheel = event.changes.firstOrNull() ?: continue
+                    val direction = wheel.scrollDelta.y
+                    if ((direction > 0f && expansion > 0f) ||
+                        (direction < 0f && !listState.canScrollBackward && expansion < 1f)) {
+                        expansion = (expansion - direction * .2f).coerceIn(0f, 1f)
+                        wheel.consume()
                     }
                 }
             }
-            if(showCalendar) MonthPanel(day, setDay = setDay)
+        }, state = listState,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            item {
+                Text(day.format(DateTimeFormatter.ofPattern("M月d日  EEEE", Locale.CHINA)),
+                    modifier = Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.titleMedium)
+            }
+            items(rows, key = DayRow::key) { row ->
+                DayItem(row, false, { open(row.key) }) { task ->
+                    scope.launch { cloud.exclusive { cloud.todos.complete(task.id, !task.completed); cloud.afterTodoEdit() } }
+                }
+            }
+            if (rows.isEmpty()) item {
+                Surface(shape = RoundedCornerShape(16.dp), color = colors.surface) {
+                    Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (search.isBlank()) "这一天还没有课程或待办。" else "没有匹配的安排。", Modifier.weight(1f))
+                        TextButton(add) { Text("新增事项") }
+                    }
+                }
+            }
         }
     }
 }
@@ -97,24 +125,44 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
     Surface(Modifier.fillMaxWidth(), color = colors.surface, shape = RoundedCornerShape(12.dp)) {
         Row(Modifier.padding(horizontal = if (compact) 8.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically) {
+            val task = row.todo
+            if (task != null && row.widgetMetadata != null) WidgetCompletion(task, complete)
             Row(Modifier.weight(1f).clickable(onClick = open).padding(vertical = if (compact) 6.dp else 9.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(row.time ?: "全天", Modifier.width(if (compact) 58.dp else 83.dp),
-                    fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant, maxLines = 1)
-                Box(Modifier.width(3.dp).height(if (compact) 23.dp else 30.dp)
-                    .background(if (row.todo?.completed == true) colors.outlineVariant else colors.primary, RoundedCornerShape(3.dp)))
-                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                if (row.widgetMetadata == null) {
+                    Text(row.time ?: "全天", Modifier.width(if (compact) 58.dp else 83.dp),
+                        fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant, maxLines = 1)
+                    Box(Modifier.width(3.dp).height(if (compact) 23.dp else 30.dp)
+                        .background(if (task?.completed == true) colors.outlineVariant else colors.primary, RoundedCornerShape(3.dp)))
+                }
+                Column(Modifier.weight(1f).padding(horizontal = if (row.widgetMetadata == null) 10.dp else 4.dp)) {
                     Text(row.title, fontWeight = FontWeight.SemiBold,
-                        color = if (row.todo?.completed == true) colors.onSurfaceVariant else colors.onSurface,
+                        color = if (task?.completed == true) colors.onSurfaceVariant else colors.onSurface,
+                        textDecoration = if (task?.completed == true && row.widgetMetadata != null) TextDecoration.LineThrough else null,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (row.detail.isNotBlank()) Text(row.detail, style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                row.widgetMetadata?.let { metadata ->
+                    val lines = listOfNotNull(
+                        metadata.range?.let { Res.drawable.agenda_calendar to it },
+                        metadata.time?.let { Res.drawable.schedule_24px to it },
+                        metadata.location?.let { Res.drawable.agenda_location to it },
+                    )
+                    if (lines.isNotEmpty()) Column(Modifier.widthIn(max = 119.dp).padding(start = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        for ((icon, value) in lines) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(painterResource(icon), null, Modifier.size(13.dp), tint = colors.onSurfaceVariant)
+                                Text(value, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
             }
-            row.todo?.let { todo ->
-                Checkbox(todo.completed, { complete(todo) }, modifier = Modifier.semantics {
-                    contentDescription = if (todo.completed) "撤销完成" else "完成待办"
-                })
+            task?.let { todo ->
+                if (row.widgetMetadata == null) WidgetCompletion(todo, complete)
                 if (todo.completed && hideCompleted != null) {
                     Box(Modifier.size(48.dp)
                         .clickable(role = Role.Button) { hideCompleted(todo) }
@@ -128,6 +176,13 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
             }
         }
     }
+}
+
+@Composable
+private fun WidgetCompletion(todo: DesktopTodo, complete: (DesktopTodo) -> Unit) {
+    Checkbox(todo.completed, { complete(todo) }, modifier = Modifier.semantics {
+        contentDescription = if (todo.completed) "撤销完成" else "完成待办"
+    })
 }
 
 @Composable internal fun MonthPanel(

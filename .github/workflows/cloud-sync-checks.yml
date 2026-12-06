@@ -23,6 +23,10 @@ on:
         description: Re-run only packaged startup using the Windows artifacts from this run ID
         type: string
         default: ''
+      android_agenda_checks:
+        description: Include Android agenda reminder and emulator checks in a Windows acceptance run
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -203,7 +207,7 @@ jobs:
           path: ${{ runner.temp }}/supabase-logs/
 
   android:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.windows_only }}
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.windows_only || inputs.android_agenda_checks }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -254,8 +258,15 @@ jobs:
           path: ${{ steps.android-download.outputs.apk_glob }}
           if-no-files-found: error
       - name: Run Android unit tests
+        env:
+          ANDROID_AGENDA_CHECKS: ${{ inputs.android_agenda_checks }}
         run: |
           set -o pipefail
+          if [[ "$ANDROID_AGENDA_CHECKS" == 'true' ]]; then
+            ./gradlew :todo:testDebugUnitTest --tests '*TodoItemDateSemanticsTest' \
+              --console=plain 2>&1 | tee "$RUNNER_TEMP/android-logs/agenda-reminder-tests.log"
+            exit
+          fi
           for attempt in 1 2 3; do
             log="$RUNNER_TEMP/android-logs/unit-tests-$attempt.log"
             if ./gradlew :androidApp:testDebugUnitTest :todo:testDebugUnitTest :shared:testAndroidHostTest \

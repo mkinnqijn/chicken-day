@@ -69,15 +69,16 @@ internal fun DesktopAgendaSettings(cloud: DesktopCloudSync) {
             AgendaSettingToggle("完成待办事项时播放提示音", preference.completionSound, cloud.agendaPreferences::setCompletionSound)
             AgendaSettingToggle("到期标记", preference.markToday, cloud.agendaPreferences::setMarkToday)
             AgendaSettingToggle("逾期标记", preference.markOverdue, cloud.agendaPreferences::setMarkOverdue)
-            AgendaSettingToggle("自动添加到日历文件", automatic) { enabled ->
+            AgendaSettingToggle("自动更新 ICS 日历文件", automatic) { enabled ->
                 scope.launch {
-                    if (cloud.agendaCalendar.setAutomatic(enabled)) {
-                        automatic = enabled
-                        if (enabled) cloud.afterTodoEdit()
-                    } else notice = "请在系统设置中允许访问日历。"
+                    cloud.agendaCalendar.setAutomatic(enabled)
+                    automatic = enabled
+                    if (enabled) cloud.afterTodoEdit()
                 }
             }
-            AgendaSettingToggle("小组件显示逾期任务", widget.showOverdue) { enabled ->
+            Text("生成的 ICS 由日历应用确认导入。", Modifier.padding(start = 16.dp, bottom = 8.dp),
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            AgendaSettingToggle("小组件显示逾期待办", widget.showOverdue) { enabled ->
                 widget = widget.copy(showOverdue = enabled)
                 cloud.todoWidget.setWidgetPreferences(widget)
             }
@@ -103,6 +104,7 @@ internal fun DesktopAgendaSettings(cloud: DesktopCloudSync) {
             )
             ListItem(
                 headlineContent = { Text("待办识别 API") },
+                supportingContent = { Text("配置文本识别与图片识别的服务和模型") },
                 colors = rowColors,
                 modifier = Modifier.clickable { recognition = true }
             )

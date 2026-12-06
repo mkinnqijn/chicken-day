@@ -236,7 +236,8 @@ internal fun ScreenContent(
     agenda: @Composable () -> Unit,
     overview: @Composable () -> Unit,
     todoSettings: @Composable () -> Unit,
-    settingsSwitch: @Composable (Boolean, (Boolean) -> Unit) -> Unit
+    settingsSwitch: @Composable (Boolean, (Boolean) -> Unit) -> Unit,
+    calendarIcsPath: String? = null
 ) {
     when (targetDest) {
         Destination.CourseSchedule -> WeeklyScheduleScreen(
@@ -255,7 +256,7 @@ internal fun ScreenContent(
         Destination.TodaySchedule -> agenda()
         Destination.DayPlan -> overview()
         Destination.ManageCourseTables -> ManageCourseTablesScreen(onBack)
-        Destination.CourseTableConversion -> CourseTableConversionScreen(onNavigate, onBack)
+        Destination.CourseTableConversion -> CourseTableConversionScreen(onNavigate, onBack, calendarIcsPath = calendarIcsPath)
         Destination.NotificationSettings -> NotificationSettingsScreen(onBack)
         Destination.HolidayDateSettings -> HolidayDateSettingsScreen(onBack)
         Destination.MoreOptions -> MoreOptionsScreen(onNavigate, onBack)
