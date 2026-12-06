@@ -149,6 +149,8 @@ class DesktopPageInteractionTest {
             waitUntilAtLeastOneExists(hasText(title), timeoutMillis = 15_000)
             onNodeWithText(title).assertIsDisplayed()
             waitUntilAtLeastOneExists(hasText(courseTitle), 15_000)
+            onNodeWithText("08:30–09:30").assertIsDisplayed()
+            onNodeWithText("CI 教室").assertIsDisplayed()
             assertTrue(onNodeWithText(title).fetchSemanticsNode().boundsInRoot.top <
                 onNodeWithText(courseTitle).fetchSemanticsNode().boundsInRoot.top)
             capture("windows-overview-mixed")

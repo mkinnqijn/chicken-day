@@ -54,6 +54,8 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
     val store by cloud.todos.snapshot.collectAsState()
     val courseVm: CalendarCoursesViewModel = koinViewModel()
     val courses by remember(day) { courseVm.observeCourses(kotlinx.datetime.LocalDate.parse(day.toString())) }.collectAsState(emptyList())
+    val gridStyle by courseVm.gridStyle.collectAsState()
+    val coursesByKey = remember(courses) { courses.associateBy { "c-${it.course.id}" } }
     val scope = rememberCoroutineScope()
     LaunchedEffect(day) { if (cloud.todos.prepareCalendar(kotlinx.datetime.LocalDate.parse(day.toString()))) cloud.afterTodoEdit() }
     val active = remember(store) { store.visibleTodos() }
@@ -101,8 +103,13 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
                     modifier = Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.titleMedium)
             }
             items(rows, key = DayRow::key) { row ->
-                DayItem(row, false, { open(row.key) }) { task ->
-                    scope.launch { cloud.exclusive { cloud.todos.complete(task.id, !task.completed); cloud.afterTodoEdit() } }
+                val course = coursesByKey[row.key]
+                if (course != null) {
+                    CalendarCourseCard(course, gridStyle) { open(row.key) }
+                } else {
+                    DayItem(row, false, { open(row.key) }) { task ->
+                        scope.launch { cloud.exclusive { cloud.todos.complete(task.id, !task.completed); cloud.afterTodoEdit() } }
+                    }
                 }
             }
             if (rows.isEmpty()) item {
