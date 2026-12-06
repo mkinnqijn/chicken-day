@@ -14,7 +14,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -24,58 +23,6 @@ import androidx.compose.ui.unit.sp
 import com.nevoit.cresto.theme.AppSpecs
 import com.nevoit.glasense.core.component.Text
 import com.nevoit.glasense.theme.GlasenseTheme
-
-/**
- * A container for configuration items.
- *
- * @param title An optional title for the container.
- * @param backgroundColor The background color of the container.
- * @param content The content of the container.
- */
-@Composable
-fun ConfigItemContainer(
-    modifier: Modifier = Modifier,
-    title: String? = null,
-    backgroundColor: Color = GlasenseTheme.colors.cardBackground,
-    compact: Boolean = false,
-    content: @Composable () -> Unit
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        // Display the title if it's provided.
-        if (title != null) {
-            Text(
-                text = title,
-                style = GlasenseTheme.type.subHeadline.copy(lineHeight = 14.sp),
-                color = GlasenseTheme.colors.contentVariant,
-                modifier = Modifier
-                    .padding(
-                        start = 12.dp,
-                        top = 0.dp,
-                        end = 12.dp,
-                        bottom = 12.dp
-                    )
-                    .fillMaxWidth()
-            )
-        }
-        // The main container box with background and shape.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(color = backgroundColor, shape = AppSpecs.cardShape)
-        ) {
-            // Inner box with padding for the content.
-            Box(
-                modifier = Modifier
-                    .padding(
-                        horizontal = if (compact) 12.dp else 16.dp,
-                        vertical = if (compact) 0.dp else 8.dp
-                    )
-            ) {
-                content()
-            }
-        }
-    }
-}
 
 @Composable
 fun ConfigTextField(
@@ -148,44 +95,6 @@ fun ConfigTextField(
                 keyboardOptions = keyboardOptions,
                 keyboardActions = keyboardActions
             )
-        }
-    }
-}
-
-@Composable
-fun PlainConfigItemContainer(
-    modifier: Modifier = Modifier,
-    title: String? = null,
-    elevated: Boolean = false,
-    content: @Composable () -> Unit
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        // Display the title if it's provided.
-        if (title != null) {
-            Text(
-                text = title,
-                style = GlasenseTheme.type.subHeadline.copy(lineHeight = 14.sp),
-                color = GlasenseTheme.colors.contentVariant,
-                modifier = Modifier
-                    .padding(
-                        start = 12.dp,
-                        top = 0.dp,
-                        end = 12.dp,
-                        bottom = 12.dp
-                    )
-                    .fillMaxWidth()
-            )
-        }
-        // The main container box with background and shape.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(AppSpecs.cardShape)
-                .background(
-                    color = if (!elevated) GlasenseTheme.colors.cardBackground else GlasenseTheme.colors.elevatedCardBackground
-                )
-        ) {
-            content()
         }
     }
 }
