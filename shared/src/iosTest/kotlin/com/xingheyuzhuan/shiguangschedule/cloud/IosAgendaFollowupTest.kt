@@ -105,6 +105,9 @@ class IosAgendaFollowupTest {
                     .single().getValue("generatedFromTodoId")
             })
         }
+        target.transaction { it.execute("UPDATE todo_items SET title='updated locally'") }
+        assertEquals(4, backup.preview(original).duplicateCount)
+        assertEquals(0, backup.restore(original))
         assertEquals(4, backup.restore(original, skipDuplicates = false))
         assertEquals(4, target.snapshot.value.todos.map { it.seriesId }.toSet().size)
     }

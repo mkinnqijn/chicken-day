@@ -129,11 +129,16 @@ suspend fun watchCloudRealtime(
     user: String,
     requestSync: () -> Unit
 ) {
-    var retryMillis = 1_000L
+    var retryMillis = 3_000L
     while (true) {
         try {
             val token = account.accessToken(user)
-            withTimeoutOrNull(5 * 60_000L) { api.realtime(user, token).collect { retryMillis = 1_000L; requestSync() } }
+            withTimeoutOrNull(5 * 60_000L) {
+                api.realtime(user, token).collect {
+                    retryMillis = 3_000L
+                    requestSync()
+                }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

@@ -218,6 +218,9 @@ class WindowsAgendaAcceptanceTest {
                     .single().getValue("generatedFromTodoId")
             })
         }
+        target.transaction { it.execute("UPDATE todo_items SET title='edited locally'") }
+        assertEquals(4, backup.preview(original).duplicates)
+        assertEquals(0, backup.restore(original))
         assertEquals(4, backup.restore(original, skipDuplicates = false))
         assertEquals(4, target.snapshot.value.todos.map { it.seriesId }.toSet().size)
         source.close()
@@ -257,6 +260,13 @@ class WindowsAgendaAcceptanceTest {
         assertEquals(2, attempts)
     }
 
+    @Test fun widgetUsesAppLanguageForTodayAndDateLabels() {
+        val english = com.xingheyuzhuan.shiguangschedule.windows.widgetLocale("en")
+        val traditional = com.xingheyuzhuan.shiguangschedule.windows.widgetLocale("zh-TW")
+        assertEquals("Today 12/6", com.xingheyuzhuan.shiguangschedule.windows.widgetSectionTitle("今天 12/6", english))
+        assertEquals("今天 12/6", com.xingheyuzhuan.shiguangschedule.windows.widgetSectionTitle("今天 12/6", traditional))
+    }
+
     @Test fun expiredRealtimeTokenRetriesAfterFailedConnection() = runBlocking {
         val loopback = java.net.InetAddress.getByName("127.0.0.1")
         java.net.ServerSocket(0, 10, loopback).use { listener ->
@@ -281,7 +291,8 @@ class WindowsAgendaAcceptanceTest {
                 }
                 val intervals = times.zipWithNext { a, b -> (b - a) / 1_000_000 }
                 println("Expired token, failed TLS connections, intervals in ms: $intervals")
-                assertTrue(intervals.all { it >= 2900 })
+                assertTrue(intervals[0] >= 2900)
+                assertTrue(intervals[1] >= 5900)
             } finally {
                 watch.cancelAndJoin()
             }

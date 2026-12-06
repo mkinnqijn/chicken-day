@@ -1160,9 +1160,10 @@ class TodoRepository(
         val knownSeries = backup.repeatRules.mapTo(mutableSetOf()) { it.seriesId }
         val storedRules = todoDao.getAllRepeatRulesSnapshot()
         val usedSeries = storedRules.mapTo(mutableSetOf()) { it.seriesId }
+        todoDao.getAllTodosSnapshot().mapNotNullTo(usedSeries) { it.seriesId }
         val usedRules = storedRules.mapTo(mutableSetOf()) { it.id }
         fun importId(source: String, used: MutableSet<String>): String {
-            if (policy == DuplicatePolicy.SKIP_DUPLICATES && source.isNotBlank() && used.add(source)) return source
+            if (source.isNotBlank() && used.add(source)) return source
             return UUID.randomUUID().toString().also(used::add)
         }
         for (todoDto in backup.todos) {
@@ -1363,7 +1364,8 @@ class TodoRepository(
         val sourceSeries = source.keys.groupBy { source.getValue(it).seriesId }
         val localRuleOwners = todoDao.getAllRepeatRulesSnapshot().associate { it.id to it.seriesId }
         for (rule in backup.repeatRules) {
-            if (localRuleOwners[rule.id] == rule.seriesId && rule.seriesId in localSeries) {
+            if (localRuleOwners[rule.id] == rule.seriesId && rule.seriesId in localSeries &&
+                sourceRules[rule.id] == localRules[rule.id]) {
                 matches.series[rule.seriesId] = rule.seriesId
                 matches.rules[rule.id] = rule.id
             }

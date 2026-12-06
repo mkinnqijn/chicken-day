@@ -20,13 +20,18 @@ import shiguangschedule.shared.generated.resources.refresh_24px
 import java.time.*
 import java.time.format.DateTimeFormatter
 
-private fun widgetLocale() = WindowsPrefs.get("language", "").takeIf { it.isNotBlank() }
+internal fun widgetLocale(tag: String = WindowsPrefs.get("language", "")) = tag.takeIf { it.isNotBlank() }
     ?.let(java.util.Locale::forLanguageTag) ?: java.util.Locale.getDefault(java.util.Locale.Category.DISPLAY)
 
-private fun widgetLabel(key: String): String {
-    val locale = widgetLocale()
+internal fun widgetLabel(key: String, locale: java.util.Locale = widgetLocale()): String {
     val bundle = java.util.ResourceBundle.getBundle("WidgetLabels", locale)
     return if (bundle.containsKey(key)) bundle.getString(key) else key
+}
+
+internal fun widgetSectionTitle(title: String, locale: java.util.Locale = widgetLocale()): String = when {
+    title.startsWith("今日剩余 ") -> widgetLabel("今日剩余 %d 节", locale).format(title.substringAfter(' ').substringBefore(' ').toInt())
+    title.startsWith("今天 ") || title.startsWith("明天 ") || title.startsWith("后天 ") -> widgetLabel(title.substringBefore(' '), locale) + " " + title.substringAfter(' ')
+    else -> widgetLabel(title, locale)
 }
 
 internal enum class WidgetMode(val title:String) {
@@ -174,11 +179,7 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
         LazyColumn(verticalArrangement=Arrangement.spacedBy(4.dp)) {
             sections.forEach {(title,rows)->
                 item {
-                    Text(when {
-                        title.startsWith("今日剩余 ") -> widgetLabel("今日剩余 %d 节").format(title.substringAfter(' ').substringBefore(' ').toInt())
-                        title.startsWith("今天 ") || title.startsWith("明天 ") || title.startsWith("后天 ") -> widgetLabel(title.substringBefore(' ')) + " " + title.substringAfter(' ')
-                        else -> widgetLabel(title)
-                    }, style = MaterialTheme.typography.labelMedium,
+                    Text(widgetSectionTitle(title), style = MaterialTheme.typography.labelMedium,
                         color = if (title == "已逾期") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp))
                 }

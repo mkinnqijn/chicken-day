@@ -63,9 +63,11 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
             val sourceSeries = rules.mapNotNull { it["seriesId"] as? String }.toSet()
             val localRuleIds = database.query("SELECT id,seriesId FROM repeat_rules")
             val usedSeries = localRuleIds.mapNotNullTo(mutableSetOf()) { it["seriesId"] as? String }
+            database.query("SELECT DISTINCT seriesId FROM todo_items WHERE seriesId IS NOT NULL")
+                .mapNotNullTo(usedSeries) { it["seriesId"] as? String }
             val usedRules = localRuleIds.mapNotNullTo(mutableSetOf()) { it["id"] as? String }
             fun importId(source: String, used: MutableSet<String>): String {
-                if (skipDuplicates && source.isNotBlank() && used.add(source)) return source
+                if (source.isNotBlank() && used.add(source)) return source
                 return Uuid.random().toString().also(used::add)
             }
             val newTasks = mutableSetOf<Long>()
@@ -134,21 +136,17 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
         val candidates = localTodos.groupBy { it.fingerprint() }.mapValues { (_, rows) -> rows.toMutableList() }
         val sourceChildren = payload.children.childSignatures()
         val localChildren = sql.query("SELECT parentId,description,isCompleted FROM sub_todo_items").childSignatures()
-        val claimedSeries = mutableSetOf<String>()
-        val claimedRules = mutableSetOf<String>()
         val claimedTasks = mutableSetOf<Long>()
         val owners = sql.query("SELECT id,seriesId FROM repeat_rules").associate { it["id"] to it["seriesId"] }
         for (row in payload.rules) {
             val series = row["seriesId"] as? String ?: continue
             val rule = row["id"] as? String ?: continue
-            if (owners[rule] == series) {
+            if (owners[rule] == series && sourceRules[rule] == localRules[rule]) {
                 matches.series[series] = series
                 matches.rules[rule] = rule
-                claimedSeries += series
-                claimedRules += rule
             }
         }
-        fun compatible(source: String?, local: String?, mapped: Map<String, String>, claimed: Set<String>): Boolean =
+        fun compatible(source: String?, local: String?, mapped: Map<String, String>): Boolean =
             if (source == null || local == null) source == local
             else mapped[source] == local
 
@@ -165,9 +163,9 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
                     (sourceChildren[sourceId].orEmpty() == localChildren[local.longId()].orEmpty() ||
                         (!requireSameChildren && series != null && matches.series[series] == local["seriesId"])) &&
                         row["occurrenceDate"] == local["occurrenceDate"] &&
-                        compatible(series, local["seriesId"] as? String, matches.series, claimedSeries) &&
+                        compatible(series, local["seriesId"] as? String, matches.series) &&
                         sourceRules[rule] == localRules[local["repeatRuleId"]] &&
-                        compatible(rule, local["repeatRuleId"] as? String, matches.rules, claimedRules)
+                        compatible(rule, local["repeatRuleId"] as? String, matches.rules)
                 }
                 if (index < 0) continue
                 val local = bucket.removeAt(index)
@@ -175,11 +173,9 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
                 claimedTasks += local.longId()
                 if (series != null) (local["seriesId"] as? String)?.let {
                     matches.series[series] = it
-                    claimedSeries += it
                 }
                 if (rule != null) (local["repeatRuleId"] as? String)?.let {
                     matches.rules[rule] = it
-                    claimedRules += it
                 }
             }
         }

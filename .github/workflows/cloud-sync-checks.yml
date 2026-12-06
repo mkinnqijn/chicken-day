@@ -179,12 +179,27 @@ jobs:
           device="$RUNNER_TEMP/chicken-day-device/Build/Products/Debug-iphoneos/ChickenDay.app"
           widgets="$device/PlugIns/ShiguangWidgets.appex"
           test -d "$widgets"
+          bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$device/Info.plist")
+          widget_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$widgets/Info.plist")
+          group=$(/usr/libexec/PlistBuddy -c 'Print :ScheduleAppGroup' "$device/Info.plist")
+          widget_group=$(/usr/libexec/PlistBuddy -c 'Print :ScheduleAppGroup' "$widgets/Info.plist")
+          [[ "$bundle_id" == com.mkinnqijn.chickenday && "$widget_id" == "$bundle_id.widgets" ]]
+          [[ "$group" == "group.$bundle_id" && "$group" == "$widget_group" ]]
+          for bundle in "$device" "$widgets"; do
+            executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$bundle/Info.plist")
+            lipo -verify_arch arm64 "$bundle/$executable"
+            test ! -e "$bundle/embedded.mobileprovision"
+          done
+          echo "Identifiers: $bundle_id, $widget_id, $group"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$device/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$device/Info.plist"
           # The Windows signing tool signs the extension executable, but skips nested debug dylibs.
           test ! -e "$widgets/ShiguangWidgets.debug.dylib"
           test ! -e "$widgets/__preview.dylib"
           mkdir -p "$RUNNER_TEMP/chicken-day-payload/Payload"
           ditto "$device" "$RUNNER_TEMP/chicken-day-payload/Payload/ChickenDay.app"
           (cd "$RUNNER_TEMP/chicken-day-payload" && zip -qy -r "$RUNNER_TEMP/chicken-day-ios-unsigned.ipa" Payload)
+          shasum -a 256 "$RUNNER_TEMP/chicken-day-ios-unsigned.ipa"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.ios-device-build.outcome == 'success' }}
         with:
