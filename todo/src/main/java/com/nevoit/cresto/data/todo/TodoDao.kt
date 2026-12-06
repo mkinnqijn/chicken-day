@@ -46,6 +46,9 @@ interface TodoDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(items: List<TodoItem>)
 
+    @Query("UPDATE todo_items SET generatedFromTodoId = :parent WHERE id = :child")
+    suspend fun setImportedParent(child: Int, parent: Int)
+
     // Updates an existing todo item.
     @Update
     suspend fun updateTodo(item: TodoItem)

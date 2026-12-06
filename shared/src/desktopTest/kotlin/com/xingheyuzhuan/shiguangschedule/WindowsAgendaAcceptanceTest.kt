@@ -36,6 +36,14 @@ import java.time.Instant
 import java.time.ZoneOffset
 import kotlin.math.abs
 import kotlin.test.*
+import kotlinx.serialization.json.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import com.xingheyuzhuan.shiguangschedule.agenda.AgendaEditorState
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
@@ -165,6 +173,121 @@ class WindowsAgendaAcceptanceTest {
         }
     }
 
+    @Test
+    fun duplicateSeriesMatchTheirOwnOccurrencesAndSubtasks() = runBlocking {
+        val source = temporaryStore()
+        val target = temporaryStore()
+        val day = kotlinx.datetime.LocalDate.parse("2026-12-01")
+        val draft = DesktopTodoDraft("同一标题", day.toString(), rule = AgendaRecurrence(AgendaFrequency.Daily, day))
+        val roots = listOf("甲步骤", "乙步骤").map { child ->
+            source.save(null, draft, mapOf(null to listOf(child))).also { source.complete(it, true) }
+        }.toSet()
+        source.transaction { it.execute("UPDATE todo_items SET creationDateTime='2026-12-01T12:00:00'") }
+        val original = DesktopAgendaBackup(source).export()
+        val json = syncJson.parseToJsonElement(original.decodeToString()).jsonObject
+        val partial = JsonObject(json + mapOf(
+            "todos" to JsonArray((json.getValue("todos") as JsonArray).filter {
+                it.jsonObject.getValue("id").jsonPrimitive.long in roots
+            }.reversed()),
+            "subTodos" to JsonArray((json.getValue("subTodos") as JsonArray).filter {
+                it.jsonObject.getValue("parentId").jsonPrimitive.long in roots
+            })
+        )).toString().encodeToByteArray()
+        val backup = DesktopAgendaBackup(target)
+        assertEquals(0, backup.preview(original).duplicates)
+        assertEquals(2, backup.restore(partial))
+        val beforePreview = SqlSyncStore.todos(target).snapshot()
+        val preview = backup.preview(original)
+        assertEquals(4, preview.total)
+        assertEquals(4, preview.children)
+        assertEquals(2, preview.duplicates)
+        assertEquals(beforePreview, SqlSyncStore.todos(target).snapshot())
+        assertEquals(2, backup.restore(original))
+        assertEquals(4, backup.preview(original).duplicates)
+        assertEquals(0, backup.restore(original))
+        val byChild = target.snapshot.value.todos.groupBy { it.children.single().description }
+        assertEquals(setOf("甲步骤", "乙步骤"), byChild.keys)
+        assertEquals(2, byChild.values.map { group -> group.map { it.seriesId }.distinct().single() }.toSet().size)
+        for (group in byChild.values) {
+            val root = group.single(DesktopTodo::completed)
+            val next = group.single { !it.completed }
+            assertEquals("2026-12-02", next.occurrenceDate)
+            assertEquals(root.ruleId, next.ruleId)
+            assertEquals(root.id, target.transaction {
+                it.query("SELECT generatedFromTodoId FROM todo_items WHERE id=?", listOf(next.id))
+                    .single().getValue("generatedFromTodoId")
+            })
+        }
+        assertEquals(4, backup.restore(original, skipDuplicates = false))
+        assertEquals(4, target.snapshot.value.todos.map { it.seriesId }.toSet().size)
+        source.close()
+        target.close()
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun failedEditorSaveRetainsDraftAndAllowsOneRetry() = runTest {
+        val editor = AgendaEditorState<DesktopTodoDraft>()
+        val draft = DesktopTodoDraft("unsaved title", notes = "unsaved notes", groupId = 73)
+        editor.request = draft
+        val release = CompletableDeferred<Unit>()
+        var attempts = 0
+        var errors = 0
+        editor.save(this, draft, { errors++ }) {
+            attempts++
+            release.await()
+            error("Missing group")
+        }
+        editor.save(this, draft, { errors++ }) { attempts++ }
+        runCurrent()
+        assertTrue(editor.saving)
+        release.complete(Unit)
+        runCurrent()
+        assertSame(draft, editor.request)
+        assertTrue(editor.failed)
+        assertFalse(editor.saving)
+        assertEquals(1, errors)
+        assertEquals(1, attempts)
+        editor.save(this, draft, { errors++ }) { committed -> attempts++; committed() }
+        runCurrent()
+        assertNull(editor.request)
+        assertFalse(editor.failed)
+        assertEquals(2, attempts)
+        editor.save(this, draft, { errors++ }) { attempts++ }
+        runCurrent()
+        assertEquals(2, attempts)
+    }
+
+    @Test fun expiredRealtimeTokenRetriesAfterFailedConnection() = runBlocking {
+        val loopback = java.net.InetAddress.getByName("127.0.0.1")
+        java.net.ServerSocket(0, 10, loopback).use { listener ->
+            listener.soTimeout = 20_000
+            val api = SupabaseApi(SupabaseConfig("https://127.0.0.1:${listener.localPort}", "sb_publishable_test"))
+            val session = CloudSession("expired", "test-refresh", 0, CloudUser("test-user"))
+            val account = CloudAccount(api, object : CloudSessionVault {
+                override suspend fun read() = session
+                override suspend fun write(session: CloudSession?) = error("Unexpected session change")
+            }, object : LocalAccountBinding {
+                override suspend fun bind(userId: String) = true
+            })
+            account.restore()
+            val watch = launch(Dispatchers.IO) { watchCloudRealtime(account, api, session.user.id) {} }
+            try {
+                val times = List(3) {
+                    listener.accept().use { connection ->
+                        connection.soTimeout = 4000
+                        assertEquals(22, connection.getInputStream().read()) // TLS handshake record
+                        System.nanoTime()
+                    }
+                }
+                val intervals = times.zipWithNext { a, b -> (b - a) / 1_000_000 }
+                println("Expired token, failed TLS connections, intervals in ms: $intervals")
+                assertTrue(intervals.all { it >= 2900 })
+            } finally {
+                watch.cancelAndJoin()
+            }
+        }
+    }
+
     @Test fun duplicateGroupNamesGetTheNextAvailableSuffix() = runBlocking {
         val store = temporaryStore()
         store.saveGroup(null, "项目")
@@ -174,6 +297,40 @@ class WindowsAgendaAcceptanceTest {
         assertEquals(listOf("项目", "项目 (1)", "项目 (2)"), groups.map { it.name })
         store.saveGroup(groups.last().id, "项目")
         assertEquals(groups, store.snapshot.value.groups)
+        store.saveGroup(groups.first().id, groups.first().name)
+        assertEquals(groups, store.snapshot.value.groups)
+        assertFails { store.saveGroup(null, "  ") }
+        store.close()
+    }
+
+    @Test fun duplicateNamesCanBeSubmittedInGroupDialog() {
+        initKoin()
+        val store = temporaryStore()
+        val cloud = DesktopCloudSync(store)
+        runBlocking { store.saveGroup(null, "Work"); store.saveGroup(null, "Life") }
+        runComposeUiTest {
+            setContent {
+                ShiguangScheduleTheme(desktopChickenDayColors(false, 0xffff8a30L), false) {
+                    DesktopAgendaScreen(cloud, {})
+                }
+            }
+            onNodeWithContentDescription("待办分组").performClick()
+            onNodeWithContentDescription("新建分组").performClick()
+            onNodeWithText("保存").assertIsNotEnabled()
+            onNode(hasSetTextAction()).performTextReplacement("Work")
+            onNodeWithText("保存").assertIsEnabled().performClick()
+            waitUntil { store.snapshot.value.groups.any { it.name == "Work (1)" } }
+            onNodeWithContentDescription("管理 Life").performClick()
+            onNodeWithText("重命名").performClick()
+            onNode(hasSetTextAction()).performTextReplacement("Work")
+            onNodeWithText("保存").assertIsEnabled().performClick()
+            waitUntil { store.snapshot.value.groups.any { it.name == "Work (2)" } }
+            onNodeWithContentDescription("管理 Work (2)").performClick()
+            onNodeWithText("重命名").performClick()
+            onNodeWithText("保存").assertIsEnabled().performClick()
+            waitForIdle()
+            assertEquals(listOf("Work", "Work (2)", "Work (1)"), store.snapshot.value.groups.map { it.name })
+        }
     }
 
     @Test fun groupHandleReordersWithMouse() {

@@ -903,7 +903,7 @@ private fun AgendaGroupEditor(
         text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("分组名称") }) },
         confirmButton = {
             TextButton(
-                enabled = name.isNotBlank() && groups.none { it.id != group?.id && it.name == name.trim() },
+                enabled = name.isNotBlank(),
                 onClick = { save(group, name.trim()); editing = false }
             ) { Text("保存") }
         },

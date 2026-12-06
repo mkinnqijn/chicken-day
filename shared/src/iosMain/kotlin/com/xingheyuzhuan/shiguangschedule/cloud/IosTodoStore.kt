@@ -93,10 +93,20 @@ internal class IosTodoStore(private val path: String) : SyncSql {
     }
 
     suspend fun save(id: Long?, draft: IosTodoDraft, childEdits: Map<Long?, List<String>> = emptyMap(),
-                     repeatScope: RepeatEditScope = RepeatEditScope.OnlyThis): Long {
+                     repeatScope: RepeatEditScope = RepeatEditScope.OnlyThis,
+                     onCommitted: () -> Unit = {}): Long {
         require(draft.title.isNotBlank())
         val identity = transaction { sql ->
             val row = id?.let { sql.liveTodo(it) ?: error("Missing active todo") }
+            draft.groupId?.let { group ->
+                require(sql.query("SELECT id FROM todo_groups WHERE id=?", listOf(group)).isNotEmpty())
+            }
+            val editedChildren = childEdits.filterValues { !it.singleOrNull().isNullOrBlank() }.keys.filterNotNull()
+            if (editedChildren.isNotEmpty()) {
+                val current = sql.query("SELECT id FROM sub_todo_items WHERE parentId=?", listOf(id))
+                    .mapTo(mutableSetOf()) { it["id"] as Long }
+                require(current.containsAll(editedChildren))
+            }
             val series = row?.get("seriesId") as? String
             val previousRule = sql.rule(row?.get("repeatRuleId") as? String)
             val singleOccurrence = row != null && previousRule != null && series != null &&
@@ -147,6 +157,7 @@ internal class IosTodoStore(private val path: String) : SyncSql {
             }
             todoId
         }
+        onCommitted()
         refresh()
         return identity
     }

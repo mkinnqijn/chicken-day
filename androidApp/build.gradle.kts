@@ -105,6 +105,7 @@ dependencies {
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.17")
+    testImplementation(crestoLibs.mmkv)
     testImplementation(libs.androidx.room3.runtime)
     testImplementation(libs.androidx.sqlite.framework)
     testImplementation(libs.androidx.datastore.preferences)

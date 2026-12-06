@@ -82,6 +82,8 @@ internal fun IosAgendaEditor(
     groups: List<IosAgendaGroup>,
     today: LocalDate,
     initialChildren: List<String> = emptyList(),
+    saving: Boolean,
+    saveError: String?,
     onDismiss: () -> Unit,
     onSendCalendar: (() -> Unit)?,
     onCompleteChild: (Long, Boolean) -> Unit,
@@ -153,7 +155,7 @@ internal fun IosAgendaEditor(
         else -> true
     }
 
-    val canSave = draft.title.isNotBlank() && validRange && validRepeat && validReminder
+    val canSave = !saving && draft.title.isNotBlank() && validRange && validRepeat && validReminder
     val save: (RepeatEditScope) -> Unit = { editScope ->
         if (canSave) {
             val repeat = frequency?.let { selected ->
@@ -205,12 +207,13 @@ internal fun IosAgendaEditor(
                 AgendaIconButton(Res.drawable.agenda_checkmark, stringResource(Res.string.ios_agenda_done), {
                     if (canSave) {
                         if (item?.ruleId != null) chooseScope = true
-                        else close { save(RepeatEditScope.OnlyThis) }
+                        else save(RepeatEditScope.OnlyThis)
                     }
                 },
                     background = if (canSave) colors.primary else colors.surface,
                     tint = if (canSave) colors.onPrimary else colors.onSurfaceVariant)
             }
+            saveError?.let { Text(it, color = colors.error) }
             Column(Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState())
                 .padding(top = 8.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -382,7 +385,7 @@ internal fun IosAgendaEditor(
         }
     }
     if (item == null) {
-        AgendaSheet(groups = false, dismiss = onDismiss) { close -> editorContent(close) }
+        AgendaSheet(groups = false, dismiss = onDismiss, canDismiss = !saving) { close -> editorContent(close) }
     } else {
         Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) { editorContent { after -> after() } }
