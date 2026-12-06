@@ -1,0 +1,63 @@
+name: iOS local notification acceptance
+on:
+  push:
+    branches: [codex/ios-local-notification-acceptance-8d49c52]
+
+permissions:
+  contents: read
+
+jobs:
+  apple-notifications:
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      CHICKEN_GRADLE_WORKERS: "1"
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify the source revision and test-only changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 8d49c5210b1104d6927ae9be8a5fe0b8e01dddc3
+          git diff --exit-code HEAD^ HEAD -- . \
+            ':(exclude).github/workflows/ios-local-notification-acceptance.yml' \
+            ':(exclude).github/scripts/ios-local-notification-acceptance.sh' \
+            ':(exclude).github/scripts/ios-notification-fixtures.py' \
+            ':(exclude)iosApp/UITests/LocalNotificationAcceptanceTests.swift'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Install the SDK needed for Gradle project configuration
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platforms;android-37.0 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Exercise local notifications through iOS SpringBoard
+        run: bash .github/scripts/ios-local-notification-acceptance.sh
+      - name: Export test records and screenshots
+        if: always()
+        shell: bash
+        run: |
+          logs="$RUNNER_TEMP/notification-evidence"
+          result="$logs/LocalNotificationAcceptance.xcresult"
+          if [[ -d "$result" ]]; then
+            xcrun xcresulttool export attachments --path "$result" --output-path "$logs/screenshots"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-local-notification-evidence
+          path: ${{ runner.temp }}/notification-evidence/
+          if-no-files-found: warn
+      - name: Stop the isolated iPhone simulator
+        if: always() && env.IOS_SIMULATOR_UDID != ''
+        run: xcrun simctl shutdown "$IOS_SIMULATOR_UDID"
