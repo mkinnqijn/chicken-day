@@ -153,7 +153,7 @@ class PersonalizedCourseTransferTest {
             val style = StyleSettingsRepository(MemoryStore(ScheduleGridStyleProto()))
             val times = TimeScheduleRepository(db, db.timeTableDao(), db.timeSlotDao(),
                 db.courseTimeBindingDao(), db.timeTableComboDao())
-            val conversion = CourseConversionRepository(db.courseDao(), db.courseWeekDao(), db.timeSlotDao(),
+            val conversion = CourseConversionRepository(db, db.courseDao(), db.courseWeekDao(), db.timeSlotDao(),
                 settings, style, times)
             val transfer = PersonalizedCourseTransferRepository(db, conversion, settings, style, storage)
             test(Fixture(db, settings, style, times, transfer, directory) { prefs.failNext = true })

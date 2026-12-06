@@ -570,4 +570,5 @@
         <item>November</item>
         <item>December</item>
     </string-array>
+    <string name="restore_overwrite_warning">Restoring replaces the current schedules and styles. Continue?</string>
 </resources>

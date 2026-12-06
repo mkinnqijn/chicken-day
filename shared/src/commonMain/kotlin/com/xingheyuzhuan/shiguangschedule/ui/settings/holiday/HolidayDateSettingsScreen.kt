@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xingheyuzhuan.shiguangschedule.ui.settings.notification.NotificationDialogType
 import com.xingheyuzhuan.shiguangschedule.ui.settings.notification.NotificationSettingsViewModel
-import com.xingheyuzhuan.shiguangschedule.ui.settings.notification.PlatformNotificationDialogDispatcher
+import com.xingheyuzhuan.shiguangschedule.ui.settings.notification.HolidayDialogDispatcher
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -64,7 +64,7 @@ fun HolidayDateSettingsScreen(
         }
     }
 
-    PlatformNotificationDialogDispatcher(
+    HolidayDialogDispatcher(
         uiState = uiState,
         viewModel = viewModel
     )

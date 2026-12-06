@@ -287,11 +287,7 @@ class AddEditCourseViewModel(
             val tableId = state.currentCourseTableId.orEmpty()
             val currentSchemeDbIds = state.schemes.mapNotNull { it.dbId }.toSet()
 
-            (originalDbIds - currentSchemeDbIds).forEach { idToRemove ->
-                courseTableRepository.deleteCourse(createEmptyCourseForDelete(idToRemove, tableId))
-            }
-
-            state.schemes.forEach { scheme ->
+            val schemes = state.schemes.map { scheme ->
                 val course = Course(
                     id = scheme.dbId ?: Uuid.random().toString(),
                     courseTableId = tableId,
@@ -308,41 +304,34 @@ class AddEditCourseViewModel(
                     customEndTime = if (scheme.isCustomTime) scheme.customEndTime else null,
                     colorInt = scheme.colorIndex
                 )
-                courseTableRepository.upsertCourse(course, scheme.weeks.toList())
+                course to scheme.weeks.toList()
             }
-            _uiEvent.send(UiEvent.SaveSuccess)
+            editCourses(UiEvent.SaveSuccess) {
+                courseTableRepository.saveCourseSchemes((originalDbIds - currentSchemeDbIds).toList(), schemes)
+            }
         }
     }
 
     fun onDelete() {
         viewModelScope.launch {
-            val tableId = uiState.value.currentCourseTableId.orEmpty()
-            originalDbIds.forEach { id ->
-                courseTableRepository.deleteCourse(createEmptyCourseForDelete(id, tableId))
-            }
-            _uiEvent.send(UiEvent.DeleteSuccess)
+            editCourses(UiEvent.DeleteSuccess) { courseTableRepository.deleteCoursesByIds(originalDbIds.toList()) }
+        }
+    }
+
+    private suspend fun editCourses(success: UiEvent, action: suspend () -> Unit) {
+        try {
+            action()
+            _uiEvent.send(success)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            _uiEvent.send(UiEvent.WriteFailed(failure.message ?: failure.toString()))
         }
     }
 
     fun onCancel() {
         viewModelScope.launch { _uiEvent.send(UiEvent.Cancel) }
     }
-
-    private fun createEmptyCourseForDelete(id: String, tableId: String) = Course(
-        id = id,
-        courseTableId = tableId,
-        name = "",
-        teacher = "",
-        position = "",
-        remark = null,
-        day = 1,
-        startSection = null,
-        endSection = null,
-        isCustomTime = false,
-        customStartTime = null,
-        customEndTime = null,
-        colorInt = 0
-    )
 
     private fun schemeComparator() = compareBy<CourseScheme>(
         { it.day },
@@ -351,6 +340,7 @@ class AddEditCourseViewModel(
 }
 
 sealed interface UiEvent {
+    data class WriteFailed(val message: String) : UiEvent
     data object SaveSuccess : UiEvent
     data object DeleteSuccess : UiEvent
     data object Cancel : UiEvent

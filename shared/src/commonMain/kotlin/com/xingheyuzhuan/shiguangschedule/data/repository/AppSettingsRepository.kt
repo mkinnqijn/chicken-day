@@ -77,6 +77,16 @@ class AppSettingsRepository(
         return getAppSettings().first()
     }
 
+    internal suspend fun storedCourseSelection(): String? =
+        dataStore.data.first()[AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID]
+
+    internal suspend fun setStoredCourseSelection(id: String?) {
+        dataStore.edit { prefs ->
+            if (id == null) prefs.remove(AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID)
+            else prefs[AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID] = id
+        }
+    }
+
     suspend fun repairCourseSelectionAfterCloudMerge() {
         val selected = dataStore.data.first()[AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID] ?: return
         if (courseTableDao.getCourseTableById(selected) != null) return
@@ -168,6 +178,11 @@ class AppSettingsRepository(
     /**
      * 核心周次偏移算法。
      */
+    internal fun quickActionWeek(date: LocalDate, start: LocalDate, firstDay: Int): Int? {
+        if (date < start) return null
+        return getWeekIndexAtDate(date, start.toString(), firstDay)
+    }
+
     fun getWeekIndexAtDate(
         targetDate: LocalDate,
         startDateStr: String?,

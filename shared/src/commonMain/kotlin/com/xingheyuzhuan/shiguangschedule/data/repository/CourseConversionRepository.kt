@@ -1,6 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.data.repository
 
-import androidx.room3.Transaction
+import androidx.room3.withWriteTransaction
+import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.db.main.Course
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseDao
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableConfig
@@ -33,6 +34,7 @@ import kotlin.uuid.Uuid
 @OptIn(ExperimentalUuidApi::class)
 @Single
 class CourseConversionRepository(
+    private val database: MainAppDatabase,
     private val courseDao: CourseDao,
     private val courseWeekDao: CourseWeekDao,
     private val timeSlotDao: TimeSlotDao,
@@ -122,11 +124,10 @@ class CourseConversionRepository(
         return finalColor
     }
 
-    @Transaction
     suspend fun importCoursesFromList(
         tableId: String,
         coursesJsonModel: List<ImportCourseJsonModel>
-    ) {
+    ) = database.withWriteTransaction<Unit> {
         coursesJsonModel.forEach { validateCustomCourseTimeOrThrow(it) }
 
         val currentStyle = styleSettingsRepository.styleFlow.first()
@@ -194,11 +195,10 @@ class CourseConversionRepository(
      * 2. 时间段数据（timeSlots）：仅在 JSON 包含有效数据时覆盖专属作息（timeTableId = tableId），否则保留本地现状。
      * 3. 配置信息（config）：仅在 JSON 包含有效数据时覆盖，且会保留本地的 showWeekends 设置。
      */
-    @Transaction
     suspend fun importCourseTableFromJson(
         tableId: String,
         courseTableJsonModel: CourseTableImportModel
-    ) = importCourseTable(tableId, courseTableJsonModel)
+    ) = database.withWriteTransaction<Unit> { importCourseTable(tableId, courseTableJsonModel) }
 
     internal suspend fun importCourseTable(
         tableId: String,
@@ -291,10 +291,10 @@ class CourseConversionRepository(
                     alias = jsonTimeSlot.alias?.take(5)
                 )
             }
-            timeScheduleRepository.saveExclusiveTimeTable(timeTableToSave, timeSlotEntities)
+            timeScheduleRepository.writeExclusiveTimeTable(timeTableToSave, timeSlotEntities)
         } else {
             val currentSlots = timeSlotDao.getTimeSlotsOnceByTimeTableId(tableId)
-            timeScheduleRepository.saveExclusiveTimeTable(timeTableToSave, currentSlots)
+            timeScheduleRepository.writeExclusiveTimeTable(timeTableToSave, currentSlots)
         }
 
         // 处理配置数据
@@ -323,15 +323,14 @@ class CourseConversionRepository(
     /**
      * 导入预设时间段（直接存入专属作息）
      */
-    @Transaction
     suspend fun importTimeSlots(
         tableId: String,
         timeSlots: List<TimeSlotJsonModel>
-    ) {
+    ) = database.withWriteTransaction<Unit> {
         validateTimeSlotsOrThrow(timeSlots)
 
         // 部分导入脚本没有预设节次。空列表表示“没有提供”，不能清空现有作息。
-        if (timeSlots.isEmpty()) return
+        if (timeSlots.isEmpty()) return@withWriteTransaction
 
         val timeSlotEntities = timeSlots.map { jsonModel ->
             TimeSlot(
@@ -342,13 +341,13 @@ class CourseConversionRepository(
             )
         }
 
-        val existingTimeTable = timeScheduleRepository.getTimeTableById(tableId).first()
+        val existingTimeTable = timeScheduleRepository.getTimeTableOnce(tableId)
         val exclusiveTimeTable = existingTimeTable ?: TimeTable(
             id = tableId,
             name = null,
             createdAt = Clock.System.now().toEpochMilliseconds()
         )
-        timeScheduleRepository.saveExclusiveTimeTable(exclusiveTimeTable, timeSlotEntities)
+        timeScheduleRepository.writeExclusiveTimeTable(exclusiveTimeTable, timeSlotEntities)
         timeScheduleRepository.bindCourseTableToTimeSchedule(
             courseTableId = tableId,
             targetType = CourseTimeBinding.TargetType.SINGLE,
@@ -359,11 +358,10 @@ class CourseConversionRepository(
     /**
      * 从 JSON 模型更新指定课表的配置。
      */
-    @Transaction
     suspend fun importCourseConfig(
         tableId: String,
         configJsonModel: CourseConfigJsonModel
-    ) {
+    ) = database.withWriteTransaction<Unit> {
         val currentConfig = appSettingsRepository.getCourseConfigOnce(tableId)
 
         val updatedConfig = CourseTableConfig(
@@ -424,7 +422,7 @@ class CourseConversionRepository(
         val configToExport = courseConfig ?: CourseTableConfig(courseTableId = tableId)
 
         // 读取当前专属作息（基准时间）的时长配置
-        val exclusiveTimeTable = timeScheduleRepository.getTimeTableById(tableId).first()
+        val exclusiveTimeTable = timeScheduleRepository.getTimeTableOnce(tableId)
 
         val exportConfig = CourseConfigJsonModel(
             semesterStartDate = configToExport.semesterStartDate,

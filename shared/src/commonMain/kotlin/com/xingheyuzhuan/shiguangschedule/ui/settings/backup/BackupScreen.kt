@@ -74,6 +74,7 @@ import shiguangschedule.shared.generated.resources.desc_webdav_path_hint
 import shiguangschedule.shared.generated.resources.desc_webdav_unconfigured
 import shiguangschedule.shared.generated.resources.dialog_title_backup_target
 import shiguangschedule.shared.generated.resources.dialog_title_config_webdav
+import shiguangschedule.shared.generated.resources.restore_overwrite_warning
 import shiguangschedule.shared.generated.resources.dialog_title_restore_source
 import shiguangschedule.shared.generated.resources.download_24px
 import shiguangschedule.shared.generated.resources.error_stream_open_failed
@@ -115,6 +116,7 @@ fun BackupScreen(
 
     var showConfigDialog by remember { mutableStateOf(false) }
     var showBackupTargetDialog by remember { mutableStateOf(false) }
+    var restoreTarget by remember { mutableStateOf<BackupTarget?>(null) }
     var showRestoreTargetDialog by remember { mutableStateOf(false) }
 
     val streamOpenFailedMsg = stringResource(Res.string.error_stream_open_failed)
@@ -289,6 +291,18 @@ fun BackupScreen(
             onDismiss = { showRestoreTargetDialog = false },
             onTargetSelected = { target ->
                 showRestoreTargetDialog = false
+                restoreTarget = target
+            }
+        )
+    }
+    restoreTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { restoreTarget = null },
+            title = { Text(stringResource(Res.string.dialog_title_restore_source)) },
+            text = { Text(stringResource(Res.string.restore_overwrite_warning)) },
+            dismissButton = { TextButton(onClick = { restoreTarget = null }) { Text(stringResource(Res.string.action_cancel)) } },
+            confirmButton = { TextButton(onClick = {
+                restoreTarget = null
                 when (target) {
                     BackupTarget.WEBDAV -> {
                         if (state.baseUrl.isNotBlank()) {
@@ -301,9 +315,10 @@ fun BackupScreen(
                         fileManager.importFile(listOf("zip"))
                     }
                 }
-            }
+            }) { Text(stringResource(Res.string.action_confirm)) } }
         )
     }
+
 }
 
 @Composable

@@ -213,6 +213,7 @@ class CourseImportScheduleBindingTest {
                 )
             )
             val converter = CourseConversionRepository(
+                db,
                 db.courseDao(),
                 db.courseWeekDao(),
                 db.timeSlotDao(),

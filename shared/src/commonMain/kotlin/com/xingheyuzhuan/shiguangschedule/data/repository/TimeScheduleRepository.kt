@@ -196,12 +196,14 @@ class TimeScheduleRepository(
      * 保存专属作息及其关联的节次列表
      */
     suspend fun saveExclusiveTimeTable(timeTable: TimeTable, timeSlots: List<TimeSlot>) {
-        database.withWriteTransaction {
-            timeTableDao.insertOrUpdate(timeTable)
-            timeSlotDao.deleteTimeSlotsGreaterThan(timeTable.id, timeSlots.size)
-            if (timeSlots.isNotEmpty()) {
-                timeSlotDao.insertAll(timeSlots)
-            }
+        database.withWriteTransaction { writeExclusiveTimeTable(timeTable, timeSlots) }
+    }
+
+    internal suspend fun writeExclusiveTimeTable(timeTable: TimeTable, timeSlots: List<TimeSlot>) {
+        timeTableDao.insertOrUpdate(timeTable)
+        timeSlotDao.deleteTimeSlotsGreaterThan(timeTable.id, timeSlots.size)
+        if (timeSlots.isNotEmpty()) {
+            timeSlotDao.insertAll(timeSlots)
         }
     }
 

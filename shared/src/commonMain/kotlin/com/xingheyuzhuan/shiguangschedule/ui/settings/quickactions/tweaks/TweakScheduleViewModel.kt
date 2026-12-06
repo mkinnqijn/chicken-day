@@ -12,10 +12,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.until
 import kotlinx.datetime.todayIn
 import org.jetbrains.compose.resources.StringResource
 import org.koin.core.annotation.KoinViewModel
@@ -55,6 +53,7 @@ data class TweakScheduleUiState(
     // 业务逻辑和状态管理所需的数据
     val isSemesterSet: Boolean = false,
     val semesterStartDate: LocalDate? = null,
+    val firstDayOfWeek: Int = 1,
     val isLoading: Boolean = false,
     val errorMessage: UiTextRes? = null,
     val successMessage: UiTextRes? = null
@@ -121,13 +120,13 @@ class TweakScheduleViewModel(
         var toCourses = emptyList<CourseWithWeeks>()
 
         if (isSemesterSet && selectedTable != null) {
-            val fromWeekNumber = semesterStartDate.until(currentFromDate, DateTimeUnit.WEEK).toInt() + 1
+            val fromWeekNumber = appSettingsRepository.quickActionWeek(currentFromDate, semesterStartDate, courseConfig?.firstDayOfWeek ?: 1)
             val fromDay = currentFromDate.dayOfWeek.ordinal + 1
-            val toWeekNumber = semesterStartDate.until(currentToDate, DateTimeUnit.WEEK).toInt() + 1
+            val toWeekNumber = appSettingsRepository.quickActionWeek(currentToDate, semesterStartDate, courseConfig?.firstDayOfWeek ?: 1)
             val toDay = currentToDate.dayOfWeek.ordinal + 1
 
-            fromCourses = courseTableRepository.getCoursesForDay(selectedTable.id, fromWeekNumber, fromDay).first()
-            toCourses = courseTableRepository.getCoursesForDay(selectedTable.id, toWeekNumber, toDay).first()
+            fromWeekNumber?.let { fromCourses = courseTableRepository.getCoursesForDay(selectedTable.id, it, fromDay).first() }
+            toWeekNumber?.let { toCourses = courseTableRepository.getCoursesForDay(selectedTable.id, it, toDay).first() }
         }
 
         _uiState.update {
@@ -139,6 +138,7 @@ class TweakScheduleViewModel(
                 toDate = currentToDate,
                 fromCourses = fromCourses,
                 toCourses = toCourses,
+                firstDayOfWeek = courseConfig?.firstDayOfWeek ?: 1,
                 semesterStartDate = semesterStartDate,
                 isLoading = false
             )
@@ -196,9 +196,9 @@ class TweakScheduleViewModel(
 
             try {
                 val semesterStartDate = state.semesterStartDate
-                val fromWeek = semesterStartDate.until(state.fromDate, DateTimeUnit.WEEK).toInt() + 1
+                val fromWeek = requireNotNull(appSettingsRepository.quickActionWeek(state.fromDate, semesterStartDate, state.firstDayOfWeek)) { "Selected date precedes semester start" }
                 val fromDay = state.fromDate.dayOfWeek.ordinal + 1
-                val toWeek = semesterStartDate.until(state.toDate, DateTimeUnit.WEEK).toInt() + 1
+                val toWeek = requireNotNull(appSettingsRepository.quickActionWeek(state.toDate, semesterStartDate, state.firstDayOfWeek)) { "Selected date precedes semester start" }
                 val toDay = state.toDate.dayOfWeek.ordinal + 1
 
                 courseTableRepository.tweakCoursesOnDate(

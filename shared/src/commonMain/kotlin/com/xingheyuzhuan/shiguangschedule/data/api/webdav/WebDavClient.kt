@@ -134,5 +134,12 @@ class WebDavClient(
         }
     }
 
+    suspend fun publishFile(stagedName: String, destinationName: String): Boolean =
+        client.request(buildFullUrl(stagedName)) {
+            method = HttpMethod("MOVE")
+            header("Destination", buildFullUrl(destinationName))
+            header("Overwrite", "T")
+        }.status.isSuccess()
+
     fun close() = client.close()
 }

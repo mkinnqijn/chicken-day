@@ -127,6 +127,7 @@ fun AddEditCourseScreen(
                     ToastManager.show(deleteSuccessText)
                     onBack()
                 }
+                is UiEvent.WriteFailed -> ToastManager.show(event.message)
                 UiEvent.Cancel -> onBack()
             }
         }

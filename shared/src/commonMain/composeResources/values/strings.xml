@@ -573,4 +573,5 @@
         <item>11月</item>
         <item>12月</item>
     </string-array>
+    <string name="restore_overwrite_warning">恢复会替换现有课表和样式。确定继续吗？</string>
 </resources>

@@ -1,5 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.data.repository
 
+import androidx.room3.withWriteTransaction
+import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableDao
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport
@@ -17,7 +19,6 @@ import org.jetbrains.compose.resources.getString
 import org.koin.core.annotation.Named
 import org.koin.core.annotation.Single
 import shiguangschedule.shared.generated.resources.Res
-import shiguangschedule.shared.generated.resources.backup_err_corrupted
 import shiguangschedule.shared.generated.resources.backup_err_empty
 import shiguangschedule.shared.generated.resources.backup_err_version_too_new
 import kotlin.time.Clock
@@ -43,7 +44,8 @@ data class BackupMeta(
     val backupTimestamp: Long,
     val appVersionCode: Int,
     val appVersionName: String,
-    val modules: List<ModuleInfo>
+    val modules: List<ModuleInfo>,
+    val generation: String? = null
 )
 
 @Serializable
@@ -58,6 +60,7 @@ data class ModuleInfo(
  */
 @Single
 class BackupRepository(
+    private val database: MainAppDatabase,
     @Named("AppVersionCode") private val appVersionCode: Int,
     @Named("AppVersionName") private val appVersionName: String,
     private val courseTableDao: CourseTableDao,
@@ -92,7 +95,7 @@ class BackupRepository(
                 }
             }
 
-            if (payloadMap.isEmpty()) return@withContext null
+            if (payloadMap.isEmpty() || modules.any { it.key !in payloadMap }) return@withContext null
 
             AppBackupPackage(
                 meta = BackupMeta(
@@ -128,14 +131,40 @@ class BackupRepository(
                     }
                 }
             }
-            backupPackage.meta.modules.forEach { info ->
-                val data = backupPackage.payloadMap.getValue(info.key)
-                val result = when (info.key) {
-                    BackupModule.COURSE.key -> restoreAllCourseTablesCbor(data)
-                    BackupModule.STYLE.key -> restoreAppStyleBytes(data)
-                    else -> Result.success(Unit)
+            val keys = backupPackage.meta.modules.map { it.key }
+            require(keys.all { key -> BackupModule.entries.any { it.key == key } }) { "Unknown backup module" }
+            require(keys.isNotEmpty() && keys.distinct().size == keys.size) { "Invalid backup manifest" }
+            val courses = if (BackupModule.COURSE.key in keys)
+                decodeCourses(backupPackage.payloadMap.getValue(BackupModule.COURSE.key)) else null
+            val style = if (BackupModule.STYLE.key in keys)
+                decodeStyle(backupPackage.payloadMap.getValue(BackupModule.STYLE.key)) else null
+            val previousSelection = if (courses != null) appSettingsRepository.storedCourseSelection() else null
+            val previousStyle = if (style != null) styleSettingsRepository.exportRawStyleBytes() else null
+            var selectionWritten = false
+            var styleWritten = false
+            try {
+                database.withWriteTransaction<Unit> {
+                    if (courses != null) {
+                        replaceCourseTables(courses)
+                        val selected = courses.allTables.firstOrNull { it.tableId == courses.currentCourseTableId }
+                            ?: courses.allTables.first()
+                        appSettingsRepository.setStoredCourseSelection(selected.tableId)
+                        selectionWritten = true
+                    }
+                    if (style != null) {
+                        styleSettingsRepository.restoreRawStyleBytes(style).getOrThrow()
+                        styleWritten = true
+                    }
                 }
-                if (result.isFailure) return@withContext result
+            } catch (failure: Exception) {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    if (styleWritten && previousStyle != null)
+                        styleSettingsRepository.restoreRawStyleBytes(previousStyle).exceptionOrNull()?.let(failure::addSuppressed)
+                    if (selectionWritten)
+                        runCatching { appSettingsRepository.setStoredCourseSelection(previousSelection) }
+                            .exceptionOrNull()?.let(failure::addSuppressed)
+                }
+                throw failure
             }
             Result.success(Unit)
         } catch (e: Exception) {
@@ -152,8 +181,8 @@ class BackupRepository(
             if (allTablesFromDb.isEmpty()) return@withContext null
             val appSettings = appSettingsRepository.getAppSettingsOnce()
 
-            val tablePacks = allTablesFromDb.mapNotNull { table ->
-                val exportModel = courseConversionRepository.exportCourseTableToJson(table.id) ?: return@mapNotNull null
+            val tablePacks = allTablesFromDb.map { table ->
+                val exportModel = courseConversionRepository.exportCourseTableToJson(table.id) ?: return@withContext null
                 SingleTablePack(table.id, table.name, table.createdAt, exportModel)
             }
 
@@ -171,50 +200,36 @@ class BackupRepository(
     }
 
     @OptIn(ExperimentalSerializationApi::class)
-    suspend fun restoreAllCourseTablesCbor(cborBytes: ByteArray): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            if (cborBytes.isEmpty()) {
-                return@withContext Result.failure(IllegalArgumentException(getString(Res.string.backup_err_empty)))
-            }
-
-            val envelope = try {
-                CourseImportExport.cbor.decodeFromByteArray(TotalAppBackupEnvelope.serializer(), cborBytes)
-            } catch (_: Exception) {
-                return@withContext Result.failure(IllegalStateException(getString(Res.string.backup_err_corrupted)))
-            }
-
-            if (envelope.appVersionCode > CourseImportExport.COURSE_SCHEMA_VERSION) {
-                return@withContext Result.failure(IllegalStateException(getString(Res.string.backup_err_version_too_new)))
-            }
-
-            courseTableRepository.getAllCourseTables().first().forEach { courseTableDao.delete(it) }
-
-            envelope.allTables.forEach { pack ->
-                courseTableDao.insert(CourseTable(pack.tableId, pack.tableName, pack.createdAt))
-                val importModel = CourseTableImportModel(
-                    courses = pack.tableData.courses.map {
-                        ImportCourseJsonModel(it.id, it.name, it.teacher, it.position, it.day, it.startSection, it.endSection, it.weeks, it.isCustomTime, it.customStartTime, it.customEndTime, it.color, it.remark, widgetShortName = it.widgetShortName)
-                    },
-                    timeSlots = pack.tableData.timeSlots,
-                    config = pack.tableData.config
-                )
-                courseConversionRepository.importCourseTableFromJson(pack.tableId, importModel)
-            }
-
-            val backupTargetTableId = envelope.currentCourseTableId
-            val finalTableId = if (envelope.allTables.any { it.tableId == backupTargetTableId }) {
-                backupTargetTableId
-            } else {
-                envelope.allTables.firstOrNull()?.tableId ?: ""
-            }
-
-            val currentSettings = appSettingsRepository.getAppSettingsOnce()
-            appSettingsRepository.insertOrUpdateAppSettings(currentSettings.copy(currentCourseTableId = finalTableId))
-
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    private suspend fun decodeCourses(bytes: ByteArray): TotalAppBackupEnvelope {
+        require(bytes.isNotEmpty()) { getString(Res.string.backup_err_empty) }
+        val envelope = CourseImportExport.cbor.decodeFromByteArray(TotalAppBackupEnvelope.serializer(), bytes)
+        require(envelope.appVersionCode <= CourseImportExport.COURSE_SCHEMA_VERSION) { getString(Res.string.backup_err_version_too_new) }
+        require(envelope.allTables.isNotEmpty()) { getString(Res.string.backup_err_empty) }
+        val ids = mutableSetOf<String>()
+        val courseIds = mutableSetOf<String>()
+        for (pack in envelope.allTables) {
+            require(ids.add(pack.tableId)) { "Duplicate table ID: ${pack.tableId}" }
+            for (course in pack.tableData.courses) require(courseIds.add(course.id)) { "Duplicate course ID: ${course.id}" }
         }
+        return envelope
+    }
+
+    private suspend fun replaceCourseTables(envelope: TotalAppBackupEnvelope) {
+        val previousIds = courseTableDao.getTableIds()
+        courseTableDao.deleteAll()
+
+        envelope.allTables.forEach { pack ->
+            courseTableDao.insert(CourseTable(pack.tableId, pack.tableName, pack.createdAt))
+            val importModel = CourseTableImportModel(
+                courses = pack.tableData.courses.map {
+                    ImportCourseJsonModel(it.id, it.name, it.teacher, it.position, it.day, it.startSection, it.endSection, it.weeks, it.isCustomTime, it.customStartTime, it.customEndTime, it.color, it.remark, widgetShortName = it.widgetShortName)
+                },
+                timeSlots = pack.tableData.timeSlots,
+                config = pack.tableData.config
+            )
+            courseConversionRepository.importCourseTable(pack.tableId, importModel)
+        }
+        previousIds.forEach { courseTableDao.deleteUnusedExclusiveTimeTable(it) }
     }
 
     // 2. 个性化样式核心业务通道
@@ -241,25 +256,10 @@ class BackupRepository(
      * 样式恢复独立通道
      */
     @OptIn(ExperimentalSerializationApi::class)
-    suspend fun restoreAppStyleBytes(styleBytes: ByteArray): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            if (styleBytes.isEmpty()) {
-                return@withContext Result.failure(IllegalArgumentException(getString(Res.string.backup_err_empty)))
-            }
-
-            val envelope = try {
-                CourseImportExport.cbor.decodeFromByteArray(StyleBackupEnvelope.serializer(), styleBytes)
-            } catch (_: Exception) {
-                return@withContext Result.failure(IllegalStateException(getString(Res.string.backup_err_corrupted)))
-            }
-
-            if (envelope.appVersionCode > StyleSettingsRepository.STYLE_SCHEMA_VERSION) {
-                return@withContext Result.failure(IllegalStateException(getString(Res.string.backup_err_version_too_new)))
-            }
-
-            styleSettingsRepository.restoreRawStyleBytes(envelope.styleProtoBytes)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    private suspend fun decodeStyle(bytes: ByteArray): ByteArray {
+        require(bytes.isNotEmpty()) { getString(Res.string.backup_err_empty) }
+        val envelope = CourseImportExport.cbor.decodeFromByteArray(StyleBackupEnvelope.serializer(), bytes)
+        require(envelope.appVersionCode <= StyleSettingsRepository.STYLE_SCHEMA_VERSION) { getString(Res.string.backup_err_version_too_new) }
+        return envelope.styleProtoBytes
     }
 }
