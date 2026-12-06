@@ -116,7 +116,9 @@ class IosAgendaFollowupTest {
         val path = (dir / "blocked.sqlite").toString()
         seedLegacyDatabase(path)
         NativeSQLiteDriver().open(path).use { it.execSQL("INSERT INTO todo_groups VALUES(18,'历史分组')") }
-        assertFails { IosTodoStore(path).refresh() }
+        val store = IosTodoStore(path)
+        assertFails { store.refresh() }
+        assertFalse(store.snapshot.value.loaded)
         NativeSQLiteDriver().open(path).use { connection ->
             connection.prepare("PRAGMA user_version").use {
                 assertTrue(it.step())

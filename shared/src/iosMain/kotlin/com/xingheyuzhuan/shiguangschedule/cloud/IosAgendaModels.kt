@@ -7,7 +7,8 @@ import kotlinx.datetime.LocalDate
 
 internal data class IosAgendaSnapshot(
     val todos: List<IosTodo> = emptyList(),
-    val groups: List<IosAgendaGroup> = emptyList()
+    val groups: List<IosAgendaGroup> = emptyList(),
+    val loaded: Boolean = false
 ) {
     fun visibleTodos(): List<IosTodo> {
         val active = todos.filterNot(IosTodo::deleted)

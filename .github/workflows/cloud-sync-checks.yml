@@ -7,6 +7,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      apple_only:
+        description: Run the iOS simulator build and tests only
+        type: boolean
+        default: false
       windows_only:
         description: Run the Windows acceptance and packaging job only
         type: boolean
@@ -37,7 +41,7 @@ concurrency:
 
 jobs:
   apple:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.windows_only }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.apple_only || !inputs.windows_only }}
     runs-on: macos-26
     timeout-minutes: 55
     env:
@@ -149,7 +153,7 @@ jobs:
             ${{ runner.temp }}/ios-zh-Hans-dark.png
       - name: Package unsigned iOS device build
         id: ios-device-build
-        if: ${{ !cancelled() && steps.ios-core-tests.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.apple_only && steps.ios-core-tests.outcome == 'success' }}
         env:
           CHICKEN_SUPABASE_URL: ${{ vars.CHICKEN_SUPABASE_URL }}
           CHICKEN_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CHICKEN_SUPABASE_PUBLISHABLE_KEY }}
@@ -184,7 +188,7 @@ jobs:
           if-no-files-found: ignore
 
   supabase:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.windows_only }}
+    if: ${{ github.event_name != 'workflow_dispatch' || (!inputs.windows_only && !inputs.apple_only) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -245,7 +249,7 @@ jobs:
           path: ${{ runner.temp }}/supabase-logs/
 
   android:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.windows_only || inputs.android_agenda_checks }}
+    if: ${{ github.event_name != 'workflow_dispatch' || (!inputs.apple_only && (!inputs.windows_only || inputs.android_agenda_checks)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -364,6 +368,7 @@ jobs:
             ${{ runner.temp }}/android-logs/
 
   windows:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.apple_only }}
     runs-on: windows-2025
     timeout-minutes: 50
     permissions:

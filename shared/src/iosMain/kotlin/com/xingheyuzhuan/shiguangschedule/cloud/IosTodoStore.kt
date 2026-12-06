@@ -88,7 +88,7 @@ internal class IosTodoStore(private val path: String) : SyncSql {
                     row["deletedAt"] != null, row["groupName"] as? String, children[id].orEmpty().map {
                         IosSubTodo(it["id"] as Long, it["description"] as String, it["isCompleted"] == 1L)
                     }, row["repeatRuleId"] as? String, row["seriesId"] as? String, row["occurrenceDate"] as? String, row["deletedAt"] as? String)
-            }, groups)
+            }, groups, loaded = true)
         }
     }
 

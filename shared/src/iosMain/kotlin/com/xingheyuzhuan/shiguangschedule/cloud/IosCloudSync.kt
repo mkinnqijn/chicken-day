@@ -229,6 +229,8 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
 
     private suspend fun publishAgenda() {
         val snapshot = todos.snapshot.value
+        // A failed database open must not be reconciled as an empty library.
+        if (!snapshot.loaded) return
         val visible = snapshot.visibleTodos()
         refreshAgendaOutput("widget") { todoWidget.export(visible) }
         refreshAgendaOutput("reminders") { agendaNotifications.refresh(visible) }
