@@ -1,11 +1,12 @@
 package com.nevoit.cresto.feature.settings.util
 
+import com.nevoit.cresto.feature.recognition.AiTodoExtractorSettings
 import com.xingheyuzhuan.shiguangschedule.windows.WindowsPrefs
 import com.xingheyuzhuan.shiguangschedule.tool.SecureCrypto
 import kotlinx.serialization.json.*
 
-internal object SettingsManager {
-    val aiApiKey: String get() {
+internal object SettingsManager : AiTodoExtractorSettings {
+    override val aiApiKey: String get() {
         val ciphertext = WindowsPrefs.value("recognition.secret") ?: return ""
         val plaintext = SecureCrypto().decrypt(ciphertext,"DPAPI") ?: return ""
         val stored = runCatching { Json.parseToJsonElement(plaintext).jsonObject }.getOrNull() ?: return ""
@@ -14,11 +15,11 @@ internal object SettingsManager {
         }.orEmpty()
     }
     val recognitionUrl get() = WindowsPrefs.get("recognition.url", "")
-    val aiApiUrl get() = recognitionUrl.trimEnd('/').let { url ->
+    override val aiApiUrl get() = recognitionUrl.trimEnd('/').let { url ->
         if (url.endsWith("/v1")) "$url/chat/completions" else url
     }
-    val aiTextModel get() = WindowsPrefs.get("recognition.text","glm-4-flash")
-    val aiMultimodalModel get() = WindowsPrefs.get("recognition.image","glm-4-flash")
+    override val aiTextModel get() = WindowsPrefs.get("recognition.text","glm-4-flash")
+    override val aiMultimodalModel get() = WindowsPrefs.get("recognition.image","glm-4-flash")
     fun save(url: String, secret: String?, text: String, image: String) {
         val address = url.trim()
         require(address.isBlank() || java.net.URI(address).let {

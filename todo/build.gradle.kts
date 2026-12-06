@@ -39,6 +39,7 @@ ksp {
 }
 
 dependencies {
+    api(project(":agenda-recognition"))
     implementation(project(":glasense-ui"))
     implementation(crestoLibs.androidx.glance.appwidget)
     implementation(crestoLibs.androidx.appcompat)

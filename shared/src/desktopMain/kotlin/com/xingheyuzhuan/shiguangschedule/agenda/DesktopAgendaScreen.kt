@@ -45,7 +45,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import com.nevoit.cresto.feature.recognition.AiTodoExtractor
+import com.nevoit.cresto.feature.recognition.JvmAiTodoExtractor
 import com.nevoit.cresto.data.utils.EventItem
 import com.nevoit.cresto.feature.settings.util.SettingsManager
 import androidx.compose.runtime.Composable
@@ -517,12 +517,12 @@ internal fun DesktopAgendaScreen(
             prefilledChildren = request.recognized?.subTasks.orEmpty(),
             onCompleteChild = { id, checked -> change { store.completeChild(id, checked) } },
             onExtractText = { text ->
-                extract { AiTodoExtractor().extractFromText(text, data.groups.map { it.name }).items }
+                extract { JvmAiTodoExtractor(SettingsManager).extractFromText(text, data.groups.map { it.name }).items }
             },
             onExtractImage = {
                 chooseRecognitionImage()?.let { file ->
                     extract {
-                        AiTodoExtractor().extractFromImage(asDataUrl(file), availableGroups = data.groups.map { it.name }).items
+                        JvmAiTodoExtractor(SettingsManager).extractFromImage(asDataUrl(file), availableGroups = data.groups.map { it.name }).items
                     }
                 }
             },

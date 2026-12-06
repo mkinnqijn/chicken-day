@@ -104,14 +104,8 @@ kotlin {
         }
 
         val desktopMain by getting {
-            // These two JVM sources have no Android imports. Only the settings provider is platform-specific.
-            val androidAgenda = rootProject.file("todo/src/main/java")
-            kotlin.srcDir(androidAgenda)
-            kotlin.exclude { element ->
-                element.file.isFile && element.file.toPath().startsWith(androidAgenda.toPath()) &&
-                    element.name !in setOf("AiTodoExtractor.kt", "EventData.kt")
-            }
             dependencies {
+                implementation(project(":agenda-recognition"))
                 implementation(compose.desktop.currentOs)
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:${libs.versions.kotlinxCoroutines.get()}")
                 implementation(libs.androidx.sqlite.bundled)
