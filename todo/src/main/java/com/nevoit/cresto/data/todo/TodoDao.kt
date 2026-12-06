@@ -35,8 +35,8 @@ private const val VISIBLE_DAILY_OCCURRENCE = """
 // Data Access Object (DAO) for the todo_items table.
 @Dao
 interface TodoDao {
-    // Inserts a todo item into the table, replacing it if it already exists.
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // A replacement deletes the existing row and cascades to its subtasks.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertTodo(item: TodoItem): Long
 
     @Insert(onConflict = OnConflictStrategy.ABORT)

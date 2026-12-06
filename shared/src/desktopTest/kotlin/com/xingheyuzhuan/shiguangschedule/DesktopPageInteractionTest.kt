@@ -143,6 +143,12 @@ class DesktopPageInteractionTest {
             val search = onNode(hasSetTextAction())
             search.performTextReplacement(title.substringAfterLast(' '))
             onNodeWithText(title).assertIsDisplayed()
+            onNodeWithContentDescription("待办操作").performClick()
+            onNodeWithText("删除").performClick()
+            waitUntil(timeoutMillis = 10_000) { cloud.todos.snapshot.value.todos.single { it.title == title }.deleted }
+            onNodeWithText(title).assertDoesNotExist()
+            onNodeWithText("撤销").performClick()
+            waitUntilAtLeastOneExists(hasText(title), timeoutMillis = 10_000)
             search.performTextReplacement("no-matching-item-" + System.nanoTime())
             onNodeWithText(title).assertDoesNotExist()
             runOnIdle { dest.value = Destination.DayPlan }

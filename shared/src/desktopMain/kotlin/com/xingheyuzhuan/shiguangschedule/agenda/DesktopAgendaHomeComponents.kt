@@ -278,7 +278,8 @@ internal fun AgendaHomeCard(
     onComplete: (Boolean) -> Unit,
     onDelete: () -> Unit,
     onPin: () -> Unit,
-    showDate: Boolean = true
+    showDate: Boolean = true,
+    onDeleteSeries: (() -> Unit)? = null
 ) {
     val color = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
@@ -370,6 +371,12 @@ internal fun AgendaHomeCard(
                         listOf("编辑" to onOpen, (if (item.draft.pinned) "取消置顶" else "置顶") to onPin,
                             "多选" to onLongClick, "删除" to onDelete).forEach { (label,action) ->
                             androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { active = false; action() })
+                        }
+                        if (onDeleteSeries != null) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("删除重复系列…") },
+                                onClick = { active = false; onDeleteSeries() }
+                            )
                         }
                     }
                 }

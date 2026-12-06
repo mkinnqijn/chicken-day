@@ -1127,8 +1127,23 @@ class TodoRepository(
         policy: DuplicatePolicy
     ): ImportResult {
         val backup = backupJson.decodeFromString<TodoBackupFile>(json)
+        val importedTodoIds = todoDatabase.withTransaction { insertBackup(backup, policy) }
 
+        syncTodoIdsIfAutoEnabled(importedTodoIds)
+        return ImportResult(
+            total = backup.todos.size,
+            imported = importedTodoIds.size,
+            skipped = backup.todos.size - importedTodoIds.size
+        )
+    }
+
+    private suspend fun insertBackup(backup: TodoBackupFile, policy: DuplicatePolicy): List<Int> {
         val subTodosByParent = backup.subTodos.groupBy { it.parentId }
+        // Validate rule dates even when all of that rule's tasks are skipped.
+        for (rule in backup.repeatRules) {
+            LocalDate.parse(rule.anchorDate)
+            rule.endDate?.let(LocalDate::parse)
+        }
         val repeatRuleIdMap = backup.repeatRules.associate { it.id to UUID.randomUUID().toString() }
         val seriesIdMap =
             backup.repeatRules.associate { it.seriesId to UUID.randomUUID().toString() }
@@ -1140,16 +1155,14 @@ class TodoRepository(
             .map { it.toFingerprint() }
             .toMutableSet()
 
-        var imported = 0
-        var skipped = 0
         val importedTodoIds = mutableListOf<Int>()
 
         for (todoDto in backup.todos) {
             val relatedSubDtos = subTodosByParent[todoDto.id].orEmpty()
             val fp = buildFingerprint(todoDto, relatedSubDtos)
+            val deletedAt = todoDto.deletedAt?.let(LocalDateTime::parse)
 
             if (policy == DuplicatePolicy.SKIP_DUPLICATES && fp in existingFingerprints) {
-                skipped++
                 continue
             }
 
@@ -1194,7 +1207,7 @@ class TodoRepository(
                     occurrenceEditedAt = todoDto.occurrenceEditedAt?.let(LocalDateTime::parse),
                     location = todoDto.location,
                     groupId = mappedGroupId,
-                    deletedAt = todoDto.deletedAt?.let(LocalDateTime::parse)
+                    deletedAt = deletedAt
                 )
             ).toInt()
             importedTodoIds += newTodoId
@@ -1211,19 +1224,12 @@ class TodoRepository(
                 )
             }
 
-            imported++
             if (policy == DuplicatePolicy.SKIP_DUPLICATES) {
                 existingFingerprints.add(fp)
             }
         }
 
-        syncTodoIdsIfAutoEnabled(importedTodoIds)
-
-        return ImportResult(
-            total = backup.todos.size,
-            imported = imported,
-            skipped = skipped
-        )
+        return importedTodoIds
     }
 
     private fun TodoItemWithSubTodos.toFingerprint(): TodoFingerprint {

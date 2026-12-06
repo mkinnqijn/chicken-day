@@ -96,6 +96,8 @@ fun TodoItem.hasPassedScheduleEnd(today: LocalDate, nowTime: LocalTime): Boolean
     return deadline != null && nowTime.isAfter(deadline)
 }
 
+internal val TODO_MORNING_REMINDER_TIME: LocalTime = LocalTime.of(8, 0)
+
 fun TodoItem.reminderDateTime(): LocalDateTime? {
     return when (reminderMode) {
         TodoReminderMode.BeforeStart -> {
@@ -107,8 +109,8 @@ fun TodoItem.reminderDateTime(): LocalDateTime? {
 
         TodoReminderMode.BeforeDueDate -> {
             val date = semanticEndDate() ?: return null
-            val time = reminderTime ?: return null
-            val dayOffset = reminderDayOffset ?: return null
+            val time = reminderTime ?: TODO_MORNING_REMINDER_TIME
+            val dayOffset = reminderDayOffset ?: 0
             date.minusDays(dayOffset.toLong()).atTime(time)
         }
 

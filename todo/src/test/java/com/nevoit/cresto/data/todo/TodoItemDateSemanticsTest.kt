@@ -20,6 +20,7 @@ class TodoItemDateSemanticsTest {
             reminderDayOffset = 0, reminderTime = nine)
 
         assertEquals(end.atTime(nine), item.reminderDateTime())
+        assertEquals(end.atTime(8, 0), item.copy(reminderTime = null, reminderDayOffset = null).reminderDateTime())
         assertEquals(end.minusDays(1).atTime(nine), item.copy(reminderDayOffset = 1).reminderDateTime())
         assertEquals(start.atTime(nine), item.copy(endDate = null).reminderDateTime())
         assertEquals(start.atTime(8, 20), item.copy(reminderMode = TodoReminderMode.BeforeStart,

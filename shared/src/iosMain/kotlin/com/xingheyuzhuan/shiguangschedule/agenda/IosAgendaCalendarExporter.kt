@@ -2,6 +2,7 @@
 
 package com.xingheyuzhuan.shiguangschedule.agenda
 
+import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaSnapshot
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
 import kotlinx.coroutines.Dispatchers
@@ -46,12 +47,14 @@ internal class IosAgendaCalendarExporter {
 
     suspend fun send(rows: List<IosTodo>): Int? = lock.withLock {
         if (!canEdit(ask = true)) return@withLock null
-        withContext(Dispatchers.IO) { reconcile(rows, wholeLibrary = false) }
+        withContext(Dispatchers.IO) { reconcile(rows) }
     }
 
-    suspend fun refresh(rows: List<IosTodo>) = lock.withLock {
+    suspend fun refresh(snapshot: IosAgendaSnapshot) = lock.withLock {
         if (automatic && canEdit(ask = false)) {
-            reconcile(rows.filterNot(IosTodo::completed), wholeLibrary = true)
+            withContext(Dispatchers.IO) {
+                reconcile(snapshot.visibleTodos().filterNot(IosTodo::completed), snapshot.calendarRetainedIds())
+            }
         }
     }
 
@@ -69,7 +72,7 @@ internal class IosAgendaCalendarExporter {
         }
     }
 
-    private fun reconcile(rows: List<IosTodo>, wholeLibrary: Boolean): Int? {
+    private fun reconcile(rows: List<IosTodo>, retainedIds: Set<String>? = null): Int? {
         val calendar = events.defaultCalendarForNewEvents ?: return null
         val zone = TimeZone.currentSystemDefault()
         val cached = defaults.dictionaryForKey(eventsKey).orEmpty().entries.mapNotNull { (key, value) ->
@@ -77,10 +80,8 @@ internal class IosAgendaCalendarExporter {
             val event = value as? String ?: return@mapNotNull null
             id to event
         }.toMap().toMutableMap()
-        val expected = rows.filter { !it.deleted && it.dueDate?.agendaDate() != null }
-        val desired = expected.mapTo(mutableSetOf()) { it.id.toString() }
-        if (wholeLibrary) {
-            for (id in cached.keys - desired) {
+        if (retainedIds != null) {
+            for (id in cached.keys - retainedIds) {
                 val previous = cached[id]?.let(events::eventWithIdentifier)
                 if (previous == null || events.removeEvent(previous, span = EKSpan.EKSpanThisEvent, commit = true, error = null)) {
                     cached.remove(id)
@@ -88,26 +89,19 @@ internal class IosAgendaCalendarExporter {
             }
         }
         var saved = 0
-        for (row in expected) {
-            val day = requireNotNull(row.dueDate?.agendaDate())
-            val last = row.endDate?.agendaDate()?.takeIf { it >= day } ?: day
-            val time = row.startTime.asClock()
-            val allDayEvent = time == null && row.endTime == null
-            val start = LocalDateTime(day, time ?: LocalTime(0, 0)).toInstant(zone)
-            val end = if (allDayEvent) LocalDateTime(last.plus(1, DateTimeUnit.DAY), LocalTime(0, 0)).toInstant(zone)
-            else row.endTime.asClock()?.let { LocalDateTime(last, it).toInstant(zone) }?.takeIf { it > start }
-                ?: (LocalDateTime(last, time ?: LocalTime(0, 0)).toInstant(zone) + 1.hours)
+        for (row in rows.distinctBy(IosTodo::id)) {
+            val entry = row.calendarEntry(zone) ?: continue
             val id = row.id.toString()
             val event = cached[id]?.let(events::eventWithIdentifier) ?: EKEvent.eventWithEventStore(events).apply {
                 this.calendar = calendar
             }
-            val startDate = start.toAppleDate()
-            val endDate = end.toAppleDate()
-            val location = row.location.ifBlank { null }
-            val notes = row.notes.ifBlank { null }
+            val startDate = entry.start.toAppleDate()
+            val endDate = entry.end.toAppleDate()
+            val location = entry.location
+            val notes = entry.notes
             if (event.eventIdentifier != null && event.title == row.title && event.location == location &&
                 event.notes == notes && event.startDate == startDate && event.endDate == endDate &&
-                event.allDay == allDayEvent) {
+                event.allDay == entry.allDay) {
                 saved++
                 continue
             }
@@ -116,7 +110,7 @@ internal class IosAgendaCalendarExporter {
             event.notes = notes
             event.startDate = startDate
             event.endDate = endDate
-            event.allDay = allDayEvent
+            event.allDay = entry.allDay
             if (events.saveEvent(event, span = EKSpan.EKSpanThisEvent, commit = true, error = null)) {
                 event.eventIdentifier?.let { cached[id] = it }
                 saved++
@@ -126,8 +120,6 @@ internal class IosAgendaCalendarExporter {
         return saved
     }
 
-    private fun String?.asClock() = this?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-
     private fun Instant.toAppleDate() = NSDate(timeIntervalSinceReferenceDate = epochSeconds.toDouble() - 978_307_200.0)
 
     private companion object {
@@ -135,3 +127,41 @@ internal class IosAgendaCalendarExporter {
         const val eventsKey = "chicken-agenda.calendar-events"
     }
 }
+
+internal fun IosAgendaSnapshot.calendarRetainedIds(): Set<String> = todos.asSequence()
+    .filter { !it.deleted && it.dueDate?.agendaDate() != null }
+    .map { it.id.toString() }.toSet()
+
+internal data class IosAgendaCalendarEntry(
+    val start: Instant, val end: Instant, val allDay: Boolean, val location: String?, val notes: String?
+)
+
+internal fun IosTodo.calendarEntry(zone: TimeZone): IosAgendaCalendarEntry? {
+    val day = dueDate?.agendaDate()?.takeUnless { deleted } ?: return null
+    val last = endDate?.agendaDate()?.takeIf { it >= day } ?: day
+    val from = startTime.asClock()
+    val until = endTime.asClock()
+    val midnight = LocalTime(0, 0)
+    val allDay = from == null && until == null
+    val end = when {
+        allDay -> LocalDateTime(last.plus(1, DateTimeUnit.DAY), midnight).toInstant(zone)
+        until == null -> LocalDateTime(last, requireNotNull(from)).toInstant(zone) + 1.hours
+        else -> {
+            val endDay = if (from != null && day == last && until <= from) last.plus(1, DateTimeUnit.DAY) else last
+            LocalDateTime(endDay, until).toInstant(zone)
+        }
+    }
+    val start = if (from == null && until != null) end - 1.hours else LocalDateTime(day, from ?: midnight).toInstant(zone)
+    val description = buildString {
+        append(notes.trim())
+        val tasks = children.map { it.description.trim() }.filter(String::isNotEmpty)
+        if (tasks.isNotEmpty()) {
+            if (isNotEmpty()) append("\n\n")
+            append("Tasks:")
+            tasks.forEach { append("\n- ").append(it) }
+        }
+    }
+    return IosAgendaCalendarEntry(start, end, allDay, location.ifBlank { null }, description.ifBlank { null })
+}
+
+private fun String?.asClock() = this?.let { runCatching { LocalTime.parse(it) }.getOrNull() }

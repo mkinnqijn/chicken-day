@@ -124,22 +124,23 @@ internal class IosAgendaNotifications {
     private fun snoozeId(todo: Long) = id(todo) + "-snooze"
 
     private data class ScheduledReminder(val todo: IosTodo, val instant: kotlin.time.Instant, val identifier: String)
+}
 
-    private fun IosTodo.reminderTime(zone: TimeZone) = draft.reminder?.let { reminder ->
-        val startDate = dueDate?.agendaDate() ?: return@let null
-        when (reminder.mode) {
-            "BeforeStart" -> {
-                val start = startTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: return@let null
-                LocalDateTime(startDate, start).toInstant(zone) - (reminder.offsetMinutes ?: 0L).coerceAtLeast(0).minutes
-            }
-            "BeforeDueDate" -> {
-                val date = (endDate?.agendaDate() ?: startDate).plus(
-                    -(reminder.dayOffset ?: 0L).coerceIn(0, 366).toInt(), DateTimeUnit.DAY)
-                val clock = reminder.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: LocalTime(9, 0)
-                LocalDateTime(date, clock).toInstant(zone)
-            }
-            else -> null
+internal fun IosTodo.reminderTime(zone: TimeZone) = draft.reminder?.let { reminder ->
+    val startDate = dueDate?.agendaDate() ?: return@let null
+    when (reminder.mode) {
+        "BeforeStart" -> {
+            val start = startTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: return@let null
+            LocalDateTime(startDate, start).toInstant(zone) - (reminder.offsetMinutes ?: 0L).coerceAtLeast(0).minutes
         }
+        "BeforeDueDate" -> {
+            val date = (endDate?.agendaDate() ?: startDate).plus(
+                -(reminder.dayOffset ?: 0L).coerceIn(0, 366).toInt(), DateTimeUnit.DAY)
+            val clock = runCatching { LocalTime.parse(reminder.time ?: agendaMorningReminderTime) }.getOrNull()
+                ?: return@let null
+            LocalDateTime(date, clock).toInstant(zone)
+        }
+        else -> null
     }
 }
 

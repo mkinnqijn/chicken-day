@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
@@ -337,7 +338,8 @@ internal fun AgendaHomeCard(
                         if (item.draft.pinned) Icon(
                             painterResource(Res.drawable.agenda_pin_fill), stringResource(Res.string.ios_agenda_pinned), Modifier.size(18.dp), tint = textColor
                         )
-                        Text(item.title, fontSize = 16.sp, lineHeight = 20.sp, color = textColor,
+                        Text(item.title, modifier = Modifier.testTag("agenda-todo-${item.id}"),
+                            fontSize = 16.sp, lineHeight = 20.sp, color = textColor,
                             textDecoration = if (item.completed) TextDecoration.LineThrough else TextDecoration.None)
                     }
                     val showDue = due != null && (showDate || due.kind == AgendaDateKind.Overdue)

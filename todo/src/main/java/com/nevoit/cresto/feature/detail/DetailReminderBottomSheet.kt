@@ -20,6 +20,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nevoit.cresto.R
+import com.nevoit.cresto.data.todo.TODO_MORNING_REMINDER_TIME
 import com.nevoit.cresto.data.todo.TodoReminderMode
 import com.nevoit.cresto.feature.settings.CustomSwitchRow
 import com.nevoit.cresto.theme.AppColors
@@ -36,7 +37,6 @@ import com.nevoit.glasense.component.ListRowAccessory
 import com.nevoit.glasense.component.ListStack
 import com.nevoit.glasense.core.component.Text
 import com.nevoit.glasense.core.component.VGap
-import java.time.LocalTime
 
 @Composable
 fun DetailReminderBottomSheet(
@@ -133,7 +133,7 @@ fun DetailReminderBottomSheet(
                                 TodoReminderConfig(
                                     mode = TodoReminderMode.BeforeDueDate,
                                     dayOffset = 0,
-                                    time = LocalTime.of(8, 0),
+                                    time = TODO_MORNING_REMINDER_TIME,
                                     persistent = reminderPersistent,
                                     strong = reminderStrong
                                 )
@@ -251,7 +251,7 @@ fun DetailReminderBottomSheet(
 private fun TodoReminderConfig?.isAllDayMorningReminder(): Boolean {
     return this?.mode == TodoReminderMode.BeforeDueDate &&
             dayOffset == 0 &&
-            time == LocalTime.of(8, 0)
+            time == TODO_MORNING_REMINDER_TIME
 }
 
 private fun TodoReminderConfig?.isStartOffsetReminder(offsetMinutes: Int): Boolean {

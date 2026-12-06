@@ -75,7 +75,11 @@ class CloudSyncScheduler(
     }
 }
 
-class CloudSyncReport(private val files: FileSystem, private val successFile: Path) {
+class CloudSyncReport(
+    private val files: FileSystem,
+    private val successFile: Path,
+    private val platformFailureReason: (Exception) -> String? = { null }
+) {
     val status = MutableStateFlow<CloudStatus>(CloudStatus.Idle)
     val lastSuccess = MutableStateFlow<Instant?>(null)
 
@@ -104,7 +108,7 @@ class CloudSyncReport(private val files: FileSystem, private val successFile: Pa
     }
 
     fun fail(error: Exception) {
-        val reason = when (error) {
+        val reason = platformFailureReason(error) ?: when (error) {
             is CloudHttpError -> when (error.status) {
                 401, 403 -> "登录已失效或没有云端访问权限。"
                 429 -> "云端请求过于频繁，请稍后重试。"

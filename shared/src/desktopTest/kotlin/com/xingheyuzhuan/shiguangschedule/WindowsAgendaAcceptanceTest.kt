@@ -140,6 +140,7 @@ class WindowsAgendaAcceptanceTest {
         }
         val due = DesktopAgendaReminder("BeforeDueDate", dayOffset = 0, time = "09:00")
         assertEquals(Instant.parse("2026-12-07T09:00:00Z"), reminder(due))
+        assertEquals(Instant.parse("2026-12-07T08:00:00Z"), reminder(due.copy(time = null, dayOffset = null)))
         assertEquals(Instant.parse("2026-12-06T09:00:00Z"), reminder(due.copy(dayOffset = 1)))
         assertEquals(Instant.parse("2026-12-05T09:00:00Z"), reminder(due, end = null))
         assertEquals(Instant.parse("2026-12-05T08:20:00Z"),
@@ -162,6 +163,17 @@ class WindowsAgendaAcceptanceTest {
         } finally {
             dir.toFile().deleteRecursively()
         }
+    }
+
+    @Test fun duplicateGroupNamesGetTheNextAvailableSuffix() = runBlocking {
+        val store = temporaryStore()
+        store.saveGroup(null, "项目")
+        store.saveGroup(null, " 项目 ")
+        store.saveGroup(null, "项目")
+        val groups = store.snapshot.value.groups
+        assertEquals(listOf("项目", "项目 (1)", "项目 (2)"), groups.map { it.name })
+        store.saveGroup(groups.last().id, "项目")
+        assertEquals(groups, store.snapshot.value.groups)
     }
 
     @Test fun groupHandleReordersWithMouse() {

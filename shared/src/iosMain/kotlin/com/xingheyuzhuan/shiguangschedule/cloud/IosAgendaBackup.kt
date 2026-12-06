@@ -42,20 +42,16 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
 
     suspend fun preview(bytes: ByteArray): AgendaBackupPreview {
         val payload = parse(bytes)
-        val known = store.transaction { database ->
-            database.query("SELECT title,dueDate,endDate,creationDateTime FROM todo_items")
-                .mapTo(mutableSetOf()) { it.fingerprint() }
-        }
-        val duplicates = payload.tasks.count { !known.add(it.fingerprint()) }
+        val duplicates = store.transaction { database -> matchDuplicates(database, payload).tasks.size }
         return AgendaBackupPreview(payload.tasks.take(12).map { it.getValue("title") as String }, payload.tasks.size,
             duplicates, payload.groups.size, payload.children.size, payload.rules.size)
     }
 
     suspend fun restore(bytes: ByteArray, skipDuplicates: Boolean = true): Int {
-        val (groups, rules, tasks, children) = parse(bytes)
+        val payload = parse(bytes)
+        val (groups, rules, tasks, children) = payload
         val inserted = store.transaction { database ->
-            val existingTodos = database.query("SELECT id,title,dueDate,endDate,creationDateTime,repeatRuleId,seriesId FROM todo_items")
-            val known = existingTodos.associateBy { it.fingerprint() }.toMutableMap()
+            val matches = if (skipDuplicates) matchDuplicates(database, payload) else DuplicateMatches()
             val mappedGroups = mutableMapOf<Long, Long>()
             for (group in groups) {
                 val name = requireNotNull(group["name"] as? String).trim()
@@ -67,31 +63,12 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
             }
 
             val rulesById = rules.associateBy { requireNotNull(it["id"] as? String) }
-            val sourceSeries = rules.mapNotNull { it["seriesId"] as? String }.toSet()
-            val newRuleIds = mutableMapOf<String, String>()
-            val newSeriesIds = mutableMapOf<String, String>()
-            val mappedTasks = mutableMapOf<Long, Long>()
+            val (mappedTasks, newRuleIds, newSeriesIds) = matches
             val newTasks = mutableSetOf<Long>()
             val parents = mutableMapOf<Long, Long>()
-            if (skipDuplicates) {
-                for (row in tasks) {
-                    val previous = known[row.fingerprint()] ?: continue
-                    val previousSeries = previous["seriesId"] as? String ?: continue
-                    val oldSeries = (row["seriesId"] as? String)?.takeIf(sourceSeries::contains) ?: continue
-                    newSeriesIds.getOrPut(oldSeries) { previousSeries }
-                    val oldRule = (row["repeatRuleId"] as? String)?.takeIf(rulesById::containsKey) ?: continue
-                    val existingRule = previous["repeatRuleId"] as? String ?: continue
-                    newRuleIds.getOrPut(oldRule) { existingRule }
-                }
-            }
             for (row in tasks) {
-                val key = row.fingerprint()
                 val original = row.longId()
-                val duplicate = known[key].takeIf { skipDuplicates }
-                if (duplicate != null) {
-                    mappedTasks[original] = duplicate["id"] as Long
-                    continue
-                }
+                if (original in mappedTasks) continue
                 val rule = (row["repeatRuleId"] as? String)?.let(rulesById::get)
                 val attachedRule = rule?.let {
                     val old = it["id"] as String
@@ -107,7 +84,7 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
                     id to series
                 }
                 val series = attachedRule?.second ?: (row["seriesId"] as? String)
-                    ?.takeIf { it in sourceSeries && row["occurrenceDate"] is String }
+                    ?.takeIf { row["occurrenceDate"] is String }
                     ?.let { oldSeries -> newSeriesIds.getOrPut(oldSeries) { Uuid.random().toString() } }
                 val newId = database.insert("todo_items", row - "id" + mapOf(
                     "isCompleted" to (row["isCompleted"] ?: 0L), "isPinned" to (row["isPinned"] ?: 0L),
@@ -118,7 +95,6 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
                     "reminderStrong" to (row["reminderStrong"] ?: 0L)
                 ))
                 mappedTasks[original] = newId
-                known[key] = mapOf("id" to newId, "repeatRuleId" to attachedRule?.first, "seriesId" to series)
                 newTasks.add(original)
                 (row["generatedFromTodoId"] as? Long)?.let { parents[newId] = it }
             }
@@ -138,6 +114,71 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
         store.refresh()
         return inserted
     }
+
+    private data class DuplicateMatches(
+        val tasks: MutableMap<Long, Long> = mutableMapOf(),
+        val rules: MutableMap<String, String> = mutableMapOf(),
+        val series: MutableMap<String, String> = mutableMapOf()
+    )
+
+    private suspend fun matchDuplicates(sql: SyncSqlConnection, payload: Payload): DuplicateMatches {
+        val matches = DuplicateMatches()
+        val localTodos = sql.query("""SELECT id,title,dueDate,endDate,creationDateTime,repeatRuleId,seriesId,occurrenceDate
+            FROM todo_items ORDER BY id""")
+        val candidates = localTodos.groupBy { it.fingerprint() }.mapValues { (_, rows) -> rows.toMutableList() }
+        val sourceChildren = payload.children.childSignatures()
+        val localChildren = sql.query("SELECT parentId,description,isCompleted FROM sub_todo_items").childSignatures()
+        val claimedSeries = mutableSetOf<String>()
+        val claimedRules = mutableSetOf<String>()
+        val claimedTasks = mutableSetOf<Long>()
+        fun compatible(source: String?, local: String?, mapped: Map<String, String>, claimed: Set<String>): Boolean =
+            if (source == null || local == null) source == local
+            else mapped[source]?.let { it == local } ?: (local !in claimed)
+
+        // Match subtasks first to distinguish otherwise identical series. Consume each local
+        // occurrence once, and bind all the matches for one source series to the same local series.
+        for (requireSameChildren in listOf(true, false)) {
+            for (row in payload.tasks) {
+                val sourceId = row.longId()
+                if (sourceId in matches.tasks) continue
+                val bucket = candidates[row.fingerprint()] ?: continue
+                val series = row["seriesId"] as? String
+                val rule = row["repeatRuleId"] as? String
+                val index = bucket.indexOfFirst { local ->
+                    (!requireSameChildren || sourceChildren[sourceId].orEmpty() == localChildren[local.longId()].orEmpty()) &&
+                        row["occurrenceDate"] == local["occurrenceDate"] &&
+                        compatible(series, local["seriesId"] as? String, matches.series, claimedSeries) &&
+                        compatible(rule, local["repeatRuleId"] as? String, matches.rules, claimedRules)
+                }
+                if (index < 0) continue
+                val local = bucket.removeAt(index)
+                matches.tasks[sourceId] = local.longId()
+                claimedTasks += local.longId()
+                if (series != null) (local["seriesId"] as? String)?.let {
+                    matches.series[series] = it
+                    claimedSeries += it
+                }
+                if (rule != null) (local["repeatRuleId"] as? String)?.let {
+                    matches.rules[rule] = it
+                    claimedRules += it
+                }
+            }
+        }
+        // An occurrence already in a matched series can have been edited locally.
+        val localSlots = localTodos.filter { it["seriesId"] != null && it["occurrenceDate"] != null }
+            .associateBy { it["seriesId"] to it["occurrenceDate"] }
+        for (row in payload.tasks) {
+            val sourceId = row.longId()
+            if (sourceId in matches.tasks) continue
+            val series = (row["seriesId"] as? String)?.let(matches.series::get) ?: continue
+            val local = localSlots[series to row["occurrenceDate"]] ?: continue
+            if (claimedTasks.add(local.longId())) matches.tasks[sourceId] = local.longId()
+        }
+        return matches
+    }
+
+    private fun List<Map<String, Any?>>.childSignatures() = groupBy { it["parentId"] as? Long }
+        .mapValues { (_, children) -> children.groupingBy { it["description"] to (it["isCompleted"] == 1L) }.eachCount() }
 
     private data class Payload(
         val groups: List<Map<String, Any?>>,

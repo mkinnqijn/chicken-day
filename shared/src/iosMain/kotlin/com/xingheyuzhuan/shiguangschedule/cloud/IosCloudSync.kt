@@ -1,6 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.cloud
 
 import com.xingheyuzhuan.shiguangschedule.agenda.AgendaCompletionQueue
+import androidx.sqlite.SQLiteException
 import androidx.sqlite.driver.NativeSQLiteDriver
 import androidx.sqlite.execSQL
 import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaCalendarExporter
@@ -16,6 +17,10 @@ import com.xingheyuzhuan.shiguangschedule.service.IOS_WIDGET_SNAPSHOT_UPDATED
 import com.xingheyuzhuan.shiguangschedule.service.IosSyncReceiver
 import com.xingheyuzhuan.shiguangschedule.tool.SecureCrypto
 import com.xingheyuzhuan.shiguangschedule.tool.ZipUtils
+import io.ktor.client.engine.darwin.DarwinHttpRequestException
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.SerializationException
 import okio.FileSystem
 import okio.Path
 import okio.SYSTEM
@@ -41,8 +47,29 @@ import org.koin.core.qualifier.named
 import org.koin.mp.KoinPlatform
 import platform.Foundation.NSBundle
 import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSURLErrorCannotConnectToHost
+import platform.Foundation.NSURLErrorCannotFindHost
+import platform.Foundation.NSURLErrorNetworkConnectionLost
+import platform.Foundation.NSURLErrorNotConnectedToInternet
+import platform.Foundation.NSURLErrorTimedOut
 import platform.UIKit.UIApplicationDidBecomeActiveNotification
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+
+internal fun iosSyncFailureReason(error: Exception): String? = when (error) {
+    is LocalAccountMismatch -> "本机资料已绑定另一账号，请使用原账号登录。"
+    is SQLiteException -> "无法读写本机数据库，请检查可用存储空间后重试。"
+    is SerializationException -> "无法读取同步数据的格式，请检查应用版本后重试。"
+    is HttpRequestTimeoutException, is ConnectTimeoutException, is SocketTimeoutException ->
+        "连接同步服务超时，请稍后重试。"
+    is DarwinHttpRequestException -> when (error.origin.code) {
+        NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost ->
+            "网络已断开，请恢复连接后重试。"
+        NSURLErrorTimedOut -> "连接同步服务超时，请稍后重试。"
+        NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost -> "无法连接同步服务，请检查网络后重试。"
+        else -> "同步连接失败，请检查网络后重试。"
+    }
+    else -> null
+}
 
 internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidgetSnapshot) {
     private val koin = KoinPlatform.getKoin()
@@ -63,7 +90,7 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
     val agendaPreferences = IosAgendaPreferences()
     val agendaCalendar = IosAgendaCalendarExporter()
     val agendaBackup = IosAgendaBackup(todos)
-    private val report = CloudSyncReport(fs, root / "last-success")
+    private val report = CloudSyncReport(fs, root / "last-success", ::iosSyncFailureReason)
     val status = report.status
     val lastSuccess = report.lastSuccess
     private var viewsRefreshed = false
@@ -201,10 +228,11 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
     }
 
     private suspend fun publishAgenda() {
-        val visible = todos.snapshot.value.visibleTodos()
+        val snapshot = todos.snapshot.value
+        val visible = snapshot.visibleTodos()
         refreshAgendaOutput("widget") { todoWidget.export(visible) }
         refreshAgendaOutput("reminders") { agendaNotifications.refresh(visible) }
-        refreshAgendaOutput("calendar") { agendaCalendar.refresh(visible) }
+        refreshAgendaOutput("calendar") { agendaCalendar.refresh(snapshot) }
     }
 
     private suspend fun refreshAgendaOutput(label: String, refresh: suspend () -> Unit) {
@@ -212,8 +240,8 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
             refresh()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (error: Exception) {
-            println("iOS agenda $label refresh failed: ${error.message}")
+        } catch (_: Exception) {
+            println("iOS agenda $label refresh failed")
         }
     }
 

@@ -5,6 +5,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.xingheyuzhuan.shiguangschedule.agenda.AgendaFrequency
 import com.xingheyuzhuan.shiguangschedule.agenda.AgendaRecurrence
+import com.xingheyuzhuan.shiguangschedule.agenda.uniqueAgendaGroupName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -230,9 +231,12 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
     suspend fun saveGroup(id: Long?, name: String, color: Long = 0) {
         require(name.isNotBlank())
         transaction { sql ->
+            val usedNames = sql.query("SELECT id, name FROM todo_groups")
+                .filter { it["id"] != id }.mapTo(mutableSetOf()) { it.getValue("name") as String }
+            val uniqueName = uniqueAgendaGroupName(name.trim(), usedNames)
             if (id == null) sql.execute("""INSERT INTO todo_groups (name, color, sortOrder)
-                VALUES (?, ?, (SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM todo_groups))""", listOf(name.trim(), color))
-            else sql.execute("UPDATE todo_groups SET name=?, color=? WHERE id=?", listOf(name.trim(), color, id))
+                VALUES (?, ?, (SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM todo_groups))""", listOf(uniqueName, color))
+            else sql.execute("UPDATE todo_groups SET name=?, color=? WHERE id=?", listOf(uniqueName, color, id))
         }
         refresh()
     }

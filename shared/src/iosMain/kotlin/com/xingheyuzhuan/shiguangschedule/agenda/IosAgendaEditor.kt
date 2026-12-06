@@ -117,7 +117,7 @@ internal fun IosAgendaEditor(
         mutableStateOf((initial.reminder?.let { if (it.mode == "BeforeStart") it.offsetMinutes else it.dayOffset }
             ?: if (initial.reminder?.mode == "BeforeDueDate") 0 else 10).toString())
     }
-    var reminderTime by remember(initial) { mutableStateOf(initial.reminder?.time ?: "09:00") }
+    var reminderTime by remember(initial) { mutableStateOf(initial.reminder?.time ?: agendaMorningReminderTime) }
     var children by remember(item?.id) {
         mutableStateOf(item?.children.orEmpty().associate { it.id to it.description })
     }
@@ -326,6 +326,18 @@ internal fun IosAgendaEditor(
                                 reminderOffset = "0"
                             },
                                 { Text(stringResource(Res.string.ios_agenda_due_reminder)) })
+                            if (startDate != null && startTime == null && endTime == null) {
+                                FilterChip(
+                                    selected = reminderMode == "BeforeDueDate" && reminderOffset == "0" &&
+                                        reminderTime == agendaMorningReminderTime,
+                                    onClick = {
+                                        reminderMode = "BeforeDueDate"
+                                        reminderOffset = "0"
+                                        reminderTime = agendaMorningReminderTime
+                                    },
+                                    label = { Text(stringResource(Res.string.ios_agenda_morning_reminder)) }
+                                )
+                            }
                         }
                         if (reminderMode != null) {
                             AgendaField(if (reminderMode == "BeforeStart") stringResource(Res.string.ios_agenda_minutes_early) else stringResource(Res.string.ios_agenda_days_early), reminderOffset) {

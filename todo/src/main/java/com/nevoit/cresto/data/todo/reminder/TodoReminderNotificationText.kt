@@ -4,7 +4,7 @@ import android.content.Context
 import com.nevoit.cresto.R
 import com.nevoit.cresto.data.todo.TodoItem
 import com.nevoit.cresto.data.todo.TodoReminderMode
-import com.nevoit.cresto.data.todo.hasDateRange
+import com.nevoit.cresto.data.todo.semanticEndDate
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -60,18 +60,14 @@ internal fun TodoItem.buildReminderNotificationText(
         }
 
         TodoReminderMode.BeforeDueDate -> {
-            val date = dueDate
+            val date = semanticEndDate()
             val dayOffset = reminderDayOffset
             val time = reminderTime
 
             when {
                 date != null && dayOffset != null && dayOffset > 0 -> {
                     text(
-                        if (hasDateRange()) {
-                            R.string.reminder_notification_days_until_start
-                        } else {
-                            R.string.reminder_notification_days_until_due
-                        },
+                        R.string.reminder_notification_days_until_due,
                         formatDate(date),
                         dayOffset
                     )
@@ -79,11 +75,7 @@ internal fun TodoItem.buildReminderNotificationText(
 
                 date != null -> {
                     text(
-                        if (hasDateRange()) {
-                            R.string.reminder_notification_start_date
-                        } else {
-                            R.string.reminder_notification_due_date
-                        },
+                        R.string.reminder_notification_due_date,
                         formatDate(date)
                     )
                 }
