@@ -114,6 +114,7 @@ class BackupRepository(
     suspend fun restoreFullSoftwareBackup(backupPackage: AppBackupPackage): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             backupPackage.meta.modules.forEach { info ->
+                require(info.key in backupPackage.payloadMap) { "Missing backup module: ${info.key}" }
                 when (info.key) {
                     BackupModule.COURSE.key -> {
                         if (info.schemaVersion > CourseImportExport.COURSE_SCHEMA_VERSION) {
@@ -128,7 +129,7 @@ class BackupRepository(
                 }
             }
             backupPackage.meta.modules.forEach { info ->
-                val data = backupPackage.payloadMap[info.key] ?: return@forEach
+                val data = backupPackage.payloadMap.getValue(info.key)
                 val result = when (info.key) {
                     BackupModule.COURSE.key -> restoreAllCourseTablesCbor(data)
                     BackupModule.STYLE.key -> restoreAppStyleBytes(data)
@@ -256,12 +257,7 @@ class BackupRepository(
                 return@withContext Result.failure(IllegalStateException(getString(Res.string.backup_err_version_too_new)))
             }
 
-            val migratedProtoBytes = if (envelope.appVersionCode < StyleSettingsRepository.STYLE_SCHEMA_VERSION) {
-                envelope.styleProtoBytes
-            } else {
-                envelope.styleProtoBytes
-            }
-            styleSettingsRepository.restoreRawStyleBytes(migratedProtoBytes)
+            styleSettingsRepository.restoreRawStyleBytes(envelope.styleProtoBytes)
         } catch (e: Exception) {
             Result.failure(e)
         }
