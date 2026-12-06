@@ -23,7 +23,7 @@ class DesktopTodoSyncTest {
             val destination = DesktopTodoStore((dir / "two.sqlite").toString()).also(stores::add)
             val a = SqlSyncStore.todos(source)
             val b = SqlSyncStore.todos(destination)
-            source.save(null, DesktopTodoDraft("课后复习", "2026-11-30", location = "图书馆", notes = "整理笔记"))
+            source.save(null, AgendaTodoDraft("课后复习", "2026-11-30", location = "图书馆", notes = "整理笔记"))
             val first = a.snapshot()
             b.apply(emptyMap(), first)
             destination.refresh()
@@ -54,7 +54,7 @@ class DesktopTodoSyncTest {
             val date = LocalDate.parse("2026-11-30")
             store.saveGroup(null, "学习")
             val group = store.snapshot.value.groups.single()
-            val item = store.save(null, DesktopTodoDraft("日常练习", date.toString(), groupId = group.id,
+            val item = store.save(null, AgendaTodoDraft("日常练习", date.toString(), groupId = group.id,
                 rule = AgendaRecurrence(AgendaFrequency.Daily, date)), mapOf(null to listOf("准备资料")))
             store.completeChild(store.snapshot.value.todos.single().children.single().id, true)
             val initial = source.snapshot()
@@ -94,7 +94,7 @@ class DesktopTodoSyncTest {
             val target = DesktopTodoStore((dir / "b.sqlite").toString()).also(stores::add)
             val date = LocalDate.parse("2026-11-29")
             source.saveGroup(null, "个人")
-            val id = source.save(null, DesktopTodoDraft("练琴", date.toString(), notes = "练习第一段",
+            val id = source.save(null, AgendaTodoDraft("练琴", date.toString(), notes = "练习第一段",
                 groupId = source.snapshot.value.groups.single().id,
                 rule = AgendaRecurrence(AgendaFrequency.Daily, date)), mapOf(null to listOf("指法")))
             source.complete(id, true)
@@ -105,7 +105,7 @@ class DesktopTodoSyncTest {
             val rows = target.snapshot.value.todos
             assertTrue(rows.all { it.notes == "练习第一段" && it.group == "个人" })
             assertTrue(rows.all { it.children.single().description == "指法" })
-            target.complete(rows.single(DesktopTodo::completed).id, false)
+            target.complete(rows.single(AgendaTodo::completed).id, false)
             assertEquals(1, target.snapshot.value.todos.size)
         } finally {
             stores.forEach(DesktopTodoStore::close)

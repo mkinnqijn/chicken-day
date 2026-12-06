@@ -13,18 +13,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.TimeZone
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.plus
-import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
 internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseable {
     private val lock = Mutex()
-    private val mutableSnapshot = MutableStateFlow(DesktopAgendaSnapshot())
+    private val mutableSnapshot = MutableStateFlow(AgendaSnapshot())
     val snapshot = mutableSnapshot.asStateFlow()
     private val connection = lazy {
         val upgrading = com.xingheyuzhuan.shiguangschedule.windows.DatabaseSafety.beforeUpgrade(path,32)
@@ -35,7 +32,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
             execSQL("BEGIN IMMEDIATE")
             try {
                 if (upgrading) migrateDesktopTodos(this)
-                desktopTodoSchema.forEach { sql -> execSQL(sql) }
+                agendaTodoSchema.forEach { sql -> execSQL(sql) }
                 if (upgrading) {
                     for (table in todoSyncTables) {
                         val actual = NativeConnectionColumns.read(this, table.name)
@@ -66,7 +63,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
         lock.withLock {
             db.execSQL("BEGIN IMMEDIATE")
             try {
-                block(NativeConnection(db)).also { db.execSQL("COMMIT") }
+                block(AgendaSqlConnection(db)).also { db.execSQL("COMMIT") }
             } catch (error: Throwable) {
                 db.execSQL("ROLLBACK")
                 throw error
@@ -76,9 +73,9 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
 
     suspend fun backupTo(path: String) = withContext(Dispatchers.IO) {
         lock.withLock {
-            NativeConnection(db).execute("VACUUM INTO ?", listOf(path))
+            AgendaSqlConnection(db).execute("VACUUM INTO ?", listOf(path))
             BundledSQLiteDriver().open(path).use { copy ->
-                val result = NativeConnection(copy).query("PRAGMA integrity_check")
+                val result = AgendaSqlConnection(copy).query("PRAGMA integrity_check")
                 check(result.single().values.single() == "ok")
             }
         }
@@ -89,31 +86,31 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
             val children = sql.query("SELECT id, parentId, description, isCompleted FROM sub_todo_items ORDER BY id")
                 .groupBy { it.getValue("parentId") as Long }
             val groups = sql.query("SELECT id, name, color, sortOrder FROM todo_groups ORDER BY sortOrder, name, id")
-                .map { DesktopAgendaGroup(it["id"] as Long, it["name"] as String, it["color"] as Long, it["sortOrder"] as Long) }
+                .map { AgendaGroup(it["id"] as Long, it["name"] as String, it["color"] as Long, it["sortOrder"] as Long) }
             val rules = sql.query("SELECT * FROM repeat_rules").associate { it["id"] to it.agendaRule() }
             val rows = sql.query("""SELECT i.*, g.name AS groupName FROM todo_items i LEFT JOIN todo_groups g
                 ON g.id = i.groupId ORDER BY i.isPinned DESC, i.dueDate IS NULL, i.dueDate, i.id DESC""")
-            mutableSnapshot.value = DesktopAgendaSnapshot(rows.map { row ->
+            mutableSnapshot.value = AgendaSnapshot(rows.map { row ->
                 val id = row.getValue("id") as Long
                 val reminder = (row["reminderMode"] as? String)?.let {
-                    DesktopAgendaReminder(it, row["reminderOffsetMinutes"] as? Long, row["reminderDayOffset"] as? Long,
+                    AgendaReminder(it, row["reminderOffsetMinutes"] as? Long, row["reminderDayOffset"] as? Long,
                         row["reminderTime"] as? String, row["reminderPersistent"] == 1L, row["reminderStrong"] == 1L)
                 }
-                DesktopTodo(id, DesktopTodoDraft(row["title"] as String, row["dueDate"] as? String, row["endDate"] as? String,
+                AgendaTodo(id, AgendaTodoDraft(row["title"] as String, row["dueDate"] as? String, row["endDate"] as? String,
                     row["startTime"] as? String, row["endTime"] as? String, row["location"] as String,
                     row["notes"] as String, row["isPinned"] == 1L, row["flag"] as Long,
                     row["groupId"] as? Long, rules[row["repeatRuleId"]], reminder),
                     row["isCompleted"] == 1L, row["creationDateTime"] as String, row["completedDateTime"] as? String,
                     row["deletedAt"] != null, row["groupName"] as? String, children[id].orEmpty().map {
-                        DesktopSubTodo(it["id"] as Long, it["description"] as String, it["isCompleted"] == 1L)
+                        AgendaSubTodo(it["id"] as Long, it["description"] as String, it["isCompleted"] == 1L)
                     }, row["repeatRuleId"] as? String, row["seriesId"] as? String, row["occurrenceDate"] as? String)
             }, groups)
         }
     }
 
     suspend fun save(
-        id: Long?, draft: DesktopTodoDraft, childEdits: Map<Long?, List<String>> = emptyMap(),
-        repeatScope: DesktopRepeatScope = DesktopRepeatScope.EntireSeries
+        id: Long?, draft: AgendaTodoDraft, childEdits: Map<Long?, List<String>> = emptyMap(),
+        repeatScope: AgendaRepeatEditScope = AgendaRepeatEditScope.EntireSeries
     ): Long {
         require(draft.title.isNotBlank())
         val identity = transaction { sql ->
@@ -121,7 +118,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
             val series = row?.get("seriesId") as? String
             val previousRule = sql.rule(row?.get("repeatRuleId") as? String)
             val singleOccurrence = row != null && previousRule != null && series != null &&
-                repeatScope == DesktopRepeatScope.OnlyThis
+                repeatScope == AgendaRepeatEditScope.OnlyThis
             if (singleOccurrence) {
                 sql.preserveSeriesTemplate(requireNotNull(row), requireNotNull(series), requireNotNull(previousRule))
             }
@@ -134,14 +131,14 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
                 sql.execute("""INSERT INTO todo_items (title, dueDate, endDate, startTime, endTime, location, notes,
                     isPinned, flag, groupId, reminderMode, reminderOffsetMinutes, reminderDayOffset,
                     reminderTime, reminderPersistent, reminderStrong, creationDateTime, isCompleted)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""", arguments + now())
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""", arguments + agendaLocalTimestamp())
                 sql.query("SELECT last_insert_rowid() AS id").single()["id"] as Long
             } else {
                 sql.execute("""UPDATE todo_items SET title=?, dueDate=?, endDate=?, startTime=?, endTime=?, location=?,
                     notes=?, isPinned=?, flag=?, groupId=?, reminderMode=?, reminderOffsetMinutes=?, reminderDayOffset=?,
                     reminderTime=?, reminderPersistent=?, reminderStrong=?, occurrenceEditedAt=
                     CASE WHEN seriesId IS NOT NULL THEN COALESCE(occurrenceEditedAt, ?) ELSE occurrenceEditedAt END
-                    WHERE id=? AND deletedAt IS NULL""", arguments + listOf(now(), id))
+                    WHERE id=? AND deletedAt IS NULL""", arguments + listOf(agendaLocalTimestamp(), id))
                 id
             }
             if (singleOccurrence) {
@@ -190,7 +187,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
                     !time.isAfter(java.time.LocalDateTime.now().minusMinutes(3))) return@transaction
             }
             sql.execute("UPDATE todo_items SET isCompleted=?, completedDateTime=? WHERE id=?",
-                listOf(completed.sqlValue(), if (completed) now() else null, id))
+                listOf(completed.sqlValue(), if (completed) agendaLocalTimestamp() else null, id))
             if (completed) {
                 val rule = sql.rule(row["repeatRuleId"] as? String) ?: return@transaction
                 val series = row["seriesId"] as? String ?: return@transaction
@@ -273,7 +270,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
                     reminderPersistent, reminderStrong, creationDateTime, isCompleted)
                     SELECT title, dueDate, endDate, startTime, endTime, location, notes, groupId, flag, reminderMode,
                     reminderOffsetMinutes, reminderDayOffset, reminderTime, reminderPersistent, reminderStrong, ?, 0
-                    FROM todo_items WHERE id=?""", listOf(now(), item["id"]))
+                    FROM todo_items WHERE id=?""", listOf(agendaLocalTimestamp(), item["id"]))
                 val id = sql.query("SELECT last_insert_rowid() AS id").single()["id"]
                 sql.execute("""INSERT INTO sub_todo_items (parentId, description, isCompleted)
                     SELECT ?, description, isCompleted FROM sub_todo_items WHERE parentId=? ORDER BY id""", listOf(id, source))
@@ -289,9 +286,9 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
             if (tasks.size < 2) return@transaction
             val due = tasks.mapNotNull { it["dueDate"] as? String }.maxOrNull()
             sql.execute("""INSERT INTO todo_items (title, dueDate, creationDateTime, isCompleted, flag, notes, location,
-                reminderPersistent, reminderStrong) VALUES (?, ?, ?, 0, 0, '', '', 0, 0)""", listOf(title.trim(), due, now()))
+                reminderPersistent, reminderStrong) VALUES (?, ?, ?, 0, 0, '', '', 0, 0)""", listOf(title.trim(), due, agendaLocalTimestamp()))
             val id = sql.query("SELECT last_insert_rowid() AS id").single()["id"]
-            val deletedAt = now()
+            val deletedAt = agendaLocalTimestamp()
             for (row in tasks) {
                 val from = row["id"] as Long
                 sql.execute("INSERT INTO sub_todo_items (parentId, description, isCompleted) VALUES (?, ?, ?)",
@@ -313,7 +310,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
     suspend fun delete(id: Long, hard: Boolean) {
         transaction {
             if (hard) it.execute("DELETE FROM todo_items WHERE id = ? AND deletedAt IS NOT NULL", listOf(id))
-            else it.execute("UPDATE todo_items SET deletedAt = ? WHERE id = ? AND deletedAt IS NULL", listOf(now(), id))
+            else it.execute("UPDATE todo_items SET deletedAt = ? WHERE id = ? AND deletedAt IS NULL", listOf(agendaLocalTimestamp(), id))
         }
         refresh()
     }
@@ -322,7 +319,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
         transaction { sql ->
             val row = sql.liveTodo(id) ?: return@transaction
             val series = row["seriesId"] ?: return@transaction
-            sql.execute("UPDATE todo_items SET deletedAt=? WHERE seriesId=? AND deletedAt IS NULL", listOf(now(), series))
+            sql.execute("UPDATE todo_items SET deletedAt=? WHERE seriesId=? AND deletedAt IS NULL", listOf(agendaLocalTimestamp(), series))
             sql.execute("DELETE FROM repeat_rules WHERE id=? AND seriesId=?", listOf(row["repeatRuleId"], series))
         }
         refresh()
@@ -333,36 +330,15 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
         refresh()
     }
 
-    private fun now() = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).toString()
-
-    private suspend fun SyncSqlConnection.liveTodo(id: Long) =
-        query("SELECT * FROM todo_items WHERE id=? AND deletedAt IS NULL", listOf(id)).singleOrNull()
-
-    private suspend fun SyncSqlConnection.rule(id: String?) = id?.let {
-        query("SELECT * FROM repeat_rules WHERE id=?", listOf(it)).firstOrNull()?.agendaRule()
-    }
-
     private suspend fun SyncSqlConnection.seriesTemplate(ruleId: String) =
         query("""SELECT * FROM todo_items WHERE repeatRuleId=? AND deletedAt IS NULL
             ORDER BY occurrenceEditedAt IS NOT NULL, COALESCE(occurrenceDate, dueDate), id LIMIT 1""",
             listOf(ruleId)).firstOrNull()
 
-    private suspend fun SyncSqlConnection.preserveSeriesTemplate(
-        row: Map<String, Any?>, series: String, rule: AgendaRecurrence
-    ) {
-        val anotherTemplate = query("""SELECT id FROM todo_items WHERE repeatRuleId=? AND id<>?
-            AND deletedAt IS NULL AND occurrenceEditedAt IS NULL LIMIT 1""", listOf(row["repeatRuleId"], row["id"]))
-        if (anotherTemplate.isNotEmpty()) return
-        val date = ((row["occurrenceDate"] ?: row["dueDate"]) as? String)?.agendaDate() ?: return
-        val count = query("SELECT count(*) AS n FROM todo_items WHERE seriesId=?", listOf(series)).single()["n"] as Long
-        val next = rule.copy(createsNextOnCompletion = true).nextAfterCompletion(date, count.toInt()) ?: return
-        copyOccurrence(row, next, retainAfterUndo = true)
-    }
-
     private suspend fun SyncSqlConnection.updateSeriesDraft(
         id: Long, series: String, row: Map<String, Any?>, previousRule: AgendaRecurrence,
-        draft: DesktopTodoDraft, arguments: List<Any?>
-    ): DesktopTodoDraft {
+        draft: AgendaTodoDraft, arguments: List<Any?>
+    ): AgendaTodoDraft {
         val oldDate = (row["dueDate"] as? String)?.agendaDate()
         val start = draft.dueDate?.agendaDate()
         val shift = if (oldDate != null && start != null) oldDate.daysUntil(start) else 0
@@ -398,7 +374,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
         })
     }
 
-    private suspend fun SyncSqlConnection.updateRule(id: Long, row: Map<String, Any?>?, draft: DesktopTodoDraft) {
+    private suspend fun SyncSqlConnection.updateRule(id: Long, row: Map<String, Any?>?, draft: AgendaTodoDraft) {
         val previousId = row?.get("repeatRuleId") as? String
         val previous = rule(previousId)
         val requested = draft.rule
@@ -426,50 +402,5 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
                 requested.anchor.toString(), requested.createsNextOnCompletion.sqlValue()))
         execute("UPDATE todo_items SET repeatRuleId=?, seriesId=?, occurrenceDate=? WHERE id=?",
             listOf(ruleId, series, occurrence, id))
-    }
-
-    private suspend fun SyncSqlConnection.copyOccurrence(
-        row: Map<String, Any?>, date: LocalDate, retainAfterUndo: Boolean = false,
-        sourceId: Long = row["id"] as Long
-    ): Boolean {
-        val key = row["seriesId"] as? String ?: return false
-        if (query("SELECT id FROM todo_items WHERE seriesId=? AND occurrenceDate=?", listOf(key, date.toString()))
-                .isNotEmpty()) return false
-        val from = row["id"] as Long
-        val due = date.toString().takeIf { row["dueDate"] != null }
-        val end = date.plus(row.spanDays(), DateTimeUnit.DAY).toString().takeIf { due != null && row["endDate"] != null }
-        execute("""INSERT INTO todo_items (title, dueDate, endDate, startTime, endTime, location, notes, isPinned, flag,
-            groupId, reminderMode, reminderOffsetMinutes, reminderDayOffset, reminderTime, reminderPersistent,
-            reminderStrong, creationDateTime, isCompleted, repeatRuleId, seriesId, occurrenceDate, generatedFromTodoId)
-            SELECT title, ?, ?, startTime, endTime, location, notes, isPinned, flag, groupId, reminderMode,
-            reminderOffsetMinutes, reminderDayOffset, reminderTime, reminderPersistent, reminderStrong, ?, 0,
-            repeatRuleId, seriesId, ?, ? FROM todo_items WHERE id=?""",
-            listOf(due, end, now(), date.toString(), sourceId.takeUnless { retainAfterUndo }, from))
-        val id = query("SELECT last_insert_rowid() AS id").single()["id"] as Long
-        execute("""INSERT INTO sub_todo_items (parentId, description, isCompleted)
-            SELECT ?, description, 0 FROM sub_todo_items WHERE parentId=? ORDER BY id""", listOf(id, from))
-        return true
-    }
-
-    private fun Map<String, Any?>.spanDays(): Int {
-        val start = (this["dueDate"] as? String)?.agendaDate() ?: return 0
-        val end = (this["endDate"] as? String)?.agendaDate() ?: return 0
-        return start.daysUntil(end).coerceAtLeast(0)
-    }
-
-    private fun Boolean.sqlValue() = if (this) 1L else 0L
-
-    private class NativeConnection(private val db: SQLiteConnection) : SyncSqlConnection {
-        override suspend fun query(sql: String, args: List<Any?>): List<Map<String, Any?>> = db.prepare(sql).use {
-            it.bindSyncArgs(args)
-            it.readSyncRows()
-        }
-
-        override suspend fun execute(sql: String, args: List<Any?>) {
-            db.prepare(sql).use {
-                it.bindSyncArgs(args)
-                it.step()
-            }
-        }
     }
 }

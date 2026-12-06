@@ -8,14 +8,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodo
 import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
 import shiguangschedule.shared.generated.resources.*
 
 @Composable
 internal fun AgendaSelectionBar(
-    trash: Boolean, rows: List<IosTodo>, background: Color,
+    trash: Boolean, rows: List<AgendaTodo>, background: Color,
     duplicate: () -> Unit, merge: () -> Unit, flag: (Long) -> Unit, calendar: () -> Unit,
     complete: () -> Unit, restore: () -> Unit, delete: () -> Unit
 ) {

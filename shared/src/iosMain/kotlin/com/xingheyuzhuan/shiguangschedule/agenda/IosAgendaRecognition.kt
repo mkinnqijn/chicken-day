@@ -2,9 +2,9 @@ package com.xingheyuzhuan.shiguangschedule.agenda
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
-import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaGroup
-import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaReminder
-import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoDraft
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaGroup
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaReminder
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodoDraft
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
 import com.xingheyuzhuan.shiguangschedule.tool.SecureCrypto
 import io.ktor.client.HttpClient
@@ -66,7 +66,7 @@ internal object IosAgendaAiPreferences {
     }
 }
 
-internal data class RecognizedAgendaTodo(val draft: IosTodoDraft, val children: List<String>)
+internal data class RecognizedAgendaTodo(val draft: AgendaTodoDraft, val children: List<String>)
 internal class AgendaAiError(val explanation: StringResource, val status: Int? = null) : Exception()
 
 internal val agendaAiClient by lazy {
@@ -102,7 +102,7 @@ internal class AgendaAiClient(private val client: HttpClient) {
         text: String?,
         imageDataUrl: String?,
         now: LocalDateTime,
-        groups: List<IosAgendaGroup>
+        groups: List<AgendaGroup>
     ): List<RecognizedAgendaTodo> {
         val endpoint = settings.endpoint() ?: throw AgendaAiError(Res.string.ios_agenda_ai_endpoint_missing)
         val model = (if (imageDataUrl == null) settings.textModel else settings.imageModel).trim()
@@ -150,7 +150,7 @@ internal class AgendaAiClient(private val client: HttpClient) {
         return result
     }
 
-    private fun parseResponse(body: String, groups: List<IosAgendaGroup>): List<RecognizedAgendaTodo> {
+    private fun parseResponse(body: String, groups: List<AgendaGroup>): List<RecognizedAgendaTodo> {
         val envelope = Json.parseToJsonElement(body).jsonObject
         val content = envelope["choices"]?.jsonArray?.firstOrNull()?.jsonObject
             ?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty().trim()
@@ -170,9 +170,9 @@ internal class AgendaAiClient(private val client: HttpClient) {
             val end = time("endTime")?.takeIf { start != null && it >= start }
             val reminder = when (field("reminderMode")) {
                 "BeforeStart" -> field("reminderOffsetMinutes")?.toLongOrNull()?.takeIf { start != null && it >= 0 }
-                    ?.let { IosAgendaReminder("BeforeStart", offsetMinutes = it) }
+                    ?.let { AgendaReminder("BeforeStart", offsetMinutes = it) }
                 "BeforeDueDate" -> time("reminderTime")?.let {
-                    IosAgendaReminder("BeforeDueDate", dayOffset = field("reminderDayOffset")?.toLongOrNull()
+                    AgendaReminder("BeforeDueDate", dayOffset = field("reminderDayOffset")?.toLongOrNull()
                         ?.coerceIn(0, 366) ?: 0, time = it.toString())
                 }
                 else -> null
@@ -180,7 +180,7 @@ internal class AgendaAiClient(private val client: HttpClient) {
             val group = field("group", "groupName", "group_name")
             val children = (row["subTasks"] ?: row["subtasks"] ?: row["sub_tasks"]) as? JsonArray
             RecognizedAgendaTodo(
-                IosTodoDraft(title = title.take(300), dueDate = date.toString(), startTime = start?.toString(),
+                AgendaTodoDraft(title = title.take(300), dueDate = date.toString(), startTime = start?.toString(),
                     endTime = end?.toString(), groupId = groups.firstOrNull { it.name == group }?.id,
                     location = field("location", "place", "address").orEmpty(), reminder = reminder),
                 children.orEmpty().mapNotNull { child ->

@@ -1,6 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
-import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodo
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodo
 import com.xingheyuzhuan.shiguangschedule.windows.*
 import java.nio.file.Files
 import java.time.LocalDate
@@ -17,15 +17,15 @@ internal class DesktopAgendaCalendarExporter(
 ) {
     val automatic get() = WindowsPrefs.getBoolean("calendar.auto", false)
     fun setAutomatic(enabled: Boolean) { WindowsPrefs.putBoolean("calendar.auto", enabled) }
-    fun refresh(rows: List<DesktopTodo>) { if (automatic) write(rows, "日程.ics") }
-    fun send(rows: List<DesktopTodo>): DesktopCalendarExport? {
+    fun refresh(rows: List<AgendaTodo>) { if (automatic) write(rows, "日程.ics") }
+    fun send(rows: List<AgendaTodo>): DesktopCalendarExport? {
         val dated = rows.filter { !it.deleted && it.dueDate != null }
         if (dated.isEmpty()) return null
         val file = write(dated, "选中日程.ics")
         val opened = runCatching { openFile(file) }.isSuccess
         return DesktopCalendarExport(file, dated.size, opened)
     }
-    private fun write(rows: List<DesktopTodo>, name: String): java.nio.file.Path {
+    private fun write(rows: List<AgendaTodo>, name: String): java.nio.file.Path {
         fun escape(value: String) = value.replace("\\", "\\\\").replace("\r","").replace("\n","\\n").replace(",","\\,").replace(";","\\;")
         val timestamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC).format(Instant.now())
         val lines = mutableListOf("BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//ChickenDay//Agenda//CN")

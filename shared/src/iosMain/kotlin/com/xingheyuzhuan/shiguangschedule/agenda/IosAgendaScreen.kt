@@ -109,10 +109,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
-import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaGroup
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaGroup
 import com.xingheyuzhuan.shiguangschedule.cloud.IosCloudSync
-import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
-import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoDraft
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodo
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodoDraft
 import com.xingheyuzhuan.shiguangschedule.service.requestCourseNotificationPermission
 import com.xingheyuzhuan.shiguangschedule.tool.FileManagerCallbacks
 import com.xingheyuzhuan.shiguangschedule.tool.rememberFileManager
@@ -143,8 +143,8 @@ import kotlin.time.Clock
 import shiguangschedule.shared.generated.resources.*
 
 private data class AgendaEdit(
-    val item: IosTodo?,
-    val draft: IosTodoDraft,
+    val item: AgendaTodo?,
+    val draft: AgendaTodoDraft,
     val recognition: RecognizedAgendaTodo? = null
 )
 
@@ -164,7 +164,7 @@ internal fun IosAgendaScreen(
     val data by store.snapshot.collectAsState()
     val scope = rememberCoroutineScope()
     var editRequest by remember { mutableStateOf<AgendaEdit?>(null) }
-    var askingDelete by remember { mutableStateOf<List<IosTodo>>(emptyList()) }
+    var askingDelete by remember { mutableStateOf<List<AgendaTodo>>(emptyList()) }
     var showTrash by rememberSaveable { mutableStateOf(false) }
     var groupId by rememberSaveable { mutableStateOf<Long?>(null) }
     var filterUngrouped by rememberSaveable { mutableStateOf(false) }
@@ -261,7 +261,7 @@ internal fun IosAgendaScreen(
         }
     }
     fun change(update: suspend () -> Unit) { scope.launch { changeAndRefresh(update) } }
-    fun sendCalendar(todos: List<IosTodo>) {
+    fun sendCalendar(todos: List<AgendaTodo>) {
         scope.launch {
             try {
                 val count = cloud.agendaCalendar.send(todos)
@@ -280,7 +280,7 @@ internal fun IosAgendaScreen(
 
     val visible = remember(data) { data.visibleTodos() }
     val displayed = remember(data, visible, showTrash, groupId, filterUngrouped, overview, day, sort, descending, query) {
-        val rows = if (showTrash) data.todos.filter(IosTodo::deleted) else visible
+        val rows = if (showTrash) data.todos.filter(AgendaTodo::deleted) else visible
         val filtered = rows.filter { row ->
             when {
                 showTrash -> true
@@ -290,7 +290,7 @@ internal fun IosAgendaScreen(
             }
         }
         if (overview != null && !showTrash) {
-            filtered.sortedWith(compareBy<IosTodo> { it.startTime?.agendaClock() }.thenBy { it.createdAt }.thenBy { it.id })
+            filtered.sortedWith(compareBy<AgendaTodo> { it.startTime?.agendaClock() }.thenBy { it.createdAt }.thenBy { it.id })
         } else sortAgendaRows(filtered, sort, descending)
     }
     var courses: List<CourseDisplayModel> = emptyList()
@@ -316,7 +316,7 @@ internal fun IosAgendaScreen(
     val actionBackground = color.onBackground.copy(alpha = if (LocalIsDarkTheme.current) .1f else .05f)
         .compositeOver(color.background)
     fun openNew() {
-        editRequest = AgendaEdit(null, IosTodoDraft(
+        editRequest = AgendaEdit(null, AgendaTodoDraft(
             dueDate = if (overview != null) dayKey else today.toString(),
             groupId = groupId.takeIf { overview == null && !filterUngrouped }
         ))
@@ -325,11 +325,11 @@ internal fun IosAgendaScreen(
         if (addRequested) {
             showTrash = false
             selected = null
-            editRequest = AgendaEdit(null, IosTodoDraft(dueDate = today.toString()))
+            editRequest = AgendaEdit(null, AgendaTodoDraft(dueDate = today.toString()))
             onAddOpened()
         }
     }
-    fun toggleRow(item: IosTodo) {
+    fun toggleRow(item: AgendaTodo) {
         selected = selected.orEmpty().let { if (item.id in it) it - item.id else it + item.id }
     }
     val list = rememberLazyListState()
@@ -338,7 +338,7 @@ internal fun IosAgendaScreen(
     val incompleteCount = remember(displayed) { displayed.count { !it.completed } }
     LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress) openSwipe = null }
     val retryFailed = stringResource(Res.string.ios_agenda_retry_failed)
-    val homeCard: @Composable LazyItemScope.(IosTodo) -> Unit = { row ->
+    val homeCard: @Composable LazyItemScope.(AgendaTodo) -> Unit = { row ->
         val preview = cloud.completion.previewCheckmarks[row.id]
         val rendered = if (preview == null || preview == row.completed) row else row.copy(completed = preview)
         Box(Modifier.animateItem(placementSpec = agendaSpring(300, .1f))) {
@@ -410,7 +410,7 @@ internal fun IosAgendaScreen(
                             AgendaIconButton(Res.drawable.agenda_cross, stringResource(Res.string.ios_agenda_select_exit), { selected = null }, background = actionBackground)
                             Text(stringResource(Res.string.ios_agenda_selected_count, selectedRows.size), color = color.onSurface)
                             AgendaIconButton(Res.drawable.agenda_square_dashed, stringResource(Res.string.ios_agenda_select_all), {
-                                selected = if (selectedRows.size == displayed.size) emptySet() else displayed.map(IosTodo::id).toSet()
+                                selected = if (selectedRows.size == displayed.size) emptySet() else displayed.map(AgendaTodo::id).toSet()
                             }, background = actionBackground)
                         }
                         showTrash -> {
@@ -564,9 +564,9 @@ internal fun IosAgendaScreen(
             enter = fadeIn(tween(300)), exit = fadeOut(tween(300))) {
             AgendaSelectionBar(
                 trash = showTrash, rows = selectedRows, background = actionBackground,
-                duplicate = { change { store.duplicate(selectedRows.map(IosTodo::id)) }; selected = null },
+                duplicate = { change { store.duplicate(selectedRows.map(AgendaTodo::id)) }; selected = null },
                 merge = { mergeTitle = "" },
-                flag = { value -> change { store.flagSelected(selectedRows.map(IosTodo::id), value) }; selected = null },
+                flag = { value -> change { store.flagSelected(selectedRows.map(AgendaTodo::id), value) }; selected = null },
                 calendar = { sendCalendar(selectedRows) },
                 complete = {
                     val checked = selectedRows.any { !it.completed }
@@ -649,7 +649,7 @@ internal fun IosAgendaScreen(
             }
         }, confirmButton = {
             TextButton(enabled = title.isNotBlank() && selectedRows.size > 1, onClick = {
-                change { store.merge(selectedRows.map(IosTodo::id), title) }
+                change { store.merge(selectedRows.map(AgendaTodo::id), title) }
                 mergeTitle = null
                 selected = null
             }) { Text(stringResource(Res.string.ios_agenda_merge)) }
@@ -659,7 +659,7 @@ internal fun IosAgendaScreen(
         val rows = askingDelete
         val repeating = rows.singleOrNull()?.takeIf { !it.deleted && it.ruleId != null }
         AlertDialog(onDismissRequest = { askingDelete = emptyList() },
-            title = { Text(if (rows.all(IosTodo::deleted)) stringResource(Res.string.ios_agenda_delete_permanently) else stringResource(Res.string.ios_agenda_delete_todos)) },
+            title = { Text(if (rows.all(AgendaTodo::deleted)) stringResource(Res.string.ios_agenda_delete_permanently) else stringResource(Res.string.ios_agenda_delete_todos)) },
             text = {
                 Column {
                     Text(if (rows.size == 1) rows.single().title else stringResource(Res.string.ios_agenda_delete_selected, rows.size))
@@ -677,7 +677,7 @@ internal fun IosAgendaScreen(
             }) { Text(stringResource(Res.string.ios_agenda_remove)) } }, dismissButton = { TextButton({ askingDelete = emptyList() }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
     }
     if (editingGroups) AgendaGroupEditor(
-        data.groups, visible, data.todos.count(IosTodo::deleted),
+        data.groups, visible, data.todos.count(AgendaTodo::deleted),
         if (filterUngrouped) 0L else groupId, { editingGroups = false },
 
         onFilter = { filter ->
@@ -694,7 +694,7 @@ internal fun IosAgendaScreen(
 private sealed interface AgendaTimelineRow {
     val key: String
     val time: LocalTime?
-    data class Task(val item: IosTodo, val day: String) : AgendaTimelineRow {
+    data class Task(val item: AgendaTodo, val day: String) : AgendaTimelineRow {
         override val key get() = "todo/${item.id}"
         override val time get() = (item.startTime.takeIf { item.dueDate == day }
             ?: item.endTime.takeIf { (item.endDate ?: item.dueDate) == day })?.agendaClock()
@@ -713,7 +713,7 @@ private fun AgendaCalendar(
     today: LocalDate,
     displayedMonth: LocalDate,
     reset: Int,
-    todos: List<IosTodo>,
+    todos: List<AgendaTodo>,
     onSelect: (LocalDate) -> Unit,
     onMonthChange: (LocalDate) -> Unit,
     drag: Float,
@@ -781,7 +781,7 @@ private fun AgendaCalendar(
                         val dateKey = date.toString()
                         todos.any { it.covers(dateKey) }
                     }.apply {
-                        val templates = todos.filter { it.ruleId != null }.groupBy(IosTodo::ruleId)
+                        val templates = todos.filter { it.ruleId != null }.groupBy(AgendaTodo::ruleId)
                         for (rows in templates.values) {
                             val template = rows.minBy { it.occurrenceDate ?: it.dueDate.orEmpty() }
                             val rule = template.rule ?: continue
@@ -853,27 +853,27 @@ private fun AgendaCalendar(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AgendaGroupEditor(
-    groups: List<IosAgendaGroup>,
-    todos: List<IosTodo>,
+    groups: List<AgendaGroup>,
+    todos: List<AgendaTodo>,
     deletedCount: Int,
     currentFilter: Long?,
     dismiss: () -> Unit,
     onFilter: (Long?) -> Unit,
     onTrash: () -> Unit,
-    save: (IosAgendaGroup?, String) -> Unit,
+    save: (AgendaGroup?, String) -> Unit,
     delete: (Long) -> Unit,
     move: (Long, Int) -> Unit
 ) {
     val color = MaterialTheme.colorScheme
     var editing by remember { mutableStateOf(false) }
-    var group by remember { mutableStateOf<IosAgendaGroup?>(null) }
+    var group by remember { mutableStateOf<AgendaGroup?>(null) }
     var name by remember { mutableStateOf("") }
     var actionsFor by remember { mutableStateOf<Long?>(null) }
-    var deleting by remember { mutableStateOf<IosAgendaGroup?>(null) }
+    var deleting by remember { mutableStateOf<AgendaGroup?>(null) }
     val counts = remember(todos) { todos.groupingBy { it.draft.groupId }.eachCount() }
 
     var dragId by remember { mutableStateOf<Long?>(null) }
-    var originalOrder by remember { mutableStateOf(emptyList<IosAgendaGroup>()) }
+    var originalOrder by remember { mutableStateOf(emptyList<AgendaGroup>()) }
     var travel by remember { mutableFloatStateOf(0f) }
     val scroll = rememberScrollState()
     val haptic = LocalHapticFeedback.current

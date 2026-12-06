@@ -62,7 +62,7 @@ class DesktopPageInteractionTest {
             table
         }
         val markerName = "CI 日期标记 " + System.nanoTime()
-        val markerId = runBlocking { cloud.todos.save(null, DesktopTodoDraft(markerName, alternate.toString())) }
+        val markerId = runBlocking { cloud.todos.save(null, AgendaTodoDraft(markerName, alternate.toString())) }
         try { runComposeUiTest {
             setContent {
                 val palette = desktopChickenDayColors(false, 0xffff8a30L)

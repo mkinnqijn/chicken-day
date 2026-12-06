@@ -19,14 +19,14 @@ import java.time.ZoneId
 import kotlin.test.*
 
 class DesktopContractTest {
-    private fun todo(id:Long,time:String?,title:String="待办",completed:Boolean=false) = DesktopTodo(id,
-        DesktopTodoDraft(title,"2026-12-02",startTime=time,reminder=DesktopAgendaReminder("BeforeStart",15)),
+    private fun todo(id:Long,time:String?,title:String="待办",completed:Boolean=false) = AgendaTodo(id,
+        AgendaTodoDraft(title,"2026-12-02",startTime=time,reminder=AgendaReminder("BeforeStart",15)),
         completed,"2026-11-30",null,false,null,emptyList(),null,null,null)
 
     @Test fun mixedTimelineSortsAllDayFirstAndFiltersByDate() {
         val course=Course("id","table","课程","教师","A101",3,1,2,false,null,null,0)
         val rows=dayRows("2026-12-02",listOf(todo(1,"13:30"),todo(2,null),
-            todo(3,null).copy(draft=DesktopTodoDraft("昨天","2026-12-01"))),
+            todo(3,null).copy(draft=AgendaTodoDraft("昨天","2026-12-01"))),
             listOf(CourseDisplayModel(course,"09:00","09:45")))
         assertEquals(listOf("t-2","c-id","t-1"),rows.map {it.key})
         assertEquals("A101 · 教师",rows[1].detail)

@@ -21,9 +21,9 @@ class IosTodoSyncTest {
             val store = IosTodoStore((dir / "source.sqlite").toString())
             val mirror = IosTodoStore((dir / "mirror.sqlite").toString())
             val date = LocalDate.parse("2026-12-01")
-            val original = IosTodoDraft("系列原名", date.toString(), rule = AgendaRecurrence(AgendaFrequency.Daily, date))
+            val original = AgendaTodoDraft("系列原名", date.toString(), rule = AgendaRecurrence(AgendaFrequency.Daily, date))
             val item = store.save(null, original)
-            store.save(item, original.copy(title = "仅此条改名"), repeatScope = RepeatEditScope.OnlyThis)
+            store.save(item, original.copy(title = "仅此条改名"), repeatScope = AgendaRepeatEditScope.OnlyThis)
             val edited = store.snapshot.value.todos
             assertEquals("仅此条改名", edited.single { it.id == item }.title)
             assertEquals("系列原名", edited.single { it.id != item }.title)
@@ -35,7 +35,7 @@ class IosTodoSyncTest {
             val target = SqlSyncStore.todos(mirror)
             val initial = source.snapshot()
             target.apply(emptyMap(), initial)
-            store.save(item, original.copy(title = "仅此条改名", rule = null), repeatScope = RepeatEditScope.OnlyThis)
+            store.save(item, original.copy(title = "仅此条改名", rule = null), repeatScope = AgendaRepeatEditScope.OnlyThis)
             val disabled = source.snapshot()
             target.apply(initial, (initial.keys + disabled.keys).associateWith { disabled[it] })
             mirror.refresh()
@@ -54,7 +54,7 @@ class IosTodoSyncTest {
             assertEquals(restoredSeries.seriesId, restoredException.seriesId)
             assertEquals("2026-12-01", restoredException.occurrenceDate)
 
-            store.save(next.id, next.draft.copy(title = "整个系列改名"), repeatScope = RepeatEditScope.EntireSeries)
+            store.save(next.id, next.draft.copy(title = "整个系列改名"), repeatScope = AgendaRepeatEditScope.EntireSeries)
             assertEquals(setOf("仅此条改名", "整个系列改名"), store.snapshot.value.todos.map { it.title }.toSet())
         } finally {
             FileSystem.SYSTEM.deleteRecursively(dir)
@@ -68,7 +68,7 @@ class IosTodoSyncTest {
         try {
             val store = IosTodoStore((dir / "todos.sqlite").toString())
             val date = LocalDate.parse("2026-12-01")
-            val id = store.save(null, IosTodoDraft("日常练习", date.toString(), rule = AgendaRecurrence(AgendaFrequency.Daily, date)))
+            val id = store.save(null, AgendaTodoDraft("日常练习", date.toString(), rule = AgendaRecurrence(AgendaFrequency.Daily, date)))
             store.complete(id, true)
             val completed = store.snapshot.value.todos.single { it.id == id }
             val token = "$id:${completed.completedAt}"
@@ -98,8 +98,8 @@ class IosTodoSyncTest {
         FileSystem.SYSTEM.createDirectories(dir)
         try {
             val store = IosTodoStore((dir / "tasks.sqlite").toString())
-            val first = store.save(null, IosTodoDraft("测试甲"), mapOf(null to listOf("步骤")))
-            val second = store.save(null, IosTodoDraft("测试乙"))
+            val first = store.save(null, AgendaTodoDraft("测试甲"), mapOf(null to listOf("步骤")))
+            val second = store.save(null, AgendaTodoDraft("测试乙"))
             store.delete(second, false)
             store.flagSelected(listOf(first, second), 3L)
             val before = store.snapshot.value.todos.associateBy { it.id }
@@ -123,7 +123,7 @@ class IosTodoSyncTest {
             val destination = IosTodoStore((dir / "two.sqlite").toString())
             val a = SqlSyncStore.todos(source)
             val b = SqlSyncStore.todos(destination)
-            source.save(null, IosTodoDraft("课后复习", "2026-11-30", location = "图书馆", notes = "整理笔记"))
+            source.save(null, AgendaTodoDraft("课后复习", "2026-11-30", location = "图书馆", notes = "整理笔记"))
             val first = a.snapshot()
             b.apply(emptyMap(), first)
             destination.refresh()
@@ -152,7 +152,7 @@ class IosTodoSyncTest {
             val date = LocalDate.parse("2026-11-30")
             store.saveGroup(null, "学习")
             val group = store.snapshot.value.groups.single()
-            val item = store.save(null, IosTodoDraft("日常练习", date.toString(), groupId = group.id,
+            val item = store.save(null, AgendaTodoDraft("日常练习", date.toString(), groupId = group.id,
                 rule = AgendaRecurrence(AgendaFrequency.Daily, date)), mapOf(null to listOf("准备资料")))
             store.completeChild(store.snapshot.value.todos.single().children.single().id, true)
             val initial = source.snapshot()
@@ -190,7 +190,7 @@ class IosTodoSyncTest {
             val target = IosTodoStore((dir / "b.sqlite").toString())
             val date = LocalDate.parse("2026-11-29")
             source.saveGroup(null, "个人")
-            val id = source.save(null, IosTodoDraft("练琴", date.toString(), notes = "练习第一段",
+            val id = source.save(null, AgendaTodoDraft("练琴", date.toString(), notes = "练习第一段",
                 groupId = source.snapshot.value.groups.single().id,
                 rule = AgendaRecurrence(AgendaFrequency.Daily, date)), mapOf(null to listOf("指法")))
             source.complete(id, true)
@@ -207,7 +207,7 @@ class IosTodoSyncTest {
             val rows = target.snapshot.value.todos
             assertTrue(rows.all { it.notes == "练习第一段" && it.group == "个人" })
             assertTrue(rows.all { it.children.single().description == "指法" })
-            target.complete(rows.single(IosTodo::completed).id, false)
+            target.complete(rows.single(AgendaTodo::completed).id, false)
             assertEquals(1, target.snapshot.value.todos.size)
             assertEquals(2, restore.restore(file, skipDuplicates = false))
             assertEquals(2, target.snapshot.value.todos.groupBy { it.seriesId }.size)

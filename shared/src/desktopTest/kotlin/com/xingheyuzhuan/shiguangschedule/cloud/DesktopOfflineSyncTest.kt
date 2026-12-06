@@ -16,7 +16,7 @@ class DesktopOfflineSyncTest {
         try {
             Device(dir.resolve("a")).use { a -> Device(dir.resolve("b")).use { b ->
                 val server=Ledger()
-                val id=a.todos.save(null,DesktopTodoDraft("跨设备","2026-12-02",notes="初稿"))
+                val id=a.todos.save(null,AgendaTodoDraft("跨设备","2026-12-02",notes="初稿"))
                 server.loseNextAck=true
                 assertFailsWith<IOException> { a.engine.sync(server) }
                 val committed=server.changes.size

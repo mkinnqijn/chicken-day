@@ -2,8 +2,8 @@
 
 package com.xingheyuzhuan.shiguangschedule.agenda
 
-import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaSnapshot
-import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaSnapshot
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodo
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -45,15 +45,15 @@ internal class IosAgendaCalendarExporter {
         return true
     }
 
-    suspend fun send(rows: List<IosTodo>): Int? = lock.withLock {
+    suspend fun send(rows: List<AgendaTodo>): Int? = lock.withLock {
         if (!canEdit(ask = true)) return@withLock null
         withContext(Dispatchers.IO) { reconcile(rows) }
     }
 
-    suspend fun refresh(snapshot: IosAgendaSnapshot) = lock.withLock {
+    suspend fun refresh(snapshot: AgendaSnapshot) = lock.withLock {
         if (automatic && canEdit(ask = false)) {
             withContext(Dispatchers.IO) {
-                reconcile(snapshot.visibleTodos().filterNot(IosTodo::completed), snapshot.calendarRetainedIds())
+                reconcile(snapshot.visibleTodos().filterNot(AgendaTodo::completed), snapshot.calendarRetainedIds())
             }
         }
     }
@@ -72,7 +72,7 @@ internal class IosAgendaCalendarExporter {
         }
     }
 
-    private fun reconcile(rows: List<IosTodo>, retainedIds: Set<String>? = null): Int? {
+    private fun reconcile(rows: List<AgendaTodo>, retainedIds: Set<String>? = null): Int? {
         val calendar = events.defaultCalendarForNewEvents ?: return null
         val zone = TimeZone.currentSystemDefault()
         val cached = defaults.dictionaryForKey(eventsKey).orEmpty().entries.mapNotNull { (key, value) ->
@@ -89,7 +89,7 @@ internal class IosAgendaCalendarExporter {
             }
         }
         var saved = 0
-        for (row in rows.distinctBy(IosTodo::id)) {
+        for (row in rows.distinctBy(AgendaTodo::id)) {
             val entry = row.calendarEntry(zone) ?: continue
             val id = row.id.toString()
             val event = cached[id]?.let(events::eventWithIdentifier) ?: EKEvent.eventWithEventStore(events).apply {
@@ -128,7 +128,7 @@ internal class IosAgendaCalendarExporter {
     }
 }
 
-internal fun IosAgendaSnapshot.calendarRetainedIds(): Set<String> = todos.asSequence()
+internal fun AgendaSnapshot.calendarRetainedIds(): Set<String> = todos.asSequence()
     .filter { !it.deleted && it.dueDate?.agendaDate() != null }
     .map { it.id.toString() }.toSet()
 
@@ -136,7 +136,7 @@ internal data class IosAgendaCalendarEntry(
     val start: Instant, val end: Instant, val allDay: Boolean, val location: String?, val notes: String?
 )
 
-internal fun IosTodo.calendarEntry(zone: TimeZone): IosAgendaCalendarEntry? {
+internal fun AgendaTodo.calendarEntry(zone: TimeZone): IosAgendaCalendarEntry? {
     val day = dueDate?.agendaDate()?.takeUnless { deleted } ?: return null
     val last = endDate?.agendaDate()?.takeIf { it >= day } ?: day
     val from = startTime.asClock()

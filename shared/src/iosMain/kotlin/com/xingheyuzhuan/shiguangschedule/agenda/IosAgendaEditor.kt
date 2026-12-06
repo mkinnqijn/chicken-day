@@ -62,12 +62,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
-import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaGroup
-import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaReminder
-import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
-import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoDraft
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaGroup
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaReminder
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodo
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodoDraft
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
-import com.xingheyuzhuan.shiguangschedule.cloud.RepeatEditScope
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaRepeatEditScope
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -77,9 +77,9 @@ import shiguangschedule.shared.generated.resources.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun IosAgendaEditor(
-    item: IosTodo?,
-    initial: IosTodoDraft,
-    groups: List<IosAgendaGroup>,
+    item: AgendaTodo?,
+    initial: AgendaTodoDraft,
+    groups: List<AgendaGroup>,
     today: LocalDate,
     initialChildren: List<String> = emptyList(),
     onDismiss: () -> Unit,
@@ -87,7 +87,7 @@ internal fun IosAgendaEditor(
     onCompleteChild: (Long, Boolean) -> Unit,
     onExtractText: () -> Unit,
     onExtractImage: () -> Unit,
-    onSave: (IosTodoDraft, Map<Long?, List<String>>, RepeatEditScope) -> Unit
+    onSave: (AgendaTodoDraft, Map<Long?, List<String>>, AgendaRepeatEditScope) -> Unit
 ) {
     var draft by remember(initial) { mutableStateOf(initial) }
     var frequency by remember(initial) { mutableStateOf(initial.rule?.frequency) }
@@ -154,7 +154,7 @@ internal fun IosAgendaEditor(
     }
 
     val canSave = draft.title.isNotBlank() && validRange && validRepeat && validReminder
-    val save: (RepeatEditScope) -> Unit = { editScope ->
+    val save: (AgendaRepeatEditScope) -> Unit = { editScope ->
         if (canSave) {
             val repeat = frequency?.let { selected ->
                 AgendaRecurrence(selected, anchor, interval,
@@ -164,7 +164,7 @@ internal fun IosAgendaEditor(
                     initial.rule?.createsNextOnCompletion ?: true)
             }
             val reminder = reminderMode?.let {
-                IosAgendaReminder(it, offset.takeIf { _ -> it == "BeforeStart" },
+                AgendaReminder(it, offset.takeIf { _ -> it == "BeforeStart" },
                     offset.takeIf { _ -> it == "BeforeDueDate" },
                     reminderClock?.toString().takeIf { _ -> it == "BeforeDueDate" },
                     persistent = persistent, strong = strong)
@@ -205,7 +205,7 @@ internal fun IosAgendaEditor(
                 AgendaIconButton(Res.drawable.agenda_checkmark, stringResource(Res.string.ios_agenda_done), {
                     if (canSave) {
                         if (item?.ruleId != null) chooseScope = true
-                        else close { save(RepeatEditScope.OnlyThis) }
+                        else close { save(AgendaRepeatEditScope.OnlyThis) }
                     }
                 },
                     background = if (canSave) colors.primary else colors.surface,
@@ -455,9 +455,9 @@ internal fun IosAgendaEditor(
                     weekdays == initial.rule?.weekdays && monthDays == initial.rule?.monthDays &&
                     months == initial.rule?.months && ruleEnd == initial.rule?.end && count == initial.rule?.count ||
                     frequency == null) {
-                    TextButton({ chooseScope = false; save(RepeatEditScope.OnlyThis) }) { Text(stringResource(Res.string.ios_agenda_only_this)) }
+                    TextButton({ chooseScope = false; save(AgendaRepeatEditScope.OnlyThis) }) { Text(stringResource(Res.string.ios_agenda_only_this)) }
                 } else Text(stringResource(Res.string.ios_agenda_repeat_scope_help))
-                TextButton({ chooseScope = false; save(RepeatEditScope.EntireSeries) }) { Text(stringResource(Res.string.ios_agenda_whole_series)) }
+                TextButton({ chooseScope = false; save(AgendaRepeatEditScope.EntireSeries) }) { Text(stringResource(Res.string.ios_agenda_whole_series)) }
             }
         }, confirmButton = { TextButton({ chooseScope = false }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
     datePicker?.let { picker ->

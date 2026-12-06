@@ -34,7 +34,7 @@ class IosAgendaFollowupTest {
         val source = IosTodoStore((dir / "source.sqlite").toString())
         val target = IosTodoStore((dir / "target.sqlite").toString())
         val day = LocalDate.parse("2026-12-01")
-        val draft = IosTodoDraft("同一标题", day.toString(), rule = AgendaRecurrence(AgendaFrequency.Daily, day))
+        val draft = AgendaTodoDraft("同一标题", day.toString(), rule = AgendaRecurrence(AgendaFrequency.Daily, day))
         val roots = listOf("甲步骤", "乙步骤").map { child ->
             source.save(null, draft, mapOf(null to listOf(child))).also { source.complete(it, true) }
         }.toSet()
@@ -65,7 +65,7 @@ class IosAgendaFollowupTest {
         assertEquals(setOf("甲步骤", "乙步骤"), byChild.keys)
         assertEquals(2, byChild.values.map { group -> group.map { it.seriesId }.distinct().single() }.toSet().size)
         for (group in byChild.values) {
-            val root = group.single(IosTodo::completed)
+            val root = group.single(AgendaTodo::completed)
             val next = group.single { !it.completed }
             assertEquals("2026-12-02", next.occurrenceDate)
             assertEquals(root.ruleId, next.ruleId)
@@ -84,7 +84,7 @@ class IosAgendaFollowupTest {
         seedLegacyDatabase(path)
         val store = IosTodoStore(path)
         store.refresh()
-        val rows = store.snapshot.value.todos.associateBy(IosTodo::id)
+        val rows = store.snapshot.value.todos.associateBy(AgendaTodo::id)
         assertEquals(setOf(31L, 44L), rows.keys)
         val root = rows.getValue(31L)
         assertEquals("旧备注", root.notes)
@@ -107,7 +107,7 @@ class IosAgendaFollowupTest {
         assertEquals(setOf("历史分组", "历史分组 (1)"), store.snapshot.value.groups.map { it.name }.toSet())
         val reopened = IosTodoStore(path)
         reopened.refresh()
-        assertEquals(setOf(31L, 44L), reopened.snapshot.value.todos.map(IosTodo::id).toSet())
+        assertEquals(setOf(31L, 44L), reopened.snapshot.value.todos.map(AgendaTodo::id).toSet())
         assertTrue(RecordKey("todo_items", oldTodoUuid).encoded in SqlSyncStore.todos(reopened).snapshot())
     }
 
@@ -135,7 +135,7 @@ class IosAgendaFollowupTest {
     @Test
     fun calendarTimingAndCompletionPreserveTheExistingEvent() = temporaryDirectory { dir ->
         val store = IosTodoStore((dir / "calendar.sqlite").toString())
-        val draft = IosTodoDraft("日历测试", "2026-12-07", endTime = "18:00", location = "图书馆", notes = " 带书 ")
+        val draft = AgendaTodoDraft("日历测试", "2026-12-07", endTime = "18:00", location = "图书馆", notes = " 带书 ")
         val id = store.save(null, draft, mapOf(null to listOf(" 复习 ", "整理")))
         val row = store.snapshot.value.todos.single()
         val event = assertNotNull(row.calendarEntry(TimeZone.UTC))
@@ -148,7 +148,7 @@ class IosAgendaFollowupTest {
         assertEquals(Instant.parse("2026-12-07T00:30:00Z"), overnight.end)
         store.complete(id, true)
         assertEquals(setOf(id.toString()), store.snapshot.value.calendarRetainedIds())
-        assertTrue(store.snapshot.value.visibleTodos().all(IosTodo::completed))
+        assertTrue(store.snapshot.value.visibleTodos().all(AgendaTodo::completed))
         store.delete(id, false)
         assertTrue(store.snapshot.value.calendarRetainedIds().isEmpty())
     }
@@ -156,11 +156,11 @@ class IosAgendaFollowupTest {
     @Test
     fun deadlineDefaultsAndSyncErrorsAreSafe() = temporaryDirectory { dir ->
         val store = IosTodoStore((dir / "reminders.sqlite").toString())
-        store.save(null, IosTodoDraft("提醒", "2026-12-05", endDate = "2026-12-07", startTime = "08:30",
-            reminder = IosAgendaReminder("BeforeDueDate")))
+        store.save(null, AgendaTodoDraft("提醒", "2026-12-05", endDate = "2026-12-07", startTime = "08:30",
+            reminder = AgendaReminder("BeforeDueDate")))
         val todo = store.snapshot.value.todos.single()
         assertEquals(Instant.parse("2026-12-07T08:00:00Z"), todo.reminderTime(TimeZone.UTC))
-        val explicit = todo.copy(draft = todo.draft.copy(reminder = IosAgendaReminder("BeforeDueDate", time = "09:00")))
+        val explicit = todo.copy(draft = todo.draft.copy(reminder = AgendaReminder("BeforeDueDate", time = "09:00")))
         assertEquals(Instant.parse("2026-12-07T09:00:00Z"), explicit.reminderTime(TimeZone.UTC))
         val report = CloudSyncReport(FileSystem.SYSTEM, dir / "last-success", ::iosSyncFailureReason)
         report.fail(HttpRequestTimeoutException("https://example.invalid/?credential=private", 500))

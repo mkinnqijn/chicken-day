@@ -43,7 +43,7 @@ internal class IosTodoWidgetSnapshot {
     }
 
     @OptIn(ExperimentalForeignApi::class)
-    suspend fun export(todos: List<IosTodo>) = withContext(Dispatchers.IO) {
+    suspend fun export(todos: List<AgendaTodo>) = withContext(Dispatchers.IO) {
         lock.withLock {
             val group = NSBundle.mainBundle.objectForInfoDictionaryKey("ScheduleAppGroup") as? String ?: return@withLock
             val groupPath = NSFileManager.defaultManager

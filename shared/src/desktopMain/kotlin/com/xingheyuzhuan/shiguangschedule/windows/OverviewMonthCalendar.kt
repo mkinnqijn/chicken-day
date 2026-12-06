@@ -37,7 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.xingheyuzhuan.shiguangschedule.agenda.AgendaFrequency
-import com.xingheyuzhuan.shiguangschedule.cloud.DesktopAgendaSnapshot
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaSnapshot
 import kotlinx.coroutines.launch
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
@@ -48,7 +48,7 @@ import kotlin.math.abs
 
 internal val overviewWeekHeight = 39.dp
 
-internal fun overviewMarkedDates(snapshot: DesktopAgendaSnapshot, first: LocalDate, last: LocalDate): Set<LocalDate> {
+internal fun overviewMarkedDates(snapshot: AgendaSnapshot, first: LocalDate, last: LocalDate): Set<LocalDate> {
     val dates = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.toList()
     val active = snapshot.visibleTodos()
     val materialized = snapshot.todos.groupBy { it.seriesId }
@@ -75,7 +75,7 @@ internal fun overviewMarkedDates(snapshot: DesktopAgendaSnapshot, first: LocalDa
 @Composable
 internal fun OverviewMonthCalendar(
     day: LocalDate,
-    snapshot: DesktopAgendaSnapshot,
+    snapshot: AgendaSnapshot,
     expansion: Float,
     setExpansion: (Float) -> Unit,
     select: (LocalDate) -> Unit

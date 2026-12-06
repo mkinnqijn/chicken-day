@@ -42,12 +42,12 @@ internal suspend fun asDataUrl(file: File): String = withContext(Dispatchers.IO)
     "data:image/$type;base64," + Base64.getEncoder().encodeToString(bytes)
 }
 
-internal fun com.nevoit.cresto.data.utils.EventItem.toDraft(groups: List<com.xingheyuzhuan.shiguangschedule.cloud.DesktopAgendaGroup>) =
-    com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodoDraft(
+internal fun com.nevoit.cresto.data.utils.EventItem.toDraft(groups: List<com.xingheyuzhuan.shiguangschedule.cloud.AgendaGroup>) =
+    com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodoDraft(
         title = title, dueDate = date.takeIf { runCatching { java.time.LocalDate.parse(it) }.isSuccess },
         startTime = startTime?.takeIf { runCatching { java.time.LocalTime.parse(it) }.isSuccess },
         endTime = endTime?.takeIf { runCatching { java.time.LocalTime.parse(it) }.isSuccess },
         location = location.orEmpty(), groupId = groups.firstOrNull { it.name == group }?.id,
         reminder = reminderMode?.takeIf { it in setOf("BeforeStart","BeforeDueDate") }?.let {
-            com.xingheyuzhuan.shiguangschedule.cloud.DesktopAgendaReminder(it,reminderOffsetMinutes?.toLong(),reminderDayOffset?.toLong(),reminderTime)
+            com.xingheyuzhuan.shiguangschedule.cloud.AgendaReminder(it,reminderOffsetMinutes?.toLong(),reminderDayOffset?.toLong(),reminderTime)
         })

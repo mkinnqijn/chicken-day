@@ -1,7 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
-import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
-import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoDraft
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodo
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodoDraft
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -12,10 +12,10 @@ class IosAgendaSortTest {
         val first = todo(2, due = "2026-12-02", flag = 1)
         val second = todo(3, due = "2026-12-03", flag = 7)
         val rows = listOf(unscheduled, first, second)
-        assertEquals(listOf(2L, 3L, 1L), sortAgendaRows(rows, AgendaSort.Due, false).map(IosTodo::id))
-        assertEquals(listOf(3L, 2L, 1L), sortAgendaRows(rows, AgendaSort.Due, true).map(IosTodo::id))
-        assertEquals(listOf(3L, 2L, 1L), sortAgendaRows(rows, AgendaSort.Flag, false).map(IosTodo::id))
-        assertEquals(listOf(2L, 3L, 1L), sortAgendaRows(rows, AgendaSort.Flag, true).map(IosTodo::id))
+        assertEquals(listOf(2L, 3L, 1L), sortAgendaRows(rows, AgendaSort.Due, false).map(AgendaTodo::id))
+        assertEquals(listOf(3L, 2L, 1L), sortAgendaRows(rows, AgendaSort.Due, true).map(AgendaTodo::id))
+        assertEquals(listOf(3L, 2L, 1L), sortAgendaRows(rows, AgendaSort.Flag, false).map(AgendaTodo::id))
+        assertEquals(listOf(2L, 3L, 1L), sortAgendaRows(rows, AgendaSort.Flag, true).map(AgendaTodo::id))
     }
 
     @Test
@@ -27,13 +27,13 @@ class IosAgendaSortTest {
             todo(4, pinned = true, completed = "2026-12-01T09:00"),
             todo(5, pinned = true)
         )
-        assertEquals(listOf(5L, 4L, 3L, 2L, 1L), sortAgendaRows(rows, AgendaSort.Created, true).map(IosTodo::id))
+        assertEquals(listOf(5L, 4L, 3L, 2L, 1L), sortAgendaRows(rows, AgendaSort.Created, true).map(AgendaTodo::id))
     }
 
     private fun todo(id: Long, due: String? = null, flag: Long = 0, pinned: Boolean = false, completed: String? = null) =
-        IosTodo(
+        AgendaTodo(
             id = id,
-            draft = IosTodoDraft(title = "待办 $id", dueDate = due, flag = flag, pinned = pinned),
+            draft = AgendaTodoDraft(title = "待办 $id", dueDate = due, flag = flag, pinned = pinned),
             completed = completed != null, createdAt = "2026-12-01T08:00", completedAt = completed,
             deleted = false, group = null, children = emptyList(), ruleId = null, seriesId = null, occurrenceDate = null
         )

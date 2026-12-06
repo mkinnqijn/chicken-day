@@ -1,7 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.cloud
 
 // Local schema follows the columns and constraints used by the Android v32 store.
-internal val desktopTodoSchema = listOf(
+internal val agendaTodoSchema = listOf(
     """CREATE TABLE IF NOT EXISTS `todo_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `dueDate` TEXT, `endDate` TEXT, `creationDateTime` TEXT NOT NULL, `isCompleted` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL DEFAULT 0, `flag` INTEGER NOT NULL, `groupId` INTEGER, `completedDateTime` TEXT, `deletedAt` TEXT, `notes` TEXT NOT NULL, `location` TEXT NOT NULL, `startTime` TEXT, `endTime` TEXT, `reminderMode` TEXT, `reminderOffsetMinutes` INTEGER, `reminderDayOffset` INTEGER, `reminderTime` TEXT, `reminderPersistent` INTEGER NOT NULL, `reminderStrong` INTEGER NOT NULL, `calendarEventId` INTEGER, `calendarSyncedAt` TEXT, `repeatRuleId` TEXT, `seriesId` TEXT, `occurrenceDate` TEXT, `generatedFromTodoId` INTEGER, `occurrenceEditedAt` TEXT)""",
     """CREATE INDEX IF NOT EXISTS `index_todo_items_isCompleted_completedDateTime` ON `todo_items` (`isCompleted`, `completedDateTime`)""",
     """CREATE INDEX IF NOT EXISTS `index_todo_items_dueDate` ON `todo_items` (`dueDate`)""",

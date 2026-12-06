@@ -36,7 +36,7 @@ internal data class Reminder(val target: String, val title: String, val detail: 
 
 internal object Reminders {
     val error = MutableStateFlow("")
-    fun todoTime(todo: DesktopTodo, zone: ZoneId): Instant? = runCatching {
+    fun todoTime(todo: AgendaTodo, zone: ZoneId): Instant? = runCatching {
         val reminder = todo.draft.reminder ?: return null
         val start = LocalDate.parse(todo.dueDate ?: return null)
         when(reminder.mode) {
@@ -47,11 +47,11 @@ internal object Reminders {
             else -> null
         }
     }.getOrNull()
-    fun wanted(todos: List<DesktopTodo>, courses: List<WidgetCourse>, settings: AppSettingsModel,
+    fun wanted(todos: List<AgendaTodo>, courses: List<WidgetCourse>, settings: AppSettingsModel,
         now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): List<Reminder> {
         if (WindowsPrefs.getBoolean("paused", false)) return emptyList()
         val rows = mutableListOf<Reminder>()
-        fun add(target: String, title: String, body: String, at: Instant?, options: DesktopAgendaReminder? = null) {
+        fun add(target: String, title: String, body: String, at: Instant?, options: AgendaReminder? = null) {
             val snooze = WindowsPrefs.get("snooze.$target","").toLongOrNull()?.let(Instant::ofEpochSecond)
             val effective = snooze?.takeIf { it > now } ?: at ?: return
             if (effective > now) rows += Reminder(target,title,body,effective,options?.persistent == true,options?.strong == true)

@@ -5,12 +5,13 @@ import com.xingheyuzhuan.shiguangschedule.agenda.AgendaRecurrence
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 
-internal data class DesktopAgendaSnapshot(
-    val todos: List<DesktopTodo> = emptyList(),
-    val groups: List<DesktopAgendaGroup> = emptyList()
+internal data class AgendaSnapshot(
+    val todos: List<AgendaTodo> = emptyList(),
+    val groups: List<AgendaGroup> = emptyList(),
+    val loaded: Boolean = false
 ) {
-    fun visibleTodos(): List<DesktopTodo> {
-        val active = todos.filterNot(DesktopTodo::deleted)
+    fun visibleTodos(): List<AgendaTodo> {
+        val active = todos.filterNot(AgendaTodo::deleted)
         val earliest = active.asSequence().filter {
             !it.completed && it.seriesId != null && it.occurrenceDate != null &&
                 it.rule?.let { rule -> rule.frequency == AgendaFrequency.Daily && rule.createsNextOnCompletion } == true
@@ -24,20 +25,21 @@ internal data class DesktopAgendaSnapshot(
     }
 }
 
-internal data class DesktopAgendaGroup(val id: Long, val name: String, val color: Long, val sortOrder: Long)
+internal data class AgendaGroup(val id: Long, val name: String, val color: Long, val sortOrder: Long)
 
-internal data class DesktopTodo(
+internal data class AgendaTodo(
     val id: Long,
-    val draft: DesktopTodoDraft,
+    val draft: AgendaTodoDraft,
     val completed: Boolean,
     val createdAt: String,
     val completedAt: String?,
     val deleted: Boolean,
     val group: String?,
-    val children: List<DesktopSubTodo>,
+    val children: List<AgendaSubTodo>,
     val ruleId: String?,
     val seriesId: String?,
-    val occurrenceDate: String?
+    val occurrenceDate: String?,
+    val deletedAt: String? = null
 ) {
     val title get() = draft.title
     val dueDate get() = draft.dueDate
@@ -51,11 +53,11 @@ internal data class DesktopTodo(
     fun covers(date: String): Boolean = dueDate?.let { date in it..(endDate ?: it) } == true
 }
 
-internal data class DesktopSubTodo(val id: Long, val description: String, val completed: Boolean)
+internal data class AgendaSubTodo(val id: Long, val description: String, val completed: Boolean)
 
-internal enum class DesktopRepeatScope { OnlyThis, EntireSeries }
+internal enum class AgendaRepeatEditScope { OnlyThis, EntireSeries }
 
-internal data class DesktopTodoDraft(
+internal data class AgendaTodoDraft(
     val title: String = "",
     val dueDate: String? = null,
     val endDate: String? = null,
@@ -67,10 +69,10 @@ internal data class DesktopTodoDraft(
     val flag: Long = 0,
     val groupId: Long? = null,
     val rule: AgendaRecurrence? = null,
-    val reminder: DesktopAgendaReminder? = null
+    val reminder: AgendaReminder? = null
 )
 
-internal data class DesktopAgendaReminder(
+internal data class AgendaReminder(
     val mode: String,
     val offsetMinutes: Long? = null,
     val dayOffset: Long? = null,

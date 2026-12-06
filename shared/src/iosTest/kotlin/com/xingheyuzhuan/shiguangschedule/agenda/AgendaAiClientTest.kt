@@ -1,6 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
-import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaGroup
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaGroup
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -32,7 +32,7 @@ class AgendaAiClientTest {
         })
         try {
             val ai = AgendaAiClient(http)
-            val groups = listOf(IosAgendaGroup(7, "学习", 0, 0))
+            val groups = listOf(AgendaGroup(7, "学习", 0, 0))
             val vision = ai.extract(settings, "synthetic-test-key", null, image, now, groups)
             val text = ai.extract(settings, "synthetic-test-key", "整理课程材料", null, now, groups)
             val model = vision.single()

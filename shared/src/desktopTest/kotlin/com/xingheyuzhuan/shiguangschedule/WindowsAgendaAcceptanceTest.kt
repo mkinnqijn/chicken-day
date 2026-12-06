@@ -68,9 +68,9 @@ class WindowsAgendaAcceptanceTest {
         val store = temporaryStore()
         val base = kotlinx.datetime.LocalDate.parse("2027-01-15")
         val repeat = AgendaRecurrence(AgendaFrequency.Daily, base)
-        val id = runBlocking { store.save(null, DesktopTodoDraft("CI 系列", base.toString(), rule = repeat)) }
+        val id = runBlocking { store.save(null, AgendaTodoDraft("CI 系列", base.toString(), rule = repeat)) }
         val original = store.snapshot.value.todos.single()
-        var result: Pair<DesktopTodoDraft, DesktopRepeatScope>? = null
+        var result: Pair<AgendaTodoDraft, AgendaRepeatEditScope>? = null
         runSkikoComposeUiTest(size = Size(500f, 450f)) {
             setContent {
                 ShiguangScheduleTheme(desktopChickenDayColors(false, 0xffff8a30L), false) {
@@ -100,7 +100,7 @@ class WindowsAgendaAcceptanceTest {
             onNodeWithText("只改这次").performClick()
         }
         val (draft, scope) = requireNotNull(result)
-        assertEquals(DesktopRepeatScope.OnlyThis, scope)
+        assertEquals(AgendaRepeatEditScope.OnlyThis, scope)
         runBlocking { store.save(id, draft, repeatScope = scope) }
         val row = store.snapshot.value.todos.single { it.id == id }
         val untouched = store.snapshot.value.todos.single { it.id != id }
@@ -126,31 +126,31 @@ class WindowsAgendaAcceptanceTest {
         assertEquals(base.toString(), imported.snapshot.value.todos.single { it.rule == null }.occurrenceDate)
         runBlocking {
             val other = store.snapshot.value.todos.single { it.id != id }
-            store.save(other.id, other.draft.copy(title = "改整个系列"), repeatScope = DesktopRepeatScope.EntireSeries)
+            store.save(other.id, other.draft.copy(title = "改整个系列"), repeatScope = AgendaRepeatEditScope.EntireSeries)
         }
         assertEquals("CI 系列", store.snapshot.value.todos.single { it.id == id }.title)
     }
 
     @Test fun rangeRemindersUseTheDeadlineWithoutMovingTheStartReminder() {
-        fun reminder(config: DesktopAgendaReminder, end: String? = "2026-12-07"): Instant? {
-            val draft = DesktopTodoDraft("CI 提醒", "2026-12-05", endDate = end, startTime = "08:30",
+        fun reminder(config: AgendaReminder, end: String? = "2026-12-07"): Instant? {
+            val draft = AgendaTodoDraft("CI 提醒", "2026-12-05", endDate = end, startTime = "08:30",
                 reminder = config)
-            val row = DesktopTodo(1, draft, false, "", null, false, null, emptyList(), null, null, null)
+            val row = AgendaTodo(1, draft, false, "", null, false, null, emptyList(), null, null, null)
             return Reminders.todoTime(row, ZoneOffset.UTC)
         }
-        val due = DesktopAgendaReminder("BeforeDueDate", dayOffset = 0, time = "09:00")
+        val due = AgendaReminder("BeforeDueDate", dayOffset = 0, time = "09:00")
         assertEquals(Instant.parse("2026-12-07T09:00:00Z"), reminder(due))
         assertEquals(Instant.parse("2026-12-07T08:00:00Z"), reminder(due.copy(time = null, dayOffset = null)))
         assertEquals(Instant.parse("2026-12-06T09:00:00Z"), reminder(due.copy(dayOffset = 1)))
         assertEquals(Instant.parse("2026-12-05T09:00:00Z"), reminder(due, end = null))
         assertEquals(Instant.parse("2026-12-05T08:20:00Z"),
-            reminder(DesktopAgendaReminder("BeforeStart", offsetMinutes = 10)))
+            reminder(AgendaReminder("BeforeStart", offsetMinutes = 10)))
     }
 
     @Test fun calendarFileIsAvailableWithoutAnAssociatedCalendarApplication() {
         val dir = Files.createTempDirectory("chicken-ics-acceptance")
         val exporter = DesktopAgendaCalendarExporter(dir) { throw UnsupportedOperationException("No ICS handler") }
-        val row = DesktopTodo(1, DesktopTodoDraft("跨日", "2026-12-05", "2026-12-07",
+        val row = AgendaTodo(1, AgendaTodoDraft("跨日", "2026-12-05", "2026-12-07",
             startTime = "08:30", location = "CI 教室"), false, "", null, false, null, emptyList(), null, null, null)
         try {
             val export = assertNotNull(exporter.send(listOf(row)))
@@ -259,7 +259,7 @@ class WindowsAgendaAcceptanceTest {
         val day = LocalDate.now()
         val title = "CI 小组件点击"
         val id = runBlocking {
-            store.save(null, DesktopTodoDraft(title, day.minusDays(1).toString(), day.plusDays(1).toString(),
+            store.save(null, AgendaTodoDraft(title, day.minusDays(1).toString(), day.plusDays(1).toString(),
                 startTime = "08:30", endTime = "12:40", location = "CI 地点"))
         }
         val oldMode = WindowsPrefs.value("widget.mode")
@@ -304,7 +304,7 @@ class WindowsAgendaAcceptanceTest {
                 waitUntilAtLeastOneExists(hideSelector, 15_000)
                 onNodeWithText(title).performMouseInput { click(center) }
                 assertEquals("t-$id", opened)
-                runBlocking { store.save(null, DesktopTodoDraft("CI 过期待办", day.minusDays(1).toString())) }
+                runBlocking { store.save(null, AgendaTodoDraft("CI 过期待办", day.minusDays(1).toString())) }
                 waitUntilAtLeastOneExists(hasText("CI 过期待办"), 15_000)
                 assertTrue(onNodeWithText("已逾期").fetchSemanticsNode().boundsInRoot.top <
                     onNodeWithText("今天").fetchSemanticsNode().boundsInRoot.top)

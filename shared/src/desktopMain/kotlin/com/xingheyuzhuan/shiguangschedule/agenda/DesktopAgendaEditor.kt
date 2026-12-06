@@ -51,11 +51,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.xingheyuzhuan.shiguangschedule.cloud.DesktopAgendaGroup
-import com.xingheyuzhuan.shiguangschedule.cloud.DesktopAgendaReminder
-import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodo
-import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodoDraft
-import com.xingheyuzhuan.shiguangschedule.cloud.DesktopRepeatScope
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaGroup
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaReminder
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodo
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodoDraft
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaRepeatEditScope
 import com.xingheyuzhuan.shiguangschedule.windows.MonthPanel
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaInts
@@ -68,9 +68,9 @@ import shiguangschedule.shared.generated.resources.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DesktopAgendaEditor(
-    item: DesktopTodo?,
-    initial: DesktopTodoDraft,
-    groups: List<DesktopAgendaGroup>,
+    item: AgendaTodo?,
+    initial: AgendaTodoDraft,
+    groups: List<AgendaGroup>,
     today: LocalDate,
     prefilledChildren: List<String> = emptyList(),
     onDismiss: () -> Unit,
@@ -86,7 +86,7 @@ internal fun DesktopAgendaEditor(
     extractionNotice: String? = null,
     onReadImageLocally: (() -> Unit)? = null,
     onDraftFromLocalText: ((String) -> Unit)? = null,
-    onSave: (DesktopTodoDraft, Map<Long?, List<String>>, DesktopRepeatScope) -> Unit
+    onSave: (AgendaTodoDraft, Map<Long?, List<String>>, AgendaRepeatEditScope) -> Unit
 ) {
     var draft by remember(initial) { mutableStateOf(initial) }
     var frequency by remember(initial) { mutableStateOf(initial.rule?.frequency) }
@@ -154,10 +154,10 @@ internal fun DesktopAgendaEditor(
             months.agendaInts(1..12).takeIf { selected == AgendaFrequency.Yearly }.orEmpty(), ruleEnd, count,
             initial.rule?.createsNextOnCompletion ?: true)
     }
-    fun save(scope: DesktopRepeatScope) {
+    fun save(scope: AgendaRepeatEditScope) {
         if (canSave) {
             val reminder = reminderMode?.let {
-                DesktopAgendaReminder(it, offset.takeIf { _ -> it == "BeforeStart" },
+                AgendaReminder(it, offset.takeIf { _ -> it == "BeforeStart" },
                     offset.takeIf { _ -> it == "BeforeDueDate" },
                     reminderClock?.toString().takeIf { _ -> it == "BeforeDueDate" },
                     persistent = persistent, strong = strong)
@@ -170,7 +170,7 @@ internal fun DesktopAgendaEditor(
     }
     fun confirmSave() {
         if (!canSave) return
-        if (item?.draft?.rule != null) chooseScope = true else save(DesktopRepeatScope.OnlyThis)
+        if (item?.draft?.rule != null) chooseScope = true else save(AgendaRepeatEditScope.OnlyThis)
     }
     val titleFocus = remember { FocusRequester() }
     var textToExtract by remember { mutableStateOf("") }
@@ -415,10 +415,10 @@ internal fun DesktopAgendaEditor(
         text = { Text(if (repeat == initial.rule || repeat == null)
             "请选择本次改动的范围。" else "更改重复规则需要应用到整个系列。") },
         confirmButton = {
-            TextButton({ chooseScope = false; save(DesktopRepeatScope.EntireSeries) }) { Text("改整个系列") }
+            TextButton({ chooseScope = false; save(AgendaRepeatEditScope.EntireSeries) }) { Text("改整个系列") }
         },
         dismissButton = {
-            TextButton({ chooseScope = false; save(DesktopRepeatScope.OnlyThis) },
+            TextButton({ chooseScope = false; save(AgendaRepeatEditScope.OnlyThis) },
                 enabled = repeat == initial.rule || repeat == null) { Text("只改这次") }
         }
     )

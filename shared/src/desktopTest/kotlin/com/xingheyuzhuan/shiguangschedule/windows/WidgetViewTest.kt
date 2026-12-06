@@ -1,8 +1,8 @@
 package com.xingheyuzhuan.shiguangschedule.windows
 
 import com.xingheyuzhuan.shiguangschedule.data.db.widget.WidgetCourse
-import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodo
-import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodoDraft
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodo
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodoDraft
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.test.*
@@ -25,8 +25,8 @@ class WidgetViewTest {
 
     @Test fun deadlinesAndThreeMinuteUndoMatchTheMobileWidget() {
         val day = LocalDate.of(2026, 12, 2)
-        fun task(id: Long, start: String?, done: String? = null) = DesktopTodo(id,
-            DesktopTodoDraft("事项 $id", day.toString(), startTime=start),
+        fun task(id: Long, start: String?, done: String? = null) = AgendaTodo(id,
+            AgendaTodoDraft("事项 $id", day.toString(), startTime=start),
             done != null, day.toString(), done, false, null, emptyList(), null, null, null)
         val tasks = listOf(task(1,"08:00"), task(2,null), task(3,"10:00", "2026-12-02T08:59"),
             task(4,"10:00","2026-12-02T08:57"))
@@ -40,10 +40,10 @@ class WidgetViewTest {
     @Test fun rangeMetadataAndDeadlineBoundariesAreIdenticalOnTheFirstAndLastDay() {
         val start = LocalDate.of(2026, 12, 5)
         val end = start.plusDays(2)
-        val timed = DesktopTodo(1, DesktopTodoDraft("跨日", start.toString(), end.toString(),
+        val timed = AgendaTodo(1, AgendaTodoDraft("跨日", start.toString(), end.toString(),
             "08:30", "12:40", " 教室 "), false, start.toString(), null, false, null, emptyList(), null, null, null)
         val allDay = timed.copy(id = 2, draft = timed.draft.copy(title = "全天", startTime = null, endTime = null))
-        fun sections(date: LocalDate, time: LocalTime, rows: List<DesktopTodo> = listOf(timed, allDay)) =
+        fun sections(date: LocalDate, time: LocalTime, rows: List<AgendaTodo> = listOf(timed, allDay)) =
             widgetSections(WidgetMode.Tasks, date, time, emptyList(), rows, WidgetPreferences(true, 3))
         val before = sections(start.minusDays(1), LocalTime.NOON)
         assertEquals(listOf("今天", "明天 12/5"), before.map { it.first })

@@ -24,7 +24,7 @@ internal enum class WidgetMode(val title:String) {
     Agenda("今日安排"), Tiny("下一节课"), Compact("紧凑课表"), Vertical("课程列表"), TwoDays("今明两天"), Tasks("待办列表")
 }
 
-internal fun DesktopTodo.widgetCompletionToken(): String? =
+internal fun AgendaTodo.widgetCompletionToken(): String? =
     completedAt?.takeIf { completed }?.let { "$id:$it" }
 
 private const val widgetUndoMinutes = 3L
@@ -33,24 +33,24 @@ private val widgetDate = DateTimeFormatter.ofPattern("M/d")
 
 internal data class WidgetTaskMetadata(val range: String?, val time: String?, val location: String?)
 
-private fun DesktopTodo.completionTime(): LocalDateTime? =
+private fun AgendaTodo.completionTime(): LocalDateTime? =
     completedAt?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
 
-private fun DesktopTodo.completedWithinWidgetWindow(now: LocalDateTime): Boolean =
+private fun AgendaTodo.completedWithinWidgetWindow(now: LocalDateTime): Boolean =
     completionTime()?.let { it <= now && it > now.minusMinutes(widgetUndoMinutes) } == true
 
 private fun String?.widgetDate() = this?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
 private fun String?.widgetTime() = this?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
 
-private fun DesktopTodo.scheduleEnd(): LocalDate? = endDate.widgetDate() ?: dueDate.widgetDate()
+private fun AgendaTodo.scheduleEnd(): LocalDate? = endDate.widgetDate() ?: dueDate.widgetDate()
 
-private fun DesktopTodo.deadlineClock(): LocalTime? = endTime.widgetTime() ?: startTime.widgetTime()
+private fun AgendaTodo.deadlineClock(): LocalTime? = endTime.widgetTime() ?: startTime.widgetTime()
 
-private fun DesktopTodo.isWidgetExpired(day: LocalDate, time: LocalTime): Boolean =
+private fun AgendaTodo.isWidgetExpired(day: LocalDate, time: LocalTime): Boolean =
     scheduleEnd()?.let { end -> end < day || (end == day && deadlineClock()?.let { time > it } == true) } == true
 
-private fun DesktopTodo.widgetGroupDate(day: LocalDate): LocalDate =
+private fun AgendaTodo.widgetGroupDate(day: LocalDate): LocalDate =
     if (covers(day.toString())) day else LocalDate.parse(dueDate)
 
 private fun widgetDayLabel(date: LocalDate, today: LocalDate): String = when (date) {
@@ -61,7 +61,7 @@ private fun widgetDayLabel(date: LocalDate, today: LocalDate): String = when (da
 }
 
 internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses:List<WidgetCourse>,
-    tasks:List<DesktopTodo>,options:WidgetPreferences, hidden: Set<String> = emptySet()):List<Pair<String,List<DayRow>>> {
+    tasks:List<AgendaTodo>,options:WidgetPreferences, hidden: Set<String> = emptySet()):List<Pair<String,List<DayRow>>> {
     val key=day.toString()
     val tomorrow=day.plusDays(1).toString()
     val active=courses.filterNot {it.isSkipped}.sortedBy {it.startTime}
@@ -72,7 +72,7 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
         val name=if(mode in setOf(WidgetMode.Tiny,WidgetMode.Compact)) c.widgetShortName?.takeIf(String::isNotBlank) ?: formatCourseNameForDisplay(c.name) else c.name
         return DayRow("c-"+c.id.removeSuffix("-"+c.date),name,c.startTime,listOf(c.position,c.teacher).filter(String::isNotBlank).joinToString(" · "))
     }
-    fun task(todo: DesktopTodo): DayRow {
+    fun task(todo: AgendaTodo): DayRow {
         val time = todo.startTime.widgetTime()?.format(widgetClock)?.let { start ->
             todo.endTime.widgetTime()?.let { "$start - ${it.format(widgetClock)}" } ?: start
         }
@@ -85,7 +85,7 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
         todo.dueDate.widgetDate() != null && !todo.deleted &&
             (!todo.completed || (todo.completedWithinWidgetWindow(now) && todo.widgetCompletionToken() !in hidden))
     }
-    val chronological = compareBy<DesktopTodo> { it.widgetGroupDate(day) }.thenBy { it.startTime }
+    val chronological = compareBy<AgendaTodo> { it.widgetGroupDate(day) }.thenBy { it.startTime }
         .thenBy { it.createdAt }.thenBy { it.id }
     val emptyLabel=if(today.isEmpty()) "今日无课" else "今日课程已结束"
     return when(mode) {
@@ -97,7 +97,7 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
         WidgetMode.Tasks,WidgetMode.Agenda -> buildList {
             if (options.showOverdue) {
                 val late = visible.filter { it.isWidgetExpired(day, time) }
-                    .sortedWith(compareByDescending<DesktopTodo> {
+                    .sortedWith(compareByDescending<AgendaTodo> {
                         val date = requireNotNull(it.scheduleEnd())
                         it.deadlineClock()?.let(date::atTime) ?: date.plusDays(1).atStartOfDay()
                     }.thenByDescending { it.createdAt }.thenByDescending { it.id })
@@ -175,7 +175,7 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
                         todo.widgetCompletionToken()?.let { token ->
                             val now = LocalDateTime.now()
                             val live = todos.visibleTodos().filter { it.completedWithinWidgetWindow(now) }
-                                .mapNotNull(DesktopTodo::widgetCompletionToken).toSet()
+                                .mapNotNull(AgendaTodo::widgetCompletionToken).toSet()
                             if (token in live) {
                                 WindowsPrefs.put("widget.hidden-completions", ((hidden intersect live) + token).joinToString("\n"))
                             }

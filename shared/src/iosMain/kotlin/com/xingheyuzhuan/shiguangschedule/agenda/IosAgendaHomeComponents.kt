@@ -62,8 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaGroup
-import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaGroup
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodo
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import org.jetbrains.compose.resources.DrawableResource
@@ -82,7 +82,7 @@ internal enum class AgendaSort(val label: StringResource, val icon: DrawableReso
     Title(Res.string.ios_agenda_enter_title, Res.drawable.agenda_character)
 }
 
-internal fun sortAgendaRows(rows: List<IosTodo>, option: AgendaSort, descending: Boolean): List<IosTodo> {
+internal fun sortAgendaRows(rows: List<AgendaTodo>, option: AgendaSort, descending: Boolean): List<AgendaTodo> {
     fun <T : Comparable<T>> ordered(a: T, b: T) = if (descending) b.compareTo(a) else a.compareTo(b)
     return rows.sortedWith { a, b ->
         if (a.draft.pinned != b.draft.pinned) return@sortedWith b.draft.pinned.compareTo(a.draft.pinned)
@@ -222,7 +222,7 @@ internal fun AgendaMenuRow(label: String, icon: DrawableResource, selected: Bool
 
 @Composable
 internal fun AgendaGroupBar(
-    groups: List<IosAgendaGroup>,
+    groups: List<AgendaGroup>,
     currentFilter: Long?,
     onFilter: (Long?) -> Unit,
     onFolders: () -> Unit
@@ -297,7 +297,7 @@ internal fun AgendaSectionHeader(title: String, expanded: Boolean = true, toggle
 
 @Composable
 internal fun AgendaHomeCard(
-    item: IosTodo,
+    item: AgendaTodo,
     selected: Boolean?,
     today: LocalDate,
     now: LocalTime,
@@ -393,7 +393,7 @@ internal enum class AgendaDateKind { Normal, Today, Overdue }
 internal data class AgendaDateLabel(val label: String, val kind: AgendaDateKind)
 
 @Composable
-internal fun agendaDateLabel(item: IosTodo, today: LocalDate, now: LocalTime, markToday: Boolean, markOverdue: Boolean): AgendaDateLabel? {
+internal fun agendaDateLabel(item: AgendaTodo, today: LocalDate, now: LocalTime, markToday: Boolean, markOverdue: Boolean): AgendaDateLabel? {
     val start = item.dueDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
     val end = item.endDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeIf { it > start } ?: start
     fun dateText(date: LocalDate): String {

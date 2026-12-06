@@ -1,6 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
-import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodo
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
 import com.xingheyuzhuan.shiguangschedule.service.iosNotificationQueueLock
 import kotlinx.coroutines.sync.withLock
@@ -29,7 +29,7 @@ import kotlin.time.Duration.Companion.minutes
 internal class IosAgendaNotifications {
     private val center = UNUserNotificationCenter.currentNotificationCenter()
 
-    suspend fun refresh(rows: List<IosTodo>) = iosNotificationQueueLock.withLock {
+    suspend fun refresh(rows: List<AgendaTodo>) = iosNotificationQueueLock.withLock {
         val pending = pendingRequests()
         val previous = pending.filter { it.identifier.startsWith(agendaReminderPrefix) }
         val settings = notificationSettings()
@@ -63,7 +63,7 @@ internal class IosAgendaNotifications {
         scheduled.forEach { schedule(it, zone, timeSensitive && it in primary) }
     }
 
-    suspend fun snooze(todo: IosTodo) = iosNotificationQueueLock.withLock {
+    suspend fun snooze(todo: AgendaTodo) = iosNotificationQueueLock.withLock {
         if (todo.completed || todo.deleted || todo.draft.reminder == null) return@withLock
         val settings = notificationSettings() ?: return@withLock
         if (settings.authorizationStatus != UNAuthorizationStatusAuthorized &&
@@ -123,10 +123,10 @@ internal class IosAgendaNotifications {
     private fun id(todo: Long) = agendaReminderPrefix + todo
     private fun snoozeId(todo: Long) = id(todo) + "-snooze"
 
-    private data class ScheduledReminder(val todo: IosTodo, val instant: kotlin.time.Instant, val identifier: String)
+    private data class ScheduledReminder(val todo: AgendaTodo, val instant: kotlin.time.Instant, val identifier: String)
 }
 
-internal fun IosTodo.reminderTime(zone: TimeZone) = draft.reminder?.let { reminder ->
+internal fun AgendaTodo.reminderTime(zone: TimeZone) = draft.reminder?.let { reminder ->
     val startDate = dueDate?.agendaDate() ?: return@let null
     when (reminder.mode) {
         "BeforeStart" -> {

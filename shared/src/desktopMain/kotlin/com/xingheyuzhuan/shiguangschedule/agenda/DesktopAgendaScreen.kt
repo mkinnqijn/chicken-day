@@ -72,10 +72,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
-import com.xingheyuzhuan.shiguangschedule.cloud.DesktopAgendaGroup
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaGroup
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopCloudSync
-import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodo
-import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodoDraft
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodo
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodoDraft
 import com.xingheyuzhuan.shiguangschedule.service.requestCourseNotificationPermission
 import com.xingheyuzhuan.shiguangschedule.tool.selectFile
 import com.xingheyuzhuan.shiguangschedule.data.model.ScheduleGridStyle
@@ -113,7 +113,7 @@ import org.koin.compose.viewmodel.koinViewModel
 import kotlin.time.Clock
 import shiguangschedule.shared.generated.resources.*
 
-private data class AgendaEdit(val item: DesktopTodo?, val draft: DesktopTodoDraft, val recognized: EventItem? = null)
+private data class AgendaEdit(val item: AgendaTodo?, val draft: AgendaTodoDraft, val recognized: EventItem? = null)
 
 internal data class DesktopOverviewActions(val onCourse: (String) -> Unit, val onBack: () -> Unit)
 
@@ -137,7 +137,7 @@ internal fun DesktopAgendaScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var editRequest by remember { mutableStateOf<AgendaEdit?>(null) }
-    var askingDelete by remember { mutableStateOf<List<DesktopTodo>>(emptyList()) }
+    var askingDelete by remember { mutableStateOf<List<AgendaTodo>>(emptyList()) }
     var showTrash by rememberSaveable { mutableStateOf(false) }
     var groupId by rememberSaveable { mutableStateOf<Long?>(null) }
     var filterUngrouped by rememberSaveable { mutableStateOf(false) }
@@ -210,7 +210,7 @@ internal fun DesktopAgendaScreen(
         }
     }
     fun change(update: suspend () -> Unit) { scope.launch { changeAndRefresh(update) } }
-    fun sendCalendar(todos: List<DesktopTodo>) {
+    fun sendCalendar(todos: List<AgendaTodo>) {
         scope.launch {
             try {
                 val export = withContext(Dispatchers.IO) { cloud.agendaCalendar.send(todos) }
@@ -229,7 +229,7 @@ internal fun DesktopAgendaScreen(
 
     val visible = remember(data) { data.visibleTodos() }
     val displayed = remember(data, visible, showTrash, groupId, filterUngrouped, overview, day, sort, descending, query, searching) {
-        val rows = if (showTrash) data.todos.filter(DesktopTodo::deleted) else visible
+        val rows = if (showTrash) data.todos.filter(AgendaTodo::deleted) else visible
         val filtered = rows.filter { row ->
             when {
                 showTrash -> true
@@ -263,7 +263,7 @@ internal fun DesktopAgendaScreen(
     val actionBackground = color.onBackground.copy(alpha = if (LocalIsDarkTheme.current) .1f else .05f)
         .compositeOver(color.background)
     fun openNew() {
-        editRequest = AgendaEdit(null, DesktopTodoDraft(
+        editRequest = AgendaEdit(null, AgendaTodoDraft(
             dueDate = if (overview != null) dayKey else today.toString(),
             groupId = groupId.takeIf { overview == null && !filterUngrouped }
         ))
@@ -272,14 +272,14 @@ internal fun DesktopAgendaScreen(
         if (addRequested) {
             showTrash = false
             selected = null
-            editRequest = AgendaEdit(null, DesktopTodoDraft(dueDate = requestedDate ?: today.toString()))
+            editRequest = AgendaEdit(null, AgendaTodoDraft(dueDate = requestedDate ?: today.toString()))
             onAddOpened()
         }
     }
-    fun toggleRow(item: DesktopTodo) {
+    fun toggleRow(item: AgendaTodo) {
         selected = selected.orEmpty().let { if (item.id in it) it - item.id else it + item.id }
     }
-    val homeCard: @Composable (DesktopTodo) -> Unit = { row ->
+    val homeCard: @Composable (AgendaTodo) -> Unit = { row ->
         AgendaHomeCard(
             row, selected?.contains(row.id), today, now.time, overview == null && agendaPrefs.markToday, agendaPrefs.markOverdue,
             openSwipe, { openSwipe = it },
@@ -323,7 +323,7 @@ internal fun DesktopAgendaScreen(
                     AgendaIconButton(Res.drawable.agenda_cross, "退出选择模式", { selected = null }, background = actionBackground)
                     Text("已选 ${selectedRows.size} 项", color = color.onSurface)
                     AgendaIconButton(Res.drawable.agenda_square_dashed, "全选", {
-                        selected = if (selectedRows.size == displayed.size) emptySet() else displayed.map(DesktopTodo::id).toSet()
+                        selected = if (selectedRows.size == displayed.size) emptySet() else displayed.map(AgendaTodo::id).toSet()
                     }, background = actionBackground)
                 }
                 showTrash -> {
@@ -388,7 +388,7 @@ internal fun DesktopAgendaScreen(
                         sendCalendar(selectedRows)
                     }) { Text("生成 ICS") }
                     TextButton(enabled = selectedRows.isNotEmpty(), onClick = {
-                        change { store.duplicate(selectedRows.map(DesktopTodo::id)) }
+                        change { store.duplicate(selectedRows.map(AgendaTodo::id)) }
                         selected = null
                     }) { Text("复制") }
                     TextButton(enabled = selectedRows.size > 1, onClick = { mergeTitle = "" }) { Text("合并") }
@@ -594,7 +594,7 @@ internal fun DesktopAgendaScreen(
             }
         }, confirmButton = {
             TextButton(enabled = title.isNotBlank() && selectedRows.size > 1, onClick = {
-                change { store.merge(selectedRows.map(DesktopTodo::id), title) }
+                change { store.merge(selectedRows.map(AgendaTodo::id), title) }
                 mergeTitle = null
                 selected = null
             }) { Text("合并") }
@@ -604,7 +604,7 @@ internal fun DesktopAgendaScreen(
         val rows = askingDelete
         val repeating = rows.singleOrNull()?.takeIf { !it.deleted && it.seriesId != null }
         AlertDialog(onDismissRequest = { askingDelete = emptyList() },
-            title = { Text(if (rows.all(DesktopTodo::deleted)) "彻底删除待办" else "删除待办") },
+            title = { Text(if (rows.all(AgendaTodo::deleted)) "彻底删除待办" else "删除待办") },
             text = {
                 Column {
                     Text(if (rows.size == 1) rows.single().title else "删除已选择的 ${rows.size} 项待办？")
@@ -622,7 +622,7 @@ internal fun DesktopAgendaScreen(
             }) { Text("删除") } }, dismissButton = { TextButton({ askingDelete = emptyList() }) { Text("取消") } })
     }
     if (editingGroups) AgendaGroupEditor(
-        data.groups, visible, data.todos.count(DesktopTodo::deleted),
+        data.groups, visible, data.todos.count(AgendaTodo::deleted),
         if (filterUngrouped) 0L else groupId, { editingGroups = false },
 
         onFilter = { filter ->
@@ -638,7 +638,7 @@ internal fun DesktopAgendaScreen(
 
 @Composable
 private fun AgendaTaskCard(
-    item: DesktopTodo,
+    item: AgendaTodo,
     selected: Boolean?,
     onOpen: () -> Unit,
     onComplete: (Boolean) -> Unit,
@@ -677,7 +677,7 @@ private fun AgendaTaskCard(
 private sealed interface AgendaTimelineRow {
     val key: String
     val time: String?
-    data class Task(val item: DesktopTodo, val day: String) : AgendaTimelineRow {
+    data class Task(val item: AgendaTodo, val day: String) : AgendaTimelineRow {
         override val key get() = "todo/${item.id}"
         override val time get() = item.startTime.takeIf { item.dueDate == day } ?: item.endTime.takeIf { item.endDate == day }
     }
@@ -691,7 +691,7 @@ private sealed interface AgendaTimelineRow {
 private fun AgendaCalendar(
     selected: LocalDate,
     today: LocalDate,
-    todos: List<DesktopTodo>,
+    todos: List<AgendaTodo>,
     onSelect: (LocalDate) -> Unit,
     onMonthChange: (LocalDate) -> Unit
 ) {
@@ -777,23 +777,23 @@ private fun AgendaCalendar(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AgendaGroupEditor(
-    groups: List<DesktopAgendaGroup>,
-    todos: List<DesktopTodo>,
+    groups: List<AgendaGroup>,
+    todos: List<AgendaTodo>,
     deletedCount: Int,
     currentFilter: Long?,
     dismiss: () -> Unit,
     onFilter: (Long?) -> Unit,
     onTrash: () -> Unit,
-    save: (DesktopAgendaGroup?, String) -> Unit,
+    save: (AgendaGroup?, String) -> Unit,
     delete: (Long) -> Unit,
     move: (Long, Int) -> Unit
 ) {
     val color = MaterialTheme.colorScheme
     var editing by remember { mutableStateOf(false) }
-    var group by remember { mutableStateOf<DesktopAgendaGroup?>(null) }
+    var group by remember { mutableStateOf<AgendaGroup?>(null) }
     var name by remember { mutableStateOf("") }
     var actionsFor by remember { mutableStateOf<Long?>(null) }
-    var deleting by remember { mutableStateOf<DesktopAgendaGroup?>(null) }
+    var deleting by remember { mutableStateOf<AgendaGroup?>(null) }
     var draggingId by remember { mutableStateOf<Long?>(null) }
     var dragDistance by remember { mutableStateOf(0f) }
     val latestGroups by rememberUpdatedState(groups)
@@ -844,7 +844,7 @@ private fun AgendaGroupEditor(
                                 }
                             }.focusable()
                             .pointerInput(entry.id, rowStride) {
-                                var original = emptyList<DesktopAgendaGroup>()
+                                var original = emptyList<AgendaGroup>()
                                 detectDragGestures(
                                     onDragStart = {
                                         original = latestGroups

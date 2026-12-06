@@ -2,7 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.agenda
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
-import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodoDraft
+import com.xingheyuzhuan.shiguangschedule.cloud.AgendaTodoDraft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
@@ -12,7 +12,7 @@ import kotlinx.datetime.plus
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 
-internal fun agendaDraftFromText(input: String, today: LocalDate): DesktopTodoDraft {
+internal fun agendaDraftFromText(input: String, today: LocalDate): AgendaTodoDraft {
     val text = input.trim().take(40_000)
     val dates = explicitDate.findAll(text).mapNotNull { match ->
         runCatching {
@@ -39,7 +39,7 @@ internal fun agendaDraftFromText(input: String, today: LocalDate): DesktopTodoDr
     val endTime = clocks.getOrNull(1)?.takeIf {
         startTime == null || it >= startTime || endDate != null && endDate != due
     }
-    return DesktopTodoDraft(title.take(100), due?.toString(), endDate?.toString(), startTime?.toString().takeIf { due != null },
+    return AgendaTodoDraft(title.take(100), due?.toString(), endDate?.toString(), startTime?.toString().takeIf { due != null },
         endTime?.toString().takeIf { due != null }, notes = text.takeIf { it != title }.orEmpty())
 }
 

@@ -37,9 +37,9 @@ import java.util.Locale
 
 internal data class DayRow(
     val key: String, val title: String, val time: String?, val detail: String,
-    val todo: DesktopTodo? = null, val widgetMetadata: WidgetTaskMetadata? = null
+    val todo: AgendaTodo? = null, val widgetMetadata: WidgetTaskMetadata? = null
 )
-internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<CourseDisplayModel>): List<DayRow> {
+internal fun dayRows(day: String, tasks: List<AgendaTodo>, courses: List<CourseDisplayModel>): List<DayRow> {
     val todos = tasks.filter { it.covers(day) }.map {
         DayRow("t-${it.id}",it.title,it.startTime.takeIf { _ -> it.dueDate == day } ?: it.endTime.takeIf { _ -> (it.endDate ?: it.dueDate) == day },
             listOfNotNull(it.location.takeIf(String::isNotBlank),it.group).joinToString(" · "),it)
@@ -126,7 +126,7 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
 
 @Composable internal fun DayItem(
     row: DayRow, compact: Boolean, open: () -> Unit,
-    hideCompleted: ((DesktopTodo) -> Unit)? = null, complete: (DesktopTodo) -> Unit
+    hideCompleted: ((AgendaTodo) -> Unit)? = null, complete: (AgendaTodo) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth(), color = colors.surface, shape = RoundedCornerShape(12.dp)) {
@@ -186,7 +186,7 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
 }
 
 @Composable
-private fun WidgetCompletion(todo: DesktopTodo, complete: (DesktopTodo) -> Unit) {
+private fun WidgetCompletion(todo: AgendaTodo, complete: (AgendaTodo) -> Unit) {
     Checkbox(todo.completed, { complete(todo) }, modifier = Modifier.semantics {
         contentDescription = if (todo.completed) "撤销完成" else "完成待办"
     })
