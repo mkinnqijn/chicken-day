@@ -1,0 +1,178 @@
+name: Chicken Day Android and Windows packages
+
+on:
+  push:
+    branches: [build/android-windows-review-device]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e1ea792a878651f02c8cf7e42592bb5276bebf36
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Download the previous persistent-signing reference
+        uses: actions/download-artifact@v4
+        with:
+          name: android-upgradeable-apks
+          run-id: 47629819766
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-android
+      - name: Build latest Android APKs
+        env:
+          CHICKEN_SUPABASE_URL: ${{ vars.CHICKEN_SUPABASE_URL }}
+          CHICKEN_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CHICKEN_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${ANDROID_USER_HOME:-$HOME/.android}"
+          if [[ ! -f "${ANDROID_USER_HOME:-$HOME/.android}/debug.keystore" ]]; then
+            keytool -genkeypair -keystore "${ANDROID_USER_HOME:-$HOME/.android}/debug.keystore" \
+            -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
+          fi
+          bash .github/scripts/validate-supabase-config.sh
+          ./gradlew :androidApp:assembleDebug --console=plain
+      - name: Sign with the existing persistent key
+        id: sign
+        env:
+          UPLOAD_KEYSTORE_B64: ${{ secrets.CHICKEN_ANDROID_TEST_KEYSTORE_B64 }}
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.CHICKEN_ANDROID_TEST_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$UPLOAD_KEYSTORE_B64" || -z "$UPLOAD_KEYSTORE_PASSWORD" ]]; then
+            echo '::error::Existing persistent Android signing secrets unavailable. Refusing temporary signing.'
+            exit 1
+          fi
+          bash .github/scripts/prepare-android-download.sh
+      - name: Verify Android upgrade compatibility with CI 74
+        env:
+          APK_GLOB: ${{ steps.sign.outputs.apk_glob }}
+        run: |
+          set -euo pipefail
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          cert() { "$signer" verify --print-certs "$1" | awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print tolower($NF) }'; }
+          pkg() { "$aapt" dump badging "$1" | sed -n "s/^package: name='\([^']*\)' .*/\1/p"; }
+          ver() { "$aapt" dump badging "$1" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p"; }
+          old="$(find "$RUNNER_TEMP/previous-android" -type f -name '*arm64-v8a*.apk' -print -quit)"
+          new="$(find "${APK_GLOB%/*}" -maxdepth 1 -type f -name '*arm64-v8a*.apk' -print -quit)"
+          test -f "$old"
+          test -f "$new"
+          fingerprint="$(cert "$old")"
+          old_package="$(pkg "$old")"
+          old_version="$(ver "$old")"
+          new_version="$(ver "$new")"
+          [[ "$fingerprint" =~ ^[a-f0-9]{64}$ && -n "$old_package" ]]
+          [[ "$old_version" =~ ^[0-9]+$ && "$new_version" =~ ^[0-9]+$ ]]
+          while IFS= read -r -d '' apk; do
+            [[ "$(cert "$apk")" == "$fingerprint" && "$(pkg "$apk")" == "$old_package" ]]
+            [[ "$(ver "$apk")" == "$new_version" ]]
+          done < <(find "${APK_GLOB%/*}" -maxdepth 1 -type f -name '*.apk' -print0)
+          (( new_version >= old_version ))
+          {
+            printf 'Source commit: %s\n' "$(git rev-parse HEAD)"
+            printf 'Package: %s\nVersion code: %s (CI 74: %s)\n' "$old_package" "$new_version" "$old_version"
+            printf 'Verified same persistent signer as CI 74: %s\n' "$fingerprint"
+            (cd "${APK_GLOB%/*}" && sha256sum -- *.apk)
+          } | tee "${APK_GLOB%/*}/BUILD-VERIFICATION.txt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-upgradeable-apks
+          path: |
+            ${{ steps.sign.outputs.apk_glob }}
+            ${{ runner.temp }}/chicken-android-upgradeable.*/BUILD-VERIFICATION.txt
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e1ea792a878651f02c8cf7e42592bb5276bebf36
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK for Gradle project configuration
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Find Windows packaging tools
+        run: |
+          $wix = Get-ChildItem "${env:ProgramFiles(x86)}" -Directory -Filter 'WiX Toolset v3*' |
+            Where-Object { Test-Path (Join-Path $_.FullName 'bin/candle.exe') } | Select-Object -First 1
+          if (!$wix) {
+            choco install wixtoolset --version=3.14.1 --yes --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          if (!$wix) {
+            $wix = Get-ChildItem "${env:ProgramFiles(x86)}" -Directory -Filter 'WiX Toolset v3*' |
+              Where-Object { Test-Path (Join-Path $_.FullName 'bin/candle.exe') } | Select-Object -First 1
+          }
+          if ($wix) { "WIX_PATH=$(Join-Path $wix.FullName 'bin')" >> $env:GITHUB_ENV }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          if (!(Test-Path $iscc)) { throw 'Inno Setup compiler was not found' }
+          "CHICKEN_ISCC=$iscc" >> $env:GITHUB_ENV
+      - name: Build latest Windows installer and portable package
+        run: |
+          .\gradlew.bat :desktopApp:createDistributable --console=plain
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\desktopApp\packaging\package.ps1 -UseBuiltImage -Iscc $env:CHICKEN_ISCC
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Verify Windows package files and report signatures
+        run: |
+          $zipPath = (Resolve-Path 'dist/windows/*-portable.zip').Path
+          $exe = @(Get-ChildItem -LiteralPath 'dist/windows' -File -Filter '*.exe')
+          if (!$exe.Count) { throw 'Windows installer missing' }
+          $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            foreach ($entry in 'ChickenDay/ChickenDay.exe', 'ChickenDay/ChickenDay-Register.exe', 'ChickenDay/runtime/bin/java.dll') {
+              if (!$archive.GetEntry($entry)) { throw "Portable package missing $entry" }
+            }
+          } finally { $archive.Dispose() }
+          $metadata = @("Source commit: $(git rev-parse HEAD)")
+          foreach ($install in $exe) { $metadata += "$($install.Name) Authenticode: $((Get-AuthenticodeSignature -FilePath $install.FullName).Status)" }
+          $app = 'desktopApp/build/compose/binaries/main/app/ChickenDay/ChickenDay.exe'
+          if (!(Test-Path $app)) { throw 'Packaged application executable missing' }
+          $metadata += "ChickenDay.exe Authenticode: $((Get-AuthenticodeSignature -FilePath $app).Status)"
+          $metadata += @(Get-FileHash -Algorithm SHA256 -Path (@($exe.FullName) + @($zipPath)) | ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)" })
+          $metadata | Tee-Object -FilePath 'dist/windows/BUILD-VERIFICATION.txt' >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-packages
+          path: |
+            dist/windows/*.exe
+            dist/windows/*.zip
+            dist/windows/BUILD-VERIFICATION.txt
+          if-no-files-found: error
