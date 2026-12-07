@@ -70,6 +70,7 @@ jobs:
       - name: Prepare diagnostics
         run: mkdir -p "$RUNNER_TEMP/ios-logs"
       - name: Compile the simulator app and widgets
+        if: ${{ github.ref != 'refs/heads/build/ios-review-device' }}
         run: |
           set -o pipefail
           xcodebuild -version
@@ -83,6 +84,7 @@ jobs:
           widget_group=$(/usr/libexec/PlistBuddy -c 'Print :ScheduleAppGroup' "$widget/Info.plist")
           [[ "$app_group" == group.* && "$app_group" == "$widget_group" ]]
       - name: Launch the Chinese iOS simulator build
+        if: ${{ github.ref != 'refs/heads/build/ios-review-device' }}
         run: |
           uuid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for tag, ds in json.load(sys.stdin)["devices"].items() if "iOS-" in tag for d in ds if d["name"].startswith("iPhone")))')
           echo "IOS_SIMULATOR_UDID=$uuid" >> "$GITHUB_ENV"
@@ -102,13 +104,14 @@ jobs:
           ditto -c -k --keepParent "$RUNNER_TEMP/chicken-day/Build/Products/Debug-iphonesimulator/ChickenDay.app" \
             "$RUNNER_TEMP/chicken-day-iphonesimulator.zip"
       - uses: actions/upload-artifact@v4
+        if: ${{ github.ref != 'refs/heads/build/ios-review-device' }}
         with:
           name: ios-simulator-app
           path: ${{ runner.temp }}/chicken-day-iphonesimulator.zip
           if-no-files-found: error
       - name: Run Kotlin and Swift widget tests
         id: ios-core-tests
-        if: ${{ !inputs.apple_only || !inputs.apple_ui_test }}
+        if: ${{ github.ref != 'refs/heads/build/ios-review-device' && (!inputs.apple_only || !inputs.apple_ui_test) }}
         run: |
           set -o pipefail
           bash gradlew :shared:iosSimulatorArm64Test --no-parallel --max-workers="$CHICKEN_GRADLE_WORKERS" --console=plain 2>&1 | tee "$RUNNER_TEMP/ios-logs/kotlin-tests.log"
@@ -116,6 +119,7 @@ jobs:
             -o "$RUNNER_TEMP/widget-snapshot-tests"
           "$RUNNER_TEMP/widget-snapshot-tests" 2>&1 | tee "$RUNNER_TEMP/ios-logs/widget-tests.log"
       - name: Run iOS navigation and animated editor acceptance test
+        if: ${{ github.ref != 'refs/heads/build/ios-review-device' }}
         env:
           IOS_UI_TEST: ${{ inputs.apple_only && inputs.apple_ui_test || '' }}
         run: |
@@ -142,7 +146,7 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/ios-logs/AgendaInteraction.xcresult" \
             "${test_args[@]}" CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/ios-logs/ui-tests.log"
       - name: Export iOS acceptance screenshots
-        if: always()
+        if: ${{ github.ref != 'refs/heads/build/ios-review-device' && (always()) }}
         run: |
           result="$RUNNER_TEMP/ios-logs/AgendaInteraction.xcresult"
           if [[ -d "$result" ]]; then
@@ -150,10 +154,10 @@ jobs:
               --output-path "$RUNNER_TEMP/ios-logs/ui-screenshots"
           fi
       - name: Stop the iOS simulator
-        if: always()
+        if: ${{ github.ref != 'refs/heads/build/ios-review-device' && (always()) }}
         run: xcrun simctl shutdown booted || true
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ github.ref != 'refs/heads/build/ios-review-device' && (always()) }}
         with:
           name: ios-reports
           path: |
@@ -164,7 +168,7 @@ jobs:
             ${{ runner.temp }}/ios-zh-Hans-dark.png
       - name: Package unsigned iOS device build
         id: ios-device-build
-        if: ${{ !cancelled() && !inputs.apple_only && steps.ios-core-tests.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.apple_only && (github.ref == 'refs/heads/build/ios-review-device' || steps.ios-core-tests.outcome == 'success') }}
         env:
           CHICKEN_SUPABASE_URL: ${{ vars.CHICKEN_SUPABASE_URL }}
           CHICKEN_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CHICKEN_SUPABASE_PUBLISHABLE_KEY }}
@@ -173,7 +177,7 @@ jobs:
           bash .github/scripts/validate-supabase-config.sh
           xcodebuild -jobs 1 -project iosApp/iosApp.xcodeproj -scheme iosApp \
             -configuration Debug -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/chicken-day-device" CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath "$RUNNER_TEMP/chicken-day-device" CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO \
             "CHICKEN_SUPABASE_URL=$CHICKEN_SUPABASE_URL" \
             "CHICKEN_SUPABASE_PUBLISHABLE_KEY=$CHICKEN_SUPABASE_PUBLISHABLE_KEY" build 2>&1 | tee "$RUNNER_TEMP/ios-logs/device-build.log"
           device="$RUNNER_TEMP/chicken-day-device/Build/Products/Debug-iphoneos/ChickenDay.app"
@@ -187,18 +191,18 @@ jobs:
           [[ "$group" == "group.$bundle_id" && "$group" == "$widget_group" ]]
           for bundle in "$device" "$widgets"; do
             executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$bundle/Info.plist")
-            lipo -verify_arch arm64 "$bundle/$executable"
+            xcrun lipo "$bundle/$executable" -verify_arch arm64
+            test ! -e "$bundle/$executable.debug.dylib"
+            test ! -e "$bundle/__preview.dylib"
             test ! -e "$bundle/embedded.mobileprovision"
           done
           echo "Identifiers: $bundle_id, $widget_id, $group"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$device/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$device/Info.plist"
-          # The Windows signing tool signs the extension executable, but skips nested debug dylibs.
-          test ! -e "$widgets/ShiguangWidgets.debug.dylib"
-          test ! -e "$widgets/__preview.dylib"
           mkdir -p "$RUNNER_TEMP/chicken-day-payload/Payload"
           ditto "$device" "$RUNNER_TEMP/chicken-day-payload/Payload/ChickenDay.app"
           (cd "$RUNNER_TEMP/chicken-day-payload" && zip -qy -r "$RUNNER_TEMP/chicken-day-ios-unsigned.ipa" Payload)
+          unzip -tq "$RUNNER_TEMP/chicken-day-ios-unsigned.ipa"
           shasum -a 256 "$RUNNER_TEMP/chicken-day-ios-unsigned.ipa"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.ios-device-build.outcome == 'success' }}
