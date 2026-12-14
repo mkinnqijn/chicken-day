@@ -18,10 +18,28 @@ PAGES = (
 )
 
 
+def dismiss_boot_alert(root):
+    title = root.find(".//node[@resource-id='android:id/alertTitle']")
+    if title is None or title.get("text") not in (
+        "Pixel Launcher isn't responding",
+        "com.google.android.googlesdksetup isn't responding",
+    ):
+        return False
+    close = root.find(".//node[@resource-id='android:id/aerr_close']")
+    if close is None:
+        return False
+    left, top, right, bottom = map(int, re.findall(r"\d+", close.get("bounds")))
+    shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
+    return True
+
+
 def tabs(expected=None):
     for _ in range(8):
         shell("uiautomator", "dump", "/sdcard/chicken-tabs.xml")
         root = ET.fromstring(shell("cat", "/sdcard/chicken-tabs.xml"))
+        if dismiss_boot_alert(root):
+            time.sleep(1)
+            continue
         controls = {node.get("content-desc"): node for node in root.iter("node")}
         labels = (("Agenda", "日程"), ("Courses", "课程表", "課程表"),
                   ("Overview", "总览", "總覽"), ("Settings", "设置", "設定"))
