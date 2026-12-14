@@ -31,7 +31,11 @@ class SqlSyncStore private constructor(private val database: SyncSql, private va
 
     suspend fun snapshot(): Map<String, JsonObject> = database.transaction { read(it).bodies }
 
-    suspend fun apply(expected: Map<String, JsonObject>, changes: Map<String, JsonObject?>) {
+    suspend fun apply(
+        expected: Map<String, JsonObject>,
+        changes: Map<String, JsonObject?>,
+        localSeedId: String? = null
+    ) {
         val relevantChanges = changes.filterKeys { key -> tables.any { it.name == key.substringBefore('/') } }
         if (relevantChanges.isEmpty()) return
         database.transaction { db ->
@@ -51,6 +55,16 @@ class SqlSyncStore private constructor(private val database: SyncSql, private va
                     }
                     if (orphan) resolved.remove(key)
                 }
+            }
+
+            // Only retire the hidden local seed when a real replacement arrives. Recheck
+            // in the write transaction so edits made during the network request survive.
+            if (localSeedId != null && "course_tables/$localSeedId" !in expected &&
+                "course_tables/$localSeedId" !in changes &&
+                resolved.any { (key, body) -> key.startsWith("course_tables/") && body != null }
+            ) {
+                val after = (current.bodies + resolved).filterValues { it != null }.mapValues { checkNotNull(it.value) }
+                for (key in unusedSeedKeys(after, localSeedId)) resolved[key] = null
             }
 
             val physical = current.physicalIds.mapValues { it.value.toMutableMap() }.toMutableMap()

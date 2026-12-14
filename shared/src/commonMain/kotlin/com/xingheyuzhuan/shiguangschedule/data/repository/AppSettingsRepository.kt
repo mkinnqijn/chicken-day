@@ -77,6 +77,10 @@ class AppSettingsRepository(
         return getAppSettings().first()
     }
 
+    internal suspend fun markLocalCourseSeed(id: String) {
+        dataStore.edit { it[AppSettingsModel.KEY_LOCAL_COURSE_SEED] = id }
+    }
+
     suspend fun repairCourseSelectionAfterCloudMerge() {
         val selected = dataStore.data.first()[AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID] ?: return
         if (courseTableDao.getCourseTableById(selected) != null) return

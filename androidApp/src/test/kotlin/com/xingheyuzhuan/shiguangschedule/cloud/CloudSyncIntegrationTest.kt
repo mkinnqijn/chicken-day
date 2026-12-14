@@ -1,6 +1,8 @@
 package com.xingheyuzhuan.shiguangschedule.cloud
 
 import android.app.Application
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.nevoit.cresto.data.todo.RepeatFrequency
 import com.nevoit.cresto.data.todo.DuplicatePolicy
@@ -16,7 +18,16 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWeek
 import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabaseConstructor
+import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleGridStyleProto
+import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.CourseTableRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.TimeScheduleRepository
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withTimeout
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -37,6 +48,67 @@ import java.util.concurrent.Executors
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class CloudSyncIntegrationTest {
+    @Test
+    fun freshInstallsAdoptTheCloudTableWithoutUploadingEmptyCopies() = runBlocking {
+        val cloud = TestLedger()
+        Device().use { source ->
+            source.seed("迁入", "original")
+            source.engine.sync(cloud)
+            val count = cloud.changes.size
+            repeat(3) {
+                Device().use { fresh ->
+                    val (library, settings) = fresh.newInstallation()
+                    val seed = settings.getAppSettingsOnce().currentCourseTableId
+                    settings.insertOrUpdateAppSettings(settings.getAppSettingsOnce())
+                    val engine = SyncEngine(fresh.checkpoint, library)
+                    repeat(2) { engine.sync(cloud) }
+                    assertEquals(count, cloud.changes.size)
+                    assertEquals(source.snapshot(), fresh.snapshot())
+                    assertEquals(syncUuid("course_tables", "original"), settings.getAppSettingsOnce().currentCourseTableId)
+                    assertEquals(null, fresh.courseDb.timeTableDao().getTimeTableById(seed))
+                    assertTrue(fresh.courseDb.timeSlotDao().getTimeSlotsOnceByTimeTableId(seed).isEmpty())
+                    assertEquals(setOf("迁入任务"), fresh.todoNames())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun unusedSeedStaysOfflineUntilCustomizedAndIsNeverHiddenAfterPublication() = runBlocking {
+        val cloud = TestLedger()
+        Device().use { fresh ->
+            val (library, settings) = fresh.newInstallation()
+            val engine = SyncEngine(fresh.checkpoint, library)
+            engine.sync(cloud)
+            assertTrue(cloud.changes.isEmpty())
+            val table = fresh.courseDb.courseTableDao().getAllCourseTables().first().single()
+            val config = requireNotNull(settings.getCourseConfigOnce(table.id))
+            settings.insertOrUpdateCourseConfig(config.copy(semesterTotalWeeks = 18))
+            engine.sync(cloud)
+            assertEquals(1, cloud.changes.count { it.kind == "course_tables" })
+            assertEquals(13, cloud.changes.count { it.kind == "time_slots" })
+            settings.insertOrUpdateCourseConfig(config)
+            engine.sync(cloud)
+            assertTrue(cloud.changes.none { it.body == null })
+        }
+    }
+
+    @Test
+    fun localCourseEnteredDuringDownloadSurvivesTheMerge() = runBlocking {
+        Device().use { fresh -> Device().use { source ->
+            val (library, settings) = fresh.newInstallation()
+            val id = settings.getAppSettingsOnce().currentCourseTableId
+            val before = library.snapshot()
+            assertTrue(before.isEmpty())
+            source.seed("云端", "other")
+            fresh.courseDb.courseDao().insertAll(listOf(Course("new", id, "本地课", "教师", "教室",
+                1, 1, 2, false, null, null, 4)))
+            library.apply(before, source.snapshot())
+            assertEquals(setOf("本地课", "云端课程"), fresh.courseNames())
+            assertTrue("course_tables/$id" in library.snapshot())
+        } }
+    }
+
     @Test
     fun firstMergeRetainsBothLibrariesAndSyncsOfflineEditsAndTombstones() = runBlocking {
         Device().use { a -> Device().use { b ->
@@ -244,7 +316,7 @@ class CloudSyncIntegrationTest {
         val todoRepository = TodoRepository(todoDb.todoDao(), todoDb, TodoCalendarSyncManager(context))
         private val courses = SqlSyncStore.courses(CourseRoomSql(courseDb))
         private val todos = SqlSyncStore.todos(TodoRoomSql(todoDb))
-        private val checkpoint = object : SyncCheckpoint {
+        val checkpoint: SyncCheckpoint = object : SyncCheckpoint {
             private var state = SyncState()
             override suspend fun read() = state
             override suspend fun write(state: SyncState) { this.state = state }
@@ -252,6 +324,22 @@ class CloudSyncIntegrationTest {
         val engine = SyncEngine(checkpoint, this)
         var backups = 0
         var refreshes = 0
+
+        suspend fun newInstallation(): Pair<LibrarySyncStore, AppSettingsRepository> {
+            val db = courseDb
+            val prefs = MemoryStore(emptyPreferences())
+            val settings = AppSettingsRepository(prefs, db.courseTableDao(), db.courseTableConfigDao())
+            val times = TimeScheduleRepository(db, db.timeTableDao(), db.timeSlotDao(),
+                db.courseTimeBindingDao(), db.timeTableComboDao())
+            val repo = CourseTableRepository(db.courseTableDao(), db.courseDao(), db.courseWeekDao(), times, settings)
+            withTimeout(10_000) { repo.getAllCourseTables().first { it.isNotEmpty() } }
+            val dir = context.cacheDir.toOkioPath()
+            val preferences = CoursePreferencesSync(prefs, StyleSettingsRepository(MemoryStore(ScheduleGridStyleProto())),
+                CloudWallpaperFiles(FileSystem.SYSTEM, dir / "media", dir))
+            return LibrarySyncStore(courses, todos, preferences, backup = { backups++ },
+                refresh = { settings.repairCourseSelectionAfterCloudMerge() },
+                upload = { _, _ -> error("No wallpaper") }, download = { error("No wallpaper") }) to settings
+        }
 
         suspend fun seed(label: String, oldTableId: String) {
             courseDb.courseTableDao().insert(CourseTable(oldTableId, "${label}课表", 5))
@@ -286,6 +374,12 @@ class CloudSyncIntegrationTest {
             courseDb.close()
             dispatcher.close()
         }
+    }
+
+    private class MemoryStore<T>(value: T) : DataStore<T> {
+        override val data = MutableStateFlow(value)
+        override suspend fun updateData(transform: suspend (t: T) -> T): T =
+            transform(data.value).also { data.value = it }
     }
 
     private class TestLedger : CloudTransport {

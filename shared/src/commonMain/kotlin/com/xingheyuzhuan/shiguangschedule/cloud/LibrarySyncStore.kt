@@ -13,10 +13,24 @@ class LibrarySyncStore(
 ) : LocalSyncStore {
     override suspend fun backupBeforeFirstMerge() = backup()
 
-    override suspend fun snapshot(): Map<String, JsonObject> = courses.snapshot() + todos.snapshot() + preferences.snapshot()
+    override suspend fun snapshot(): Map<String, JsonObject> {
+        val rows = courses.snapshot()
+        val id = preferences.localSeedId()
+        val hidden = if (id != null && "course_tables/$id" in rows) {
+            unusedSeedKeys(rows, id).also {
+                // Once published, an empty table is still a real table. Never hide it again.
+                if (it.isEmpty()) preferences.forgetLocalSeed(id)
+            }
+        } else emptySet()
+        return (rows - hidden) + todos.snapshot() + preferences.snapshot()
+    }
 
     override suspend fun apply(expected: Map<String, JsonObject>, changes: Map<String, JsonObject?>) {
-        courses.apply(expected, changes)
+        val seed = preferences.localSeedId()
+        courses.apply(expected, changes, seed)
+        if (seed != null && changes.any { (key, body) -> key.startsWith("course_tables/") && body != null }) {
+            preferences.forgetLocalSeed(seed)
+        }
         todos.apply(expected, changes)
         preferences.apply(expected, changes, download)
     }

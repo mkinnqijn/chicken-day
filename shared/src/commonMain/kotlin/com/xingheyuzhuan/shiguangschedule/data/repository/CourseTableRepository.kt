@@ -49,39 +49,17 @@ class CourseTableRepository(
      * 种入初始默认数据（当不存在任何课表时触发）
      */
     private suspend fun seedDefaultData() {
-        if (courseTableDao.getAllCourseTables().first().isNotEmpty()) {
-            return
-        }
-
-        val tableId = Uuid.random().toString()
-        val defaultCourseTable = CourseTable(
-            id = tableId,
-            name = "我的课表",
-            createdAt = Clock.System.now().toEpochMilliseconds()
+        if (courseTableDao.hasTables()) return
+        val id = Uuid.random().toString()
+        val now = Clock.System.now().toEpochMilliseconds()
+        // Persist the local marker before publishing any Room invalidations.
+        appSettingsRepository.markLocalCourseSeed(id)
+        courseTableDao.seedIfEmpty(
+            CourseTable(id, DEFAULT_COURSE_TABLE_NAME, now),
+            CourseTableConfig(courseTableId = id),
+            TimeTable(id = id, createdAt = now),
+            defaultTimeSlots.map { it.copy(timeTableId = id) }
         )
-        courseTableDao.insert(defaultCourseTable)
-
-        val defaultConfig = CourseTableConfig(
-            courseTableId = tableId,
-            showWeekends = false,
-            semesterTotalWeeks = 20,
-            firstDayOfWeek = 1
-        )
-        appSettingsRepository.insertOrUpdateCourseConfig(defaultConfig)
-
-        val exclusiveTable = TimeTable(
-            id = tableId,
-            name = null,
-            createdAt = Clock.System.now().toEpochMilliseconds(),
-            defaultClassDuration = 45,
-            defaultBreakDuration = 10
-        )
-        val defaultTimeSlotsForNewTable = defaultTimeSlots.map {
-            it.copy(timeTableId = tableId)
-        }
-        timeScheduleRepository.saveExclusiveTimeTable(exclusiveTable, defaultTimeSlotsForNewTable)
-
-        println("数据库初始化数据已完成写入")
     }
 
     /**
@@ -379,7 +357,9 @@ class CourseTableRepository(
     }
 }
 
-private val defaultTimeSlots = listOf(
+internal const val DEFAULT_COURSE_TABLE_NAME = "我的课表"
+
+internal val defaultTimeSlots = listOf(
     TimeSlot(number = 1, startTime = "08:00", endTime = "08:45", timeTableId = "placeholder"),
     TimeSlot(number = 2, startTime = "08:50", endTime = "09:35", timeTableId = "placeholder"),
     TimeSlot(number = 3, startTime = "09:50", endTime = "10:35", timeTableId = "placeholder"),
