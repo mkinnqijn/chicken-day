@@ -98,20 +98,20 @@ fun ScheduleGrid(
                     val deltaSection = state.topHandleDragOffsetY / sectionHeightPx
                     var proposedStart = state.expandedItem!!.startSection + deltaSection
                     proposedStart = (proposedStart / 0.25f).roundToInt() * 0.25f
-                    proposedStart.coerceIn(0f, state.expandedItem!!.endSection - minGap)
+                    proposedStart.clampDragCoordinate(0f, state.expandedItem!!.endSection - minGap)
                 }
                 state.isBottomHandleDragging -> {
                     val minGap = 0.25f
                     val deltaSection = state.bottomHandleDragOffsetY / sectionHeightPx
                     var proposedEnd = state.expandedItem!!.endSection + deltaSection
                     proposedEnd = (proposedEnd / 0.25f).roundToInt() * 0.25f
-                    proposedEnd.coerceIn(state.expandedItem!!.startSection + minGap, maxGridSections.toFloat())
+                    proposedEnd.clampDragCoordinate(state.expandedItem!!.startSection + minGap, maxGridSections.toFloat())
                 }
                 state.activeMoveIntent != null -> {
                     val duration = state.activeMoveIntent!!.duration
                     var targetStart = state.activeMoveIntent!!.initialStartSection + (state.bodyDragOffsetY / sectionHeightPx)
                     targetStart = (targetStart / 0.25f).roundToInt() * 0.25f
-                    targetStart.coerceIn(0f, maxGridSections - duration)
+                    targetStart.clampDragCoordinate(0f, maxGridSections - duration)
                 }
                 else -> null
             }
@@ -198,7 +198,8 @@ fun ScheduleGrid(
                     style = style, timeSlots = viewState.timeSlots, maxGridSections = maxGridSections,
                     is24HourMode = is24HourMode, onTimeSlotClicked = { actions.onTimeSlotClicked() },
                     modifier = Modifier.height(totalGridHeight), lineColor = gridLineColor,
-                    currentSectionIndex = viewState.currentSectionIndex, textColor = pageTextColor,
+                    currentSectionIndex = viewState.currentSectionIndex, currentHour = viewState.currentHour,
+                    textColor = pageTextColor,
                     subTextColor = pageSubTextColor, strokeWidthPx = strokeWidthPx,
                     activeDragHour = activeDragHour,
                     activeDragMinuteStr = activeDragMinuteStr
@@ -271,7 +272,8 @@ fun ScheduleGrid(
                                                                 val targetDay = mapDisplayIndexToDay(targetDisplayIdx, visibleDays)
                                                                 var targetStart = intent.initialStartSection + (state.bodyDragOffsetY / sectionHeightPx)
                                                                 targetStart = if (is24HourMode) (targetStart / 0.25f).roundToInt() * 0.25f else targetStart.roundToInt().toFloat()
-                                                                targetStart = targetStart.coerceIn(0f, maxGridSections - intent.duration)
+                                                                targetStart = targetStart.clampDragCoordinate(0f, maxGridSections - intent.duration)
+                                                                    ?: intent.initialStartSection
                                                                 val targetEnd = targetStart + intent.duration
 
                                                                 val targetX = targetDisplayIdx * cellWidth
@@ -356,13 +358,15 @@ fun ScheduleGrid(
                                                     val deltaSection = state.topHandleDragOffsetY / sectionHeightPx
                                                     var proposedStart = currentItem.startSection + deltaSection
                                                     proposedStart = if (is24HourMode) (proposedStart / 0.25f).roundToInt() * 0.25f else proposedStart.roundToInt().toFloat()
-                                                    finalStart = proposedStart.coerceIn(0f, finalEnd - minGap)
+                                                    val maxStart = finalEnd - minGap
+                                                    finalStart = proposedStart.clampDragCoordinate(0f, maxStart) ?: finalStart
                                                     state.topHandleDragOffsetY = (finalStart - currentItem.startSection) * sectionHeightPx
                                                 } else if (state.isBottomHandleDragging) {
                                                     val deltaSection = state.bottomHandleDragOffsetY / sectionHeightPx
                                                     var proposedEnd = currentItem.endSection + deltaSection
                                                     proposedEnd = if (is24HourMode) (proposedEnd / 0.25f).roundToInt() * 0.25f else proposedEnd.roundToInt().toFloat()
-                                                    finalEnd = proposedEnd.coerceIn(finalStart + minGap, maxGridSections.toFloat())
+                                                    val minEnd = finalStart + minGap
+                                                    finalEnd = proposedEnd.clampDragCoordinate(minEnd, maxGridSections.toFloat()) ?: finalEnd
                                                     state.bottomHandleDragOffsetY = (finalEnd - currentItem.endSection) * sectionHeightPx
                                                 }
                                                 if (finalStart != currentItem.startSection || finalEnd != currentItem.endSection) {

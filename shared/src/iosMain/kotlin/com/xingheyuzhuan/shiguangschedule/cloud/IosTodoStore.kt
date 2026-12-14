@@ -202,9 +202,7 @@ internal class IosTodoStore(private val path: String) : SyncSql {
                 val next = rule.nextAfterCompletion(date, count.toInt()) ?: return@transaction
                 sql.copyOccurrence(row, next)
             } else {
-                sql.execute("""DELETE FROM todo_items WHERE id=(SELECT id FROM todo_items WHERE generatedFromTodoId=?
-                    AND deletedAt IS NULL ORDER BY occurrenceDate, id LIMIT 1)
-                    AND isCompleted=0 AND occurrenceEditedAt IS NULL""", listOf(id))
+                sql.discardUntouchedNextOccurrence(id)
             }
         }
         refresh()
@@ -307,8 +305,7 @@ internal class IosTodoStore(private val path: String) : SyncSql {
     }
 
     suspend fun completeChild(id: Long, completed: Boolean) {
-        transaction { it.execute("UPDATE sub_todo_items SET isCompleted = ? WHERE id = ?",
-            listOf(if (completed) 1L else 0L, id)) }
+        transaction { it.setAgendaChildCompleted(id, completed, now()) }
         refresh()
     }
 

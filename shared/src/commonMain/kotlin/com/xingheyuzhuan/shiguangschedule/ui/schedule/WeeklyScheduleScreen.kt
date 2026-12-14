@@ -312,7 +312,8 @@ fun WeeklyScheduleScreen(
                         showWeekends = uiState.showWeekends,
                         todayIndex = pageTodayIndex,
                         firstDayOfWeek = uiState.firstDayOfWeek,
-                        currentSectionIndex = if (pageTodayIndex >= 0) uiState.currentSectionIndex else -1
+                        currentSectionIndex = if (pageTodayIndex >= 0) uiState.currentSectionIndex else -1,
+                        currentHour = if (pageTodayIndex >= 0) uiState.currentHour else -1
                     )
                 }
 
@@ -325,6 +326,7 @@ fun WeeklyScheduleScreen(
                         override fun onGridCellClicked(day: Int, section: Int) {
                             if (floatingCourse != null) {
                                 val targetWeek = uiState.weekIndexInPager ?: uiState.currentWeekNumber ?: return
+                                if (targetWeek !in 1..uiState.totalWeeks) return
                                 val startSec = section.toFloat()
                                 val endSec = if (composedStyle.scheduleMode == ScheduleModeProto.TIME_24H_MODE) {
                                     startSec + floatingDuration
