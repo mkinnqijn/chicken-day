@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,15 +174,12 @@ fun WeeklyScheduleScreen(
         }
     }
 
-    val collapseFraction = scrollBehavior.state.collapsedFraction
-    val navHideFraction = if (floatingCourse != null) 1f else collapseFraction
-
-    LaunchedEffect(navHideFraction) {
-        onNavHideFractionChanged(navHideFraction)
+    val onNavFraction by rememberUpdatedState(onNavHideFractionChanged)
+    val floating = floatingCourse != null
+    LaunchedEffect(scrollBehavior, floating) {
+        snapshotFlow { if (floating) 1f else scrollBehavior.state.collapsedFraction }
+            .collect { onNavFraction(it) }
     }
-
-    val systemNavigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val dynamicBottomOffset = systemNavigationBarInset + (88.dp * (1f - navHideFraction))
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (composedStyle.backgroundImagePath.isNotEmpty()) {
@@ -249,7 +247,12 @@ fun WeeklyScheduleScreen(
             snackbarHost = {
                 SnackbarHost(
                     hostState = snackbarHostState,
-                    modifier = Modifier.padding(bottom = dynamicBottomOffset)
+                    modifier = Modifier
+                        .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+                        .offset {
+                            val visible = if (floating) 0f else 1f - scrollBehavior.state.collapsedFraction
+                            androidx.compose.ui.unit.IntOffset(0, -(88.dp * visible).roundToPx())
+                        }
                 )
             }
         ) { scaffoldInnerPadding ->

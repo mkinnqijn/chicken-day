@@ -1,0 +1,41 @@
+"""Exercise the optimized APK on the CI emulator and collect frame diagnostics."""
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+
+def shell(*args):
+    return subprocess.check_output(["adb", "shell", *map(str, args)], text=True)
+
+
+def tabs():
+    for _ in range(8):
+        shell("uiautomator", "dump", "/sdcard/chicken-tabs.xml")
+        root = ET.fromstring(shell("cat", "/sdcard/chicken-tabs.xml"))
+        controls = {node.get("content-desc"): node for node in root.iter("node")}
+        labels = (("Agenda", "日程"), ("Courses", "课程表", "課程表"),
+                  ("Overview", "总览", "總覽"), ("Settings", "设置", "設定"))
+        found = [next((controls[name] for name in names if name in controls), None) for names in labels]
+        if all(node is not None for node in found):
+            return [tuple(map(int, re.findall(r"\d+", node.get("bounds")))) for node in found]
+        time.sleep(1)
+    raise RuntimeError("Optimized app did not display the four tabs")
+
+
+def main():
+    bounds = tabs()
+    shell("dumpsys", "gfxinfo", "com.mkinnqijn.chickenday.dev", "reset")
+    for index in (1, 2, 3, 0):
+        left, top, right, bottom = bounds[index]
+        x = (left + right) // 2
+        shell("input", "tap", x, (top + bottom) // 2)
+        time.sleep(1)
+        if index == 3:
+            shell("input", "swipe", x, top * 3 // 4, x, top // 4, 420)
+            time.sleep(1)
+        bounds = tabs()
+
+
+if __name__ == "__main__":
+    main()

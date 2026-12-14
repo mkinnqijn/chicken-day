@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,9 +103,9 @@ fun BoxScope.HomeScreen(
     val hasScrolled by lazyListState.isScrolledPast(if (isSearchBoxOpen) 0.dp else 60.dp)
 
     val swipeListState = rememberSwipeableListState()
-    LaunchedEffect(lazyListState.isScrollInProgress) {
-        if (lazyListState.isScrollInProgress) {
-            swipeListState.close()
+    LaunchedEffect(lazyListState, swipeListState) {
+        snapshotFlow { lazyListState.isScrollInProgress }.collect { scrolling ->
+            if (scrolling) swipeListState.close()
         }
     }
     LaunchedEffect(isSelectionModeActive) {
@@ -158,7 +159,7 @@ fun BoxScope.HomeScreen(
             order = currentSortOrder
         )
     }
-    val incompleteTodoCount = homeTodos.count { !it.todoItem.isCompleted }
+    val incompleteTodoCount = remember(homeTodos) { homeTodos.count { !it.todoItem.isCompleted } }
     var pinnedVisible by rememberSaveable { mutableStateOf(true) }
     var completedVisible by rememberSaveable { mutableStateOf(true) }
 
@@ -228,7 +229,7 @@ fun BoxScope.HomeScreen(
         tabPadding = true,
         horizontalPadding = false
     ) {
-        item(key = "top_padding") {
+        item(key = "top_padding", contentType = "top_padding") {
             Box(
                 modifier = Modifier
                     .animateItem(placementSpec = Springs.crisp())
@@ -237,7 +238,7 @@ fun BoxScope.HomeScreen(
             )
         }
 
-        item(key = "chips") {
+        item(key = "chips", contentType = "chips") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -266,7 +267,7 @@ fun BoxScope.HomeScreen(
         }
 
         if (pinnedTodos.isNotEmpty()) {
-            item(key = "pinned_title") {
+            item(key = "pinned_title", contentType = "section") {
                 TodoListSectionHead(
                     title = stringResource(R.string.pinned),
                     isExpanded = pinnedVisible
@@ -277,7 +278,7 @@ fun BoxScope.HomeScreen(
             if (pinnedVisible) {
                 itemsIndexed(
                     items = pinnedTodos,
-                    key = { _, item -> item.todoItem.id }
+                    key = { _, item -> item.todoItem.id }, contentType = { _, _ -> "todo" }
                 ) { index, item ->
                     HomeTodoListItemRow(
                         modifier = Modifier.padding(horizontal = 12.dp),
@@ -316,7 +317,7 @@ fun BoxScope.HomeScreen(
         }
 
         if (pinnedTodos.isNotEmpty() && incompleteTodos.isNotEmpty()) {
-            item(key = "incomplete_title") {
+            item(key = "incomplete_title", contentType = "section") {
                 TodoListSectionHead(
                     title = stringResource(R.string.incomplete),
                     showExpandIcon = false
@@ -326,7 +327,7 @@ fun BoxScope.HomeScreen(
 
         itemsIndexed(
             items = incompleteTodos,
-            key = { _, item -> item.todoItem.id },
+            key = { _, item -> item.todoItem.id }, contentType = { _, _ -> "todo" },
         ) { index, item ->
             HomeTodoListItemRow(
                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -361,7 +362,7 @@ fun BoxScope.HomeScreen(
         }
 
         if (completeTodos.isNotEmpty()) {
-            item(key = "small_title") {
+            item(key = "small_title", contentType = "section") {
                 TodoListSectionHead(
                     title = stringResource(R.string.completed),
                     isExpanded = completedVisible
@@ -372,7 +373,7 @@ fun BoxScope.HomeScreen(
             if (completedVisible) {
                 itemsIndexed(
                     items = completeTodos,
-                    key = { _, item -> item.todoItem.id },
+                    key = { _, item -> item.todoItem.id }, contentType = { _, _ -> "todo" },
                 ) { index, item ->
                     HomeTodoListItemRow(
                         modifier = Modifier.padding(horizontal = 12.dp),

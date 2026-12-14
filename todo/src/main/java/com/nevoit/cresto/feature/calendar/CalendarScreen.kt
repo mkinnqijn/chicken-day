@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
@@ -189,9 +190,9 @@ fun CalendarScreen(
     val interactionSource = remember { MutableInteractionSource() }
     val swipeListState = rememberSwipeableListState()
 
-    LaunchedEffect(lazyListState.isScrollInProgress) {
-        if (lazyListState.isScrollInProgress) {
-            swipeListState.close()
+    LaunchedEffect(lazyListState, swipeListState) {
+        snapshotFlow { lazyListState.isScrollInProgress }.collect { scrolling ->
+            if (scrolling) swipeListState.close()
         }
     }
     LaunchedEffect(isSelectionModeActive) {
@@ -256,11 +257,7 @@ fun CalendarScreen(
     val backgroundColor = AppColors.pageBackground
     val blur = !LocalThemeSettings.current.liteMode
 
-    val isBlurVisible by remember {
-        derivedStateOf {
-            lazyListState.canScrollBackward && calendarOffsetPx <= -metrics.maxCollapseOffsetPx || calendarOffsetPx > -metrics.maxCollapseOffsetPx && lazyListState.canScrollBackward
-        }
-    }
+    val isBlurVisible = lazyListState.canScrollBackward
 
     var isComposed by remember { mutableStateOf(isSelectionModeActive) }
     var isGone by remember { mutableStateOf(isSelectionModeActive) }
@@ -280,6 +277,7 @@ fun CalendarScreen(
 
     val scope = rememberCoroutineScope()
     LaunchedEffect(isSelectionModeActive) {
+        if (!isComposed && !isSelectionModeActive) return@LaunchedEffect
         if (isSelectionModeActive) {
             isComposed = true
             scope.launch { topBarAlphaAnimation.animateTo(1f, tween(300)) }
@@ -354,7 +352,7 @@ fun CalendarScreen(
                     }
                 }
             }
-            itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
+            itemsIndexed(rows, key = { _, row -> row.key }, contentType = { _, row -> row is CalendarRow.Course }) { index, row ->
                 when (row) {
                     is CalendarRow.Course -> row.entry.content()
                     is CalendarRow.Todo -> {

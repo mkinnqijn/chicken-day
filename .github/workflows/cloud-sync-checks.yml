@@ -47,7 +47,7 @@ jobs:
   apple:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.apple_only || !inputs.windows_only }}
     runs-on: macos-26
-    timeout-minutes: 55
+    timeout-minutes: 90
     env:
       CHICKEN_GRADLE_WORKERS: "1"
     steps:
@@ -172,11 +172,11 @@ jobs:
           set -o pipefail
           bash .github/scripts/validate-supabase-config.sh
           xcodebuild -jobs 1 -project iosApp/iosApp.xcodeproj -scheme iosApp \
-            -configuration Debug -destination 'generic/platform=iOS' \
+            -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/chicken-day-device" CODE_SIGNING_ALLOWED=NO \
             "CHICKEN_SUPABASE_URL=$CHICKEN_SUPABASE_URL" \
             "CHICKEN_SUPABASE_PUBLISHABLE_KEY=$CHICKEN_SUPABASE_PUBLISHABLE_KEY" build 2>&1 | tee "$RUNNER_TEMP/ios-logs/device-build.log"
-          device="$RUNNER_TEMP/chicken-day-device/Build/Products/Debug-iphoneos/ChickenDay.app"
+          device="$RUNNER_TEMP/chicken-day-device/Build/Products/Release-iphoneos/ChickenDay.app"
           widgets="$device/PlugIns/ShiguangWidgets.appex"
           test -d "$widgets"
           # The Windows signing tool signs the extension executable, but skips nested debug dylibs.
@@ -298,7 +298,7 @@ jobs:
         run: |
           set -o pipefail
           bash .github/scripts/validate-supabase-config.sh
-          ./gradlew :androidApp:assembleDebug --console=plain 2>&1 | tee "$RUNNER_TEMP/android-logs/build.log"
+          ./gradlew :androidApp:assembleDebug :androidApp:assembleOptimized --console=plain 2>&1 | tee "$RUNNER_TEMP/android-logs/build.log"
       - name: Prepare downloadable Android APKs
         id: android-download
         env:
@@ -309,6 +309,12 @@ jobs:
         with:
           name: ${{ steps.android-download.outputs.artifact_name }}
           path: ${{ steps.android-download.outputs.apk_glob }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: steps.android-download.outputs.artifact_name == 'android-optimized-apks'
+        with:
+          name: android-debug-apks
+          path: androidApp/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Run Android unit tests
         env:
@@ -368,6 +374,7 @@ jobs:
           path: |
             androidApp/build/test-results/
             androidApp/build/reports/tests/
+            androidApp/build/outputs/mapping/optimized/mapping.txt
             androidApp/build/reports/widget-layout/
             androidApp/build/outputs/androidTest-results/
             androidApp/build/outputs/connected_android_test_additional_output/

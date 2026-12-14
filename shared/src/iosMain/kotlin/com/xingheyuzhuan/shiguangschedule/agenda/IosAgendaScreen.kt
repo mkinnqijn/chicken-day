@@ -222,9 +222,9 @@ internal fun IosAgendaScreen(
         if (image != null) extractAgenda(image = image)
     }))
     var dayKey by rememberSaveable { mutableStateOf(today.toString()) }
-    val day = LocalDate.parse(dayKey)
+    val day = remember(dayKey) { LocalDate.parse(dayKey) }
     var monthKey by rememberSaveable { mutableStateOf(LocalDate(today.year, today.monthNumber, 1).toString()) }
-    val month = LocalDate.parse(monthKey)
+    val month = remember(monthKey) { LocalDate.parse(monthKey) }
     var calendarReset by rememberSaveable { mutableStateOf(0) }
     val monthNames = stringArrayResource(Res.array.agenda_overview_months)
     val notifySelection by rememberUpdatedState(onSelectionModeChanged)
@@ -306,7 +306,22 @@ internal fun IosAgendaScreen(
         }
     }
 
-    val selectedRows = displayed.filter { it.id in selected.orEmpty() }
+    val selectedRows = remember(displayed, selected) {
+        val ids = selected.orEmpty()
+        if (ids.isEmpty()) emptyList() else displayed.filter { it.id in ids }
+    }
+    val sections = remember(displayed, showTrash, overview == null) {
+        if (showTrash || overview != null) null else {
+            val (pinned, regular) = displayed.partition { it.draft.pinned }
+            val (completed, incomplete) = regular.partition { it.completed }
+            AgendaSections(pinned, incomplete, completed)
+        }
+    }
+    val deletedGroups = remember(showTrash, displayed) {
+        if (!showTrash) emptyMap() else displayed.sortedByDescending { it.deletedAt }.groupBy { row ->
+            row.deletedAt?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        }
+    }
     val byTime = remember(overview, courses, displayed, dayKey) {
         if (overview == null) emptyList() else (
             displayed.map { AgendaTimelineRow.Task(it, dayKey) } + courses.map { AgendaTimelineRow.Course(it) }
@@ -336,7 +351,9 @@ internal fun IosAgendaScreen(
     var burst by remember { mutableStateOf<AgendaBurst?>(null) }
     var lastSound by remember { mutableStateOf<kotlin.time.TimeMark?>(null) }
     val incompleteCount = remember(displayed) { displayed.count { !it.completed } }
-    LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress) openSwipe = null }
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress }.collect { if (it) openSwipe = null }
+    }
     val retryFailed = stringResource(Res.string.ios_agenda_retry_failed)
     val homeCard: @Composable LazyItemScope.(IosTodo) -> Unit = { row ->
         val preview = cloud.completion.previewCheckmarks[row.id]
@@ -487,9 +504,6 @@ internal fun IosAgendaScreen(
             ) {
                 when {
                     showTrash -> {
-                        val deletedGroups = displayed.sortedByDescending { it.deletedAt }.groupBy { row ->
-                            row.deletedAt?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                        }
                         if (displayed.isEmpty()) item("trash-empty") {
                             Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Image(painterResource(Res.drawable.agenda_no_recently_deleted), null, Modifier.size(115.dp),
@@ -499,7 +513,7 @@ internal fun IosAgendaScreen(
                         }
                         deletedGroups.forEach { (deletedOn, rows) ->
                             item("trash-date/$deletedOn") { AgendaSectionHeader(deletedOn?.let { stringResource(Res.string.ios_agenda_deleted_on, it) } ?: stringResource(Res.string.ios_agenda_recently_deleted)) }
-                            items(rows, key = { it.id }) { homeCard(it) }
+                            items(rows, key = { it.id }, contentType = { "task" }) { homeCard(it) }
                         }
                     }
                     overview != null -> {
@@ -512,7 +526,7 @@ internal fun IosAgendaScreen(
                                 Text(stringResource(Res.string.ios_agenda_empty_day), fontWeight = FontWeight.Medium, fontSize = 16.sp)
                             }
                         }
-                        items(byTime, key = { it.key }) { entry ->
+                        items(byTime, key = { it.key }, contentType = { if (it is AgendaTimelineRow.Task) "task" else "course" }) { entry ->
                             when (entry) {
                                 is AgendaTimelineRow.Task -> homeCard(entry.item)
                                 is AgendaTimelineRow.Course -> Box(Modifier.animateItem(placementSpec = agendaSpring(300, .1f)).padding(horizontal = 12.dp)) {
@@ -522,7 +536,7 @@ internal fun IosAgendaScreen(
                         }
                     }
                     else -> {
-                        item("filters") {
+                        item("filters", contentType = "filters") {
                             AgendaGroupBar(data.groups, if (filterUngrouped) 0L else groupId, { filter ->
                                 groupId = filter?.takeUnless { it == 0L }
                                 filterUngrouped = filter == 0L
@@ -532,28 +546,26 @@ internal fun IosAgendaScreen(
                                 editingGroups = true
                             })
                         }
-                        val pinned = displayed.filter { it.draft.pinned }
-                        val incomplete = displayed.filter { !it.draft.pinned && !it.completed }
-                        val completed = displayed.filter { !it.draft.pinned && it.completed }
+                        val (pinned, incomplete, completed) = requireNotNull(sections)
                         if (pinned.isNotEmpty()) {
                             item("pinned") {
                                 Box(Modifier.animateItem(placementSpec = agendaSpring(300, .1f))) {
                                     AgendaSectionHeader(stringResource(Res.string.ios_agenda_pinned), showPinned) { showPinned = !showPinned
                                 }
                             } }
-                            if (showPinned) items(pinned, key = { it.id }) { homeCard(it) }
+                            if (showPinned) items(pinned, key = { it.id }, contentType = { "task" }) { homeCard(it) }
                         }
                         if (pinned.isNotEmpty() && incomplete.isNotEmpty()) item("incomplete") {
                             Box(Modifier.animateItem(placementSpec = agendaSpring(300, .1f))) { AgendaSectionHeader(stringResource(Res.string.ios_agenda_uncompleted)) }
                         }
-                        items(incomplete, key = { it.id }) { homeCard(it) }
+                        items(incomplete, key = { it.id }, contentType = { "task" }) { homeCard(it) }
                         if (completed.isNotEmpty()) {
                             item("completed") {
                                 Box(Modifier.animateItem(placementSpec = agendaSpring(300, .1f))) {
                                     AgendaSectionHeader(stringResource(Res.string.ios_agenda_completed), showCompleted) { showCompleted = !showCompleted
                                 }
                             } }
-                            if (showCompleted) items(completed, key = { it.id }) { homeCard(it) }
+                            if (showCompleted) items(completed, key = { it.id }, contentType = { "task" }) { homeCard(it) }
                         }
                     }
                 }
@@ -1022,3 +1034,10 @@ private fun AgendaGroupEditor(
         )
     }
 }
+
+
+private data class AgendaSections(
+    val pinned: List<IosTodo>,
+    val incomplete: List<IosTodo>,
+    val completed: List<IosTodo>
+)

@@ -44,7 +44,9 @@ Gradle 模块共用 JDK 21、Android SDK 37 和 Gradle Wrapper。将 SDK 配置�
 <a id="android-ci-signing"></a>
 #### 安卓云端测试包签名
 
-固定签名只用于默认分支 `main` 的下载包，不用于正式发布。CI 的本地调试、模拟器测试和 PR 不需要私钥。没有配置时继续产出临时签名的 `android-debug-apks`；只配置一半或签名校验失败时停止发布，不误发临时包。
+手机性能验收使用 `:androidApp:assembleOptimized` 生成的优化包，与原调试版使用相同的 `.dev` 包名。模拟器自动化仍使用 Debug 版。iOS 真机 IPA 使用 Release 配置。
+
+固定签名只用于默认分支 `main` 的下载包，不用于正式发布。CI 的本地调试、模拟器测试和 PR 不需要私钥。没有配置时继续产出临时签名的 `android-optimized-apks` 和 `android-debug-apks`；只配置一半或签名校验失败时停止发布，不误发临时包。
 
 1. 在自己控制的电脑上生成一份专用测试密钥，使用强密码和别名 `androiddebugkey`。不要复用上架密钥或将密钥提交进任何仓库。保留一份加密备份；换密钥后，已有安装无法直接覆盖更新。
    ```sh
