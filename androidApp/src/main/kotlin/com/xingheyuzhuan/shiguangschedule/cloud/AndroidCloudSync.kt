@@ -2,9 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.cloud
 
 import android.app.Activity
 import android.app.Application
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -168,12 +166,11 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
         }
     }
 
-    fun enqueueWidgetSync() = workManager.enqueueUniqueWork(IMMEDIATE, ExistingWorkPolicy.APPEND_OR_REPLACE,
-        OneTimeWorkRequestBuilder<CloudSyncWorker>().setConstraints(network).build())
-
     suspend fun syncNow(): Boolean = scheduler.awaitSync()
 
-    private suspend fun performSync(): Boolean = syncLock.withLock {
+    private suspend fun performSync(): Boolean = syncForWidget() != WidgetCloudResult.Failed
+
+    internal suspend fun syncForWidget(): WidgetCloudResult = syncLock.withLock {
         report.restoreSuccessTime()
         try {
             account.restore()
@@ -181,15 +178,16 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
             throw cancelled
         } catch (error: Exception) {
             report.fail(error)
-            return@withLock false
+            return@withLock WidgetCloudResult.Failed
         }
-        val uid = account.session.value?.user?.id ?: return@withLock true
-        report.sync {
+        val uid = account.session.value?.user?.id ?: return@withLock WidgetCloudResult.LocalOnly
+        val synced = report.sync {
             viewsRefreshed = false
             val conflicts = engine.sync(account.transport(uid))
             if (!viewsRefreshed) refreshViews()
             conflicts
         }
+        if (synced) WidgetCloudResult.Synced else WidgetCloudResult.Failed
     }
 
     private suspend fun refreshViews() {
@@ -204,7 +202,6 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
     }
 
     companion object {
-        private const val IMMEDIATE = "chicken-cloud-sync"
         private const val RECONNECT = "chicken-cloud-reconnect"
         private const val PERIODIC = "chicken-cloud-catch-up"
         private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -221,13 +218,5 @@ class CloudSyncWorker(context: Context, parameters: WorkerParameters) : Coroutin
     override suspend fun doWork(): Result {
         val cloud = (applicationContext as? com.xingheyuzhuan.shiguangschedule.MyApplication)?.cloudSync
         return if (cloud == null || cloud.syncNow()) Result.success() else Result.retry()
-    }
-}
-
-class CloudSyncWidgetReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val cloud = (context.applicationContext as? com.xingheyuzhuan.shiguangschedule.MyApplication)?.cloudSync ?: return
-        val pending = goAsync()
-        cloud.enqueueWidgetSync().result.addListener({ pending.finish() }, { it.run() })
     }
 }

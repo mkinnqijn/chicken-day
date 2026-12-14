@@ -144,8 +144,13 @@ private struct TodoWidgetView: View {
     private var sectionTitleHeight: CGFloat { large ? 20 : 17 }
     private let hideTouchTarget = CGFloat(AgendaWidgetItem.hideTargetSize)
 
-    private func height(for item: AgendaWidgetItem) -> CGFloat {
-        CGFloat(item.rowHeight(large: large, compact: family == .systemSmall))
+    private var completionWidth: CGFloat { large ? 40 : 32 }
+
+    private func detailWidth(for item: AgendaWidgetItem, in width: CGFloat) -> Double {
+        if #available(iOSApplicationExtension 17.0, *) {
+            return Double(max(0, width - completionWidth - (item.completionToken == nil ? 0 : hideTouchTarget)))
+        }
+        return Double(width)
     }
 
     var body: some View {
@@ -162,7 +167,8 @@ private struct TodoWidgetView: View {
 
     private var layout: some View {
         GeometryReader { geometry in
-            let sections = visibleSections(height: geometry.size.height - headerHeight - headerGap)
+            let sections = visibleSections(width: geometry.size.width,
+                                           height: geometry.size.height - headerHeight - headerGap)
             VStack(alignment: .leading, spacing: 0) {
                 header
                 if sections.isEmpty {
@@ -180,11 +186,11 @@ private struct TodoWidgetView: View {
                                     .padding(.bottom, 2)
                             }
                             sectionHeader(section.section)
-                            ForEach(section.rows) { item in
-                                if item.id != section.rows.first?.id {
+                            ForEach(section.rows) { row in
+                                if row.id != section.rows.first?.id {
                                     divider(overdue: false).padding(.leading, 26)
                                 }
-                                todoRow(item, compact: section.compactID == item.id)
+                                todoRow(row)
                             }
                         }
                     }
@@ -235,20 +241,21 @@ private struct TodoWidgetView: View {
         .frame(height: sectionTitleHeight)
     }
 
-    private func todoRow(_ item: AgendaWidgetItem, compact: Bool) -> some View {
-        let rowHeight = compact ? CGFloat(item.condensedHeight) : height(for: item)
+    private func todoRow(_ row: AgendaWidgetItem.Row) -> some View {
+        let item = row.item
+        let rowHeight = CGFloat(row.height)
         return HStack(spacing: 0) {
             if #available(iOS 17.0, *) {
                 Button(intent: AgendaWidgetCompletionIntent(todoID: item.id, completed: !item.completed,
                                                              completionToken: item.completionToken ?? "")) {
                     completionIcon(item)
-                        .frame(width: large ? 40 : 32, height: rowHeight)
+                        .frame(width: completionWidth, height: rowHeight)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.completed ? "撤销完成" : "完成待办")
             }
-            todoDetailLink(item, compact: compact, rowHeight: rowHeight)
+            todoDetailLink(row)
             if #available(iOS 17.0, *), let token = item.completionToken {
                 Button(intent: HideCompletedAgendaWidgetItemIntent(completionToken: token)) {
                     Image(systemName: "trash")
@@ -272,44 +279,46 @@ private struct TodoWidgetView: View {
             .foregroundStyle(item.completed ? WidgetColors.todoAccent : WidgetColors.todoCheckbox)
     }
 
-    private func todoDetailLink(_ item: AgendaWidgetItem, compact: Bool, rowHeight: CGFloat) -> some View {
-        let details = item.details(condensed: compact)
+    private func todoDetailLink(_ row: AgendaWidgetItem.Row) -> some View {
+        let item = row.item
         return Link(destination: URL(string: "chickenday://agenda?todo=\(item.id)")!) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.title)
                         .font(.system(size: large ? 16 : 14))
-                        .lineLimit(compact ? 1 : 2)
+                        .lineLimit(row.titleLimit)
                         .foregroundStyle(item.completed ? WidgetColors.todoSecondary : Color.primary)
                         .strikethrough(item.completed)
-                    if family == .systemSmall {
-                        ForEach(details) { detail in
-                            metadataLine(icon: detail.icon, text: detail.text)
+                    if row.columnWidth == 0 {
+                        ForEach(row.details) { detail in
+                            metadataLine(detail, locationLimit: row.locationLimit)
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if family != .systemSmall && !details.isEmpty {
+                if row.columnWidth > 0 {
                     VStack(alignment: .leading, spacing: 2) {
-                        ForEach(details) { detail in
-                            metadataLine(icon: detail.icon, text: detail.text)
+                        ForEach(row.details) { detail in
+                            metadataLine(detail, locationLimit: row.locationLimit)
                         }
                     }
-                    .frame(width: large ? 130 : 106, alignment: .leading)
+                    .frame(width: CGFloat(row.columnWidth), alignment: .leading)
                 }
             }
-            .frame(height: rowHeight)
+            .frame(height: CGFloat(row.height))
             .contentShape(Rectangle())
         }
     }
 
-    private func metadataLine(icon: String, text: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
+    private func metadataLine(_ detail: AgendaWidgetItem.Detail, locationLimit: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Image(systemName: detail.icon)
                 .font(.system(size: large ? 12 : 10))
-            Text(text)
+                .frame(width: large ? 16 : 14)
+            Text(detail.text)
                 .font(.system(size: large ? 13 : 11))
-                .lineLimit(1)
+                .lineLimit(detail.icon == "location" ? locationLimit : 1)
+                .minimumScaleFactor(detail.icon == "location" ? 1 : 0.8)
         }
         .foregroundStyle(WidgetColors.todoSecondary)
     }
@@ -322,34 +331,34 @@ private struct TodoWidgetView: View {
 
     private struct VisibleSection {
         let section: AgendaWidgetSection
-        let rows: [AgendaWidgetItem]
-        let compactID: Int64?
+        let rows: [AgendaWidgetItem.Row]
     }
 
-    private func visibleSections(height: CGFloat) -> [VisibleSection] {
+    private func visibleSections(width: CGFloat, height: CGFloat) -> [VisibleSection] {
         var remaining = height
         var visible: [VisibleSection] = []
         for section in entry.sections {
             let spacing: CGFloat = visible.last.map { $0.section.isOverdue || section.isOverdue ? 4 : 3 } ?? 0
             let available = remaining - sectionTitleHeight - spacing
-            var rows: [AgendaWidgetItem] = []
+            var rows: [AgendaWidgetItem.Row] = []
             var used: CGFloat = 0
-            var compactID: Int64?
             for item in section.items {
-                let cost = self.height(for: item) + (rows.isEmpty ? 0 : 1)
-                guard used + cost <= available else {
-                    if available - used >= CGFloat(item.condensedHeight) + (rows.isEmpty ? 0 : 1) {
-                        rows.append(item)
-                        compactID = item.id
+                let linkWidth = detailWidth(for: item, in: width)
+                let room = available - used - (rows.isEmpty ? 0 : 1)
+                let full = item.row(large: large, small: family == .systemSmall, width: linkWidth)
+                guard CGFloat(full.height) <= room else {
+                    let tight = item.row(large: large, small: family == .systemSmall, width: linkWidth, condensed: true)
+                    if CGFloat(tight.height) <= room {
+                        rows.append(tight)
                         used = available
                     }
                     break
                 }
-                rows.append(item)
-                used += cost
+                used += CGFloat(full.height) + (rows.isEmpty ? 0 : 1)
+                rows.append(full)
             }
             guard !rows.isEmpty else { break }
-            visible.append(VisibleSection(section: section, rows: rows, compactID: compactID))
+            visible.append(VisibleSection(section: section, rows: rows))
             remaining = available - used
             if rows.count < section.items.count { break }
         }
@@ -361,6 +370,7 @@ struct ScheduleEntry: TimelineEntry {
     let date: Date
     let calendar: Calendar
     let snapshot: ScheduleSnapshot?
+    var refresh: CourseWidgetRefreshFeedback.Phase? = nil
 
     var today: ScheduleDay { snapshot?.day(at: date, calendar: calendar) ?? .unconfigured }
 
@@ -382,16 +392,25 @@ struct ScheduleProvider: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (ScheduleEntry) -> Void) {
         let now = Date()
         let calendar = WidgetDate.calendar()
+        let feedback = context.isPreview ? nil : CourseWidgetRefreshFeedback.load(from: CourseWidgetRefreshStore.file, now: now)
         let snapshot = loadSnapshot() ?? (context.isPreview ? preview(on: now, calendar: calendar) : nil)
-        completion(ScheduleEntry(date: now, calendar: calendar, snapshot: snapshot))
+        completion(ScheduleEntry(date: now, calendar: calendar, snapshot: snapshot,
+                                 refresh: feedback?.visible(at: now, snapshotAvailable: snapshot != nil)))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<ScheduleEntry>) -> Void) {
         let now = Date()
         let calendar = WidgetDate.calendar()
+        // The app publishes the terminal receipt after its atomic snapshot
+        // write. Read in that order to avoid pairing an old file with success.
+        let feedback = CourseWidgetRefreshFeedback.load(from: CourseWidgetRefreshStore.file, now: now)
         let snapshot = loadSnapshot()
-        let dates = snapshot?.timelineDates(after: now, calendar: calendar) ?? [now]
-        let entries = dates.map { ScheduleEntry(date: $0, calendar: calendar, snapshot: snapshot) }
+        var dates = Set(snapshot?.timelineDates(after: now, calendar: calendar) ?? [now])
+        dates.formUnion(feedback?.transitions(after: now) ?? [])
+        let entries = dates.sorted().map {
+            ScheduleEntry(date: $0, calendar: calendar, snapshot: snapshot,
+                          refresh: feedback?.visible(at: $0, snapshotAvailable: snapshot != nil))
+        }
         let retry = now.addingTimeInterval(60 * 60)
         let nextDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
         let nextRefresh = snapshot == nil ? retry : (nextDay ?? retry).addingTimeInterval(15 * 60)

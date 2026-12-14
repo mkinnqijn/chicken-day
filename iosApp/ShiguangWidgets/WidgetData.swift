@@ -16,6 +16,32 @@ enum WidgetLanguage {
     }
 }
 
+struct CourseWidgetRefreshFeedback: Decodable {
+    enum Phase: String, Decodable { case working, synced, localOnly, failed }
+    let phase: Phase
+    let timestamp: TimeInterval
+
+    static func load(from file: URL?, now: Date) -> Self? {
+        guard let file else { return Self(phase: .failed, timestamp: now.timeIntervalSince1970) }
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+
+    func visible(at date: Date, snapshotAvailable: Bool) -> Phase? {
+        let age = date.timeIntervalSince1970 - timestamp
+        guard age >= 0, age < 300 else { return nil }
+        if phase == .working && age >= 30 { return .failed }
+        if !snapshotAvailable && (phase == .synced || phase == .localOnly) { return .failed }
+        return phase
+    }
+
+    func transitions(after now: Date) -> [Date] {
+        guard timestamp <= now.timeIntervalSince1970 else { return [] }
+        let offsets: [TimeInterval] = phase == .working ? [30, 300] : [300]
+        return offsets.map { Date(timeIntervalSince1970: timestamp + $0) }.filter { $0 > now }
+    }
+}
+
 struct AgendaWidgetItem: Decodable, Identifiable {
     let id: Int64
     let title: String
@@ -73,15 +99,58 @@ struct AgendaWidgetItem: Decodable, Identifiable {
         return lines
     }
 
-    var condensedHeight: Double { completionToken == nil ? 44 : Self.hideTargetSize }
+    struct Row: Identifiable {
+        var id: Int64 { item.id }
+        let item: AgendaWidgetItem
+        let details: [Detail]
+        let columnWidth: Double
+        let titleLimit: Int
+        let locationLimit: Int
+        let height: Double
+    }
 
-    func rowHeight(large: Bool, compact: Bool) -> Double {
+    // As in Android's widgetMetadataWidth, leave at least 56 points for the title.
+    // Width is the link's actual space after subtracting the completion and hide controls.
+    func row(large: Bool, small: Bool, width: Double, condensed: Bool = false) -> Row {
+        let lines = details(condensed: condensed)
+        let available = max(0, width - 56 - 8)
+        let stacked = small || available < 64
+        let column = lines.isEmpty || stacked ? 0 : min(large ? 148 : 112, available)
+        let titleWidth = max(0, width - (column > 0 ? column + 8 : 0))
+        let titleLimit = condensed ? 1 : (stacked ? 2 : 4)
+        let locationLimit = condensed || stacked ? 1 : 3
+        let titleRows = Self.estimatedLines(title, width: titleWidth, size: large ? 16 : 14, limit: titleLimit)
+        let detailRows = lines.reduce(0) { count, line in
+            guard line.icon == "location" else { return count + 1 }
+            return count + Self.estimatedLines(line.text, width: column - (large ? 20 : 18),
+                                               size: large ? 13 : 11, limit: locationLimit)
+        }
         let base: Double = large ? 46 : 34
-        let rows = details().count
-        let textHeight = compact
-            ? base + Double(rows) * 15
-            : Double(rows) * (large ? 16 : 14) + Double(max(0, rows - 1)) * 2 + 4
-        return max(base, textHeight, completionToken == nil ? 0 : Self.hideTargetSize)
+        let titleHeight = Double(titleRows) * (large ? 20 : 18)
+        let contentHeight = stacked
+            ? (condensed ? titleHeight + 4 : max(base, titleHeight)) + Double(detailRows) * 15
+            : max(titleHeight, Double(detailRows) * (large ? 16 : 14) + Double(max(0, detailRows - 1)) * 2 + 4)
+        let height = max(base, contentHeight, completionToken == nil ? 0 : Self.hideTargetSize)
+        return Row(item: self, details: lines, columnWidth: column, titleLimit: titleLimit,
+                   locationLimit: locationLimit, height: height)
+    }
+
+    // Same width estimates as TodayTodoWidget.kt, respecting explicit line breaks as well.
+    private static func estimatedLines(_ text: String, width: Double, size: Double, limit: Int) -> Int {
+        guard limit > 1 else { return 1 }
+        let capacity = max(1, width / size)
+        var used = 0.0
+        var rows = 1
+        for character in text {
+            let units = character.isWhitespace ? 0.35 : (character.isASCII ? 0.58 : 1.0)
+            if character.isNewline || used + units > capacity {
+                rows += 1
+                if rows >= limit { break }
+                used = 0
+            }
+            if !character.isNewline { used += units }
+        }
+        return rows
     }
 
     var completionToken: String? {
@@ -245,11 +314,24 @@ struct CourseSnapshot: Codable, Equatable, Identifiable {
     var narrowInfo: String { locationText.isEmpty ? teacherText : locationText }
     var narrowTeacher: String { locationText.isEmpty ? "" : teacherText }
 
-    var timeRange: String {
-        [startTime, endTime]
-            .map { String($0.prefix(5)).trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: "–")
+    var startLabel: String { String(startTime.prefix(5)).trimmingCharacters(in: .whitespacesAndNewlines) }
+    var endLabel: String { String(endTime.prefix(5)).trimmingCharacters(in: .whitespacesAndNewlines) }
+    var timeRange: String { [startLabel, endLabel].filter { !$0.isEmpty }.joined(separator: "–") }
+}
+
+// The course list has a time column and up to three lines of course information.
+// Match the Android 60-point rows when possible, shrinking only to fit whole rows.
+struct CourseListMetrics {
+    static let dividerHeight: Double = 1
+    let visibleCount: Int
+    let rowHeight: Double
+
+    init(height: Double, count: Int) {
+        let available = max(0, height)
+        let capacity = Int((available + Self.dividerHeight) / (44 + Self.dividerHeight))
+        visibleCount = min(max(count, 0), capacity)
+        let dividers = Double(max(0, visibleCount - 1)) * Self.dividerHeight
+        rowHeight = visibleCount == 0 ? 0 : min(60, (available - dividers) / Double(visibleCount))
     }
 }
 

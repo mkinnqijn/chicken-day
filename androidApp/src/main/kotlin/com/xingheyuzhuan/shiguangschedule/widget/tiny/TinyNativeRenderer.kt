@@ -30,7 +30,7 @@ object TinyNativeRenderer {
         val pendingIntent = PendingIntent.getActivity(context, 0, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         rv.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
-        rv.bindWidgetCloudSync(context)
+        rv.bindWidgetCloudSync(context, compactHeight = true)
 
         // 数据准备
         val currentWeek = if (snapshot.current_week <= 0) null else snapshot.current_week

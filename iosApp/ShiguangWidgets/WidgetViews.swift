@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -62,6 +63,62 @@ struct WidgetCloudSyncControl: View {
     }
 }
 
+private struct CourseWidgetSyncControl: View {
+    let family: WidgetFamily
+    let phase: CourseWidgetRefreshFeedback.Phase?
+
+    var body: some View {
+        if #available(iOSApplicationExtension 17.0, *) {
+            Button(intent: CourseWidgetRefreshIntent()) {
+                label.invalidatableContent()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(description))
+            .accessibilityIdentifier("course-widget-sync")
+        } else if family != .systemSmall {
+            Link(destination: URL(string: "chickenday://sync/schedule")!) { label }
+                .accessibilityLabel("打开课程表并刷新")
+        }
+        // iOS 16 small widgets have a single URL. Do not draw a fake button.
+    }
+
+    private var label: some View {
+        Image(systemName: "arrow.triangle.2.circlepath")
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: WidgetCloudSyncControl.width, height: 24)
+            .overlay(alignment: .bottomTrailing) {
+                if let phase {
+                    Image(systemName: badge(phase))
+                        .font(.system(size: 10, weight: .semibold))
+                        .symbolRenderingMode(.monochrome)
+                        .foregroundStyle(phase == .failed ? Color.red : Color.accentColor)
+                }
+            }
+            .frame(width: 40, height: 40)
+            .contentShape(Rectangle())
+    }
+
+    private func badge(_ phase: CourseWidgetRefreshFeedback.Phase) -> String {
+        switch phase {
+        case .working: "clock.fill"
+        case .synced: "checkmark.circle.fill"
+        case .localOnly: "iphone"
+        case .failed: "exclamationmark.circle.fill"
+        }
+    }
+
+    private var description: LocalizedStringKey {
+        switch phase {
+        case .none: "云端同步"
+        case .working: "正在同步课程表"
+        case .synced: "课程表已同步，点按可再同步"
+        case .localOnly: "仅刷新本机课表，未同步云端"
+        case .failed: "课程表未能同步，点按重试"
+        }
+    }
+}
+
 struct ScheduleWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let entry: ScheduleEntry
@@ -71,12 +128,15 @@ struct ScheduleWidgetView: View {
         contents
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .overlay(alignment: .topTrailing) {
-                WidgetCloudSyncControl(family: family).offset(y: -4)
+                // Keep the original 28 × 24 icon slot; enlarge only its hit area.
+                CourseWidgetSyncControl(family: family, phase: entry.refresh)
+                    .frame(width: WidgetCloudSyncControl.width, height: 24)
+                    .offset(y: -4)
             }
             .padding(.horizontal, layout == .doubleDays ? 14 : 12)
             .padding(.vertical, layout == .doubleDays ? 10 : 12)
             .modifier(CourseWidgetSurface())
-            .widgetURL(URL(string: family == .systemSmall ? "chickenday://sync/schedule" : "chickenday://schedule"))
+            .widgetURL(URL(string: "chickenday://schedule"))
     }
 
     @ViewBuilder
@@ -149,21 +209,29 @@ private struct CompactCoursesView: View {
         let isPreview = todayCourses.isEmpty && !tomorrowCourses.isEmpty
         let courses = isPreview ? tomorrowCourses : todayCourses
 
-        VStack(alignment: .leading, spacing: 4) {
-            WidgetHeading(title: isPreview ? "明日预告" : LocalizedStringKey(entry.date.formatted(.dateTime.weekday(.wide).locale(WidgetLanguage.locale))), week: week)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                if isPreview {
+                    Text("明日预告").font(.system(size: 11, weight: .bold))
+                } else {
+                    Text(entry.date.formatted(.dateTime.weekday(.abbreviated).locale(WidgetLanguage.locale)))
+                        .font(.system(size: 11, weight: .bold))
+                }
+                if !courses.isEmpty {
+                    let count: LocalizedStringKey = isPreview ? "共 \(courses.count) 节" : "剩余 \(courses.count) 节"
+                    Text(count).font(.system(size: 8))
+                }
+                Spacer(minLength: 0)
+                Text("第 \(week) 周").font(.system(size: 10))
+            }
+            .foregroundStyle(WidgetColors.courseSecondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.trailing, WidgetCloudSyncControl.width)
             if courses.isEmpty {
                 WidgetStatus(title: todayEmptyTitle(hasClasses: entry.today.hasClasses))
             } else {
-                FixedCourseSlots(courses: courses, snapshot: entry.snapshot, height: 34)
-                if isPreview {
-                    Text("共 \(courses.count) 节")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("剩余 \(courses.count) 节")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+                FixedCourseSlots(courses: courses, snapshot: entry.snapshot, compact: true)
             }
         }
     }
@@ -178,33 +246,48 @@ private struct WideCoursesView: View {
         let isPreview = layout == .vertical && !entry.today.hasClasses && !entry.tomorrow.all.isEmpty
         let courses = isPreview ? entry.tomorrow.all : entry.today.remaining
         let weekday = entry.date.formatted(.dateTime.weekday(.wide).locale(WidgetLanguage.locale))
-        let rowHeight: CGFloat = 24
-        let rowSpacing: CGFloat = 4
-
-        GeometryReader { geometry in
-            let availableRows = max(0, Int((geometry.size.height - 27 + rowSpacing) / (rowHeight + rowSpacing)))
-            VStack(alignment: .leading, spacing: rowSpacing) {
-                HStack(spacing: 4) {
-                    if isPreview {
-                        Text("明日预告").font(.system(size: 14, weight: .semibold))
-                    } else {
-                        Text("第 \(week) 周  \(weekday)").font(.system(size: 14, weight: .semibold))
-                    }
-                    Spacer(minLength: 2)
-                    if !courses.isEmpty {
-                        Text(isPreview ? "明天有 \(courses.count) 节课" : "今日还有 \(courses.count) 节课")
-                            .font(.caption2).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                if isPreview {
+                    Text("明日预告").font(.system(size: 14, weight: .semibold))
+                } else {
+                    Text("第 \(week) 周  \(weekday)").font(.system(size: 14, weight: .semibold))
+                }
+                Spacer(minLength: 2)
+                if !courses.isEmpty {
+                    let summary: LocalizedStringKey = isPreview
+                        ? "明天有 \(courses.count) 节课" : "今日还有 \(courses.count) 节课"
+                    Text(summary).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+            .frame(height: 20)
+            .padding(.trailing, WidgetCloudSyncControl.width)
+            if courses.isEmpty {
+                WidgetStatus(title: todayEmptyTitle(hasClasses: entry.today.hasClasses))
+            } else if layout == .vertical {
+                GeometryReader { geometry in
+                    let metrics = CourseListMetrics(height: Double(geometry.size.height), count: courses.count)
+                    VStack(spacing: 0) {
+                        ForEach(courses.prefix(metrics.visibleCount)) { course in
+                            if course.id != courses.first?.id {
+                                WidgetColors.courseDivider
+                                    .frame(height: CGFloat(CourseListMetrics.dividerHeight))
+                                    .padding(.horizontal, 6)
+                            }
+                            VerticalCourseRow(course: course, snapshot: entry.snapshot)
+                                .frame(height: CGFloat(metrics.rowHeight))
+                        }
                     }
                 }
-                .lineLimit(1)
-                .frame(height: 20)
-                .padding(.trailing, WidgetCloudSyncControl.width)
-                if courses.isEmpty {
-                    WidgetStatus(title: todayEmptyTitle(hasClasses: entry.today.hasClasses))
-                } else {
-                    ForEach(courses.prefix(availableRows)) { course in
-                        CourseRow(course: course, snapshot: entry.snapshot, narrow: false)
-                            .frame(height: rowHeight)
+            } else {
+                GeometryReader { geometry in
+                    let availableRows = max(0, Int((geometry.size.height + 4) / 28))
+                    VStack(spacing: 4) {
+                        ForEach(courses.prefix(availableRows)) { course in
+                            TodayCourseRow(course: course, snapshot: entry.snapshot)
+                                .frame(height: 24)
+                        }
                     }
                 }
             }
@@ -212,8 +295,44 @@ private struct WideCoursesView: View {
     }
 }
 
-private struct DoubleDaysView: View {
+private struct VerticalCourseRow: View {
+    let course: CourseSnapshot
+    let snapshot: ScheduleSnapshot?
     @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(courseColor(course, in: snapshot, scheme: colorScheme))
+                .frame(width: 4, height: 32)
+            if !course.timeRange.isEmpty {
+                VStack(spacing: 2) {
+                    if !course.startLabel.isEmpty { Text(course.startLabel) }
+                    if !course.endLabel.isEmpty { Text(course.endLabel).foregroundStyle(.secondary) }
+                }
+                .font(.system(size: 10.5, weight: .bold))
+                .monospacedDigit()
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.trailing, 2)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(course.fullDisplayName).font(.system(size: 13, weight: .bold))
+                if !course.locationText.isEmpty {
+                    Text(course.locationText).font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+                if !course.teacherText.isEmpty {
+                    Text(course.teacherText).font(.system(size: 9)).foregroundStyle(WidgetColors.courseHint)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct DoubleDaysView: View {
     let entry: ScheduleEntry
     let week: Int
 
@@ -279,27 +398,49 @@ private struct DoubleDaysView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                VStack(spacing: 2) {
-                    doubleDayCourse(courses[0])
-                    Rectangle()
-                        .fill(courses.count > 1 ? WidgetColors.courseDivider : Color.clear)
-                        .frame(height: 1)
-                        .padding(.horizontal, 6)
-                    if courses.count > 1 {
-                        doubleDayCourse(courses[1])
-                    } else {
-                        Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
+                FixedCourseSlots(courses: courses, snapshot: entry.snapshot, compact: false)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+}
 
-    private func doubleDayCourse(_ course: CourseSnapshot) -> some View {
+// Both Android compact and double-day widgets reserve the second slot, even with one course.
+private struct FixedCourseSlots: View {
+    let courses: [CourseSnapshot]
+    let snapshot: ScheduleSnapshot?
+    let compact: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        GeometryReader { geometry in
+            let hasSecond = courses.count > 1
+            let slotHeight = max(0, (geometry.size.height - (hasSecond ? 5 : 0)) / 2)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(0..<2) { index in
+                    if index == 1 && hasSecond {
+                        WidgetColors.courseDivider
+                            .frame(height: 1)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                    }
+                    Group {
+                        if courses.indices.contains(index) {
+                            courseRow(courses[index])
+                        } else {
+                            Color.clear.accessibilityHidden(true)
+                        }
+                    }
+                    .frame(height: slotHeight)
+                }
+            }
+        }
+    }
+
+    private func courseRow(_ course: CourseSnapshot) -> some View {
         HStack(spacing: 6) {
             RoundedRectangle(cornerRadius: 2)
-                .fill(courseColor(course, in: entry.snapshot, scheme: colorScheme))
+                .fill(courseColor(course, in: snapshot, scheme: colorScheme))
                 .frame(width: 4)
                 .padding(.vertical, 2)
             VStack(alignment: .leading, spacing: 1) {
@@ -309,8 +450,8 @@ private struct DoubleDaysView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(WidgetColors.courseTitle)
                         .lineLimit(1)
-                    Spacer(minLength: 0)
-                    if course.narrowInfo.isEmpty && !time.isEmpty { doubleDayTime(time) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if course.narrowInfo.isEmpty && !time.isEmpty { timeLabel(time) }
                 }
                 if !course.narrowInfo.isEmpty {
                     HStack(spacing: 4) {
@@ -318,8 +459,8 @@ private struct DoubleDaysView: View {
                             .font(.system(size: 10))
                             .foregroundStyle(WidgetColors.courseSecondary)
                             .lineLimit(1)
-                        Spacer(minLength: 0)
-                        if !time.isEmpty { doubleDayTime(time) }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !time.isEmpty { timeLabel(time) }
                     }
                 }
                 if !course.narrowTeacher.isEmpty {
@@ -330,12 +471,13 @@ private struct DoubleDaysView: View {
                 }
             }
         }
-        .padding(4)
+        .padding([.horizontal, .top], 4)
+        .padding(.bottom, compact ? 2 : 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
-    private func doubleDayTime(_ text: String) -> some View {
+    private func timeLabel(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 10))
             .foregroundStyle(WidgetColors.courseSecondary)
@@ -345,84 +487,12 @@ private struct DoubleDaysView: View {
     }
 }
 
-private struct FixedCourseSlots: View {
-    let courses: [CourseSnapshot]
-    let snapshot: ScheduleSnapshot?
-    let height: CGFloat
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            ForEach(0..<2) { index in
-                Group {
-                    if courses.indices.contains(index) {
-                        CourseRow(course: courses[index], snapshot: snapshot, narrow: true)
-                    } else {
-                        Color.clear.accessibilityHidden(true)
-                    }
-                }
-                .frame(height: height)
-            }
-        }
-    }
-}
-
-private struct CourseRow: View {
+private struct TodayCourseRow: View {
     let course: CourseSnapshot
     let snapshot: ScheduleSnapshot?
-    let narrow: Bool
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Group {
-            if narrow {
-                narrowRow
-            } else {
-                wideRow
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(.leading, 6)
-        .background(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(courseColor(course, in: snapshot, scheme: colorScheme))
-                .frame(width: 3)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var narrowRow: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 3) {
-                Text(course.narrowDisplayName)
-                    .font(.system(size: 11, weight: .semibold))
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                Spacer(minLength: 0)
-                if course.narrowInfo.isEmpty && !course.timeRange.isEmpty {
-                    timeText
-                }
-            }
-            if !course.narrowInfo.isEmpty {
-                HStack(spacing: 3) {
-                    Text(course.narrowInfo)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    Spacer(minLength: 0)
-                    if !course.timeRange.isEmpty { timeText }
-                }
-                if !course.narrowTeacher.isEmpty {
-                    Text(course.narrowTeacher)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-        }
-    }
-
-    private var wideRow: some View {
         HStack(spacing: 6) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(course.fullDisplayName)
@@ -440,16 +510,23 @@ private struct CourseRow: View {
                 .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if !course.timeRange.isEmpty { timeText.fixedSize(horizontal: true, vertical: false) }
+            if !course.timeRange.isEmpty {
+                Text(course.timeRange)
+                    .font(.system(size: 9))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(.secondary)
+            }
         }
-    }
-
-    private var timeText: some View {
-        Text(course.timeRange)
-            .font(.system(size: 9))
-            .monospacedDigit()
-            .lineLimit(1)
-            .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(.leading, 6)
+        .background(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(courseColor(course, in: snapshot, scheme: colorScheme))
+                .frame(width: 3)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -470,23 +547,6 @@ private struct CourseMetadata: View {
         }
         .font(.system(size: 10))
         .foregroundStyle(.secondary)
-    }
-}
-
-private struct WidgetHeading: View {
-    let title: LocalizedStringKey
-    let week: Int
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(title).font(.system(size: 12, weight: .bold)).lineLimit(1)
-            Spacer(minLength: 0)
-            Text("第 \(week) 周")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .padding(.trailing, WidgetCloudSyncControl.width)
     }
 }
 

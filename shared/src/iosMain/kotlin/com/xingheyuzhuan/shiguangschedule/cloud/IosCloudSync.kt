@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import okio.FileSystem
@@ -249,8 +250,21 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
 
     suspend fun syncNow(): Boolean = account != null && scheduler.awaitSync()
 
-    private suspend fun performSync(): Boolean = lock.withLock {
-        val auth = account ?: return@withLock false
+    // A widget action already has its own execution window. It must not flip the
+    // BGAppRefresh flag or wait for the foreground-only scheduler to wake up.
+    suspend fun refreshCourseWidget(): IosCourseSyncResult = withContext(Dispatchers.IO) {
+        refreshIosCourseWidget(lock, ::syncLocked) {
+            koin.get<IosSyncReceiver>().refreshAfterCloudSync()
+        }
+    }
+
+    private suspend fun performSync(): Boolean = account != null && lock.withLock {
+        // Keep the scheduler's existing signed-out no-op semantics.
+        syncLocked() != IosCourseSyncResult.Failed
+    }
+
+    private suspend fun syncLocked(): IosCourseSyncResult {
+        val auth = account ?: return IosCourseSyncResult.LocalOnly
         report.restoreSuccessTime()
         try {
             auth.restore()
@@ -258,15 +272,16 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
             throw cancelled
         } catch (error: Exception) {
             report.fail(error)
-            return@withLock false
+            return IosCourseSyncResult.Failed
         }
-        val uid = auth.session.value?.user?.id ?: return@withLock true
-        report.sync {
+        val uid = auth.session.value?.user?.id ?: return IosCourseSyncResult.LocalOnly
+        val synced = report.sync {
             viewsRefreshed = false
             val conflicts = engine.sync(auth.transport(uid))
             if (!viewsRefreshed) refreshViews()
             conflicts
         }
+        return if (synced) IosCourseSyncResult.Synced else IosCourseSyncResult.Failed
     }
 
     private suspend fun refreshViews() {

@@ -1,0 +1,7 @@
+<resources>
+    <string name="widget_sync_queued">Refresh requested</string>
+    <string name="widget_sync_working">Syncing courses</string>
+    <string name="widget_sync_done">Courses synced. Tap to sync again.</string>
+    <string name="widget_sync_local">Local schedule refreshed. Cloud not synced.</string>
+    <string name="widget_sync_failed">Course sync did not complete. Tap to retry.</string>
+</resources>

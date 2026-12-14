@@ -10,6 +10,7 @@ import com.xingheyuzhuan.shiguangschedule.agenda.IosAgendaSettings
 import com.xingheyuzhuan.shiguangschedule.agenda.IosOverviewActions
 import com.xingheyuzhuan.shiguangschedule.cloud.CloudSettings
 import com.xingheyuzhuan.shiguangschedule.cloud.IosCloudSync
+import com.xingheyuzhuan.shiguangschedule.cloud.IosCourseSyncResult
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoStore
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoWidgetSnapshot
 import com.xingheyuzhuan.shiguangschedule.cloud.writeAtomically
@@ -87,6 +88,16 @@ suspend fun snoozeAgendaReminder(id: Long) {
     } catch (_: Exception) {
         // A deleted task or unavailable database cannot be snoozed.
     }
+}
+
+// Invoked on the main actor, including a cold start without a Compose view.
+suspend fun refreshCourseWidget(): String = try {
+    initKoin()
+    dayCloud.refreshCourseWidget().wireValue
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    IosCourseSyncResult.Failed.wireValue
 }
 
 suspend fun runBackgroundCloudSync(): Boolean {

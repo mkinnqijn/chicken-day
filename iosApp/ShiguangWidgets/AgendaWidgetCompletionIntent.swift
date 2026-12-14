@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import WidgetKit
 #if !WIDGET_EXTENSION
 import Shared
 #endif
@@ -43,4 +44,73 @@ struct AgendaWidgetCompletionIntent: AppIntent {
 @available(iOS 17.0, *)
 @available(*, deprecated)
 extension AgendaWidgetCompletionIntent: ForegroundContinuableIntent {}
+#endif
+
+// This source belongs to both targets. Only the app owns the Koin graph,
+// account, sync checkpoint and databases. Share a short-lived receipt, not
+// credentials or an additional writable copy of the user's library.
+enum CourseWidgetRefreshStore {
+    static var file: URL? {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "ScheduleAppGroup") as? String,
+              !group.isEmpty,
+              let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+        else { return nil }
+        return directory.appendingPathComponent("course-widget-refresh.json")
+    }
+
+    static func publish(_ phase: String) throws {
+        guard let file else { throw CocoaError(.fileNoSuchFile) }
+        let data = try JSONSerialization.data(withJSONObject: [
+            "phase": phase, "timestamp": Date().timeIntervalSince1970
+        ])
+        try data.write(to: file, options: .atomic)
+    }
+}
+
+@MainActor
+enum CourseWidgetRefreshAction {
+    private static var running = false
+
+    static func run() async {
+        guard !running else { return }
+        running = true
+        defer {
+            running = false
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        do {
+            #if WIDGET_EXTENSION
+            // Never start another database owner in the extension if the OS
+            // cannot dispatch the intent to the host.
+            try CourseWidgetRefreshStore.publish("failed")
+            #else
+            try CourseWidgetRefreshStore.publish("working")
+            let phase = try await MainViewControllerKt.refreshCourseWidget()
+            try CourseWidgetRefreshStore.publish(phase)
+            #endif
+        } catch {
+            try? CourseWidgetRefreshStore.publish("failed")
+        }
+    }
+}
+
+@available(iOS 17.0, *)
+struct CourseWidgetRefreshIntent: AppIntent {
+    static var title: LocalizedStringResource = "刷新课程表"
+    static var isDiscoverable: Bool = false
+    static var openAppWhenRun: Bool = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await CourseWidgetRefreshAction.run()
+        return .result()
+    }
+}
+
+#if !WIDGET_EXTENSION
+// As with agenda completion, execute in the app process without asking to
+// continue in the foreground. This also supports the iOS 17 and 18 SDK path.
+@available(iOS 17.0, *)
+@available(*, deprecated)
+extension CourseWidgetRefreshIntent: ForegroundContinuableIntent {}
 #endif

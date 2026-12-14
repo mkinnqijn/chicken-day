@@ -151,9 +151,15 @@ struct iOSApp: App {
         guard url.scheme?.lowercased() == "chickenday" else { return }
         switch url.host?.lowercased() {
         case "sync":
-            MainViewControllerKt.requestCloudSync()
-            if url.path == "/schedule" { MainViewControllerKt.openCourseSchedulePage() }
-            if url.path == "/agenda" { MainViewControllerKt.openTodayTodoPage() }
+            if url.path == "/schedule" {
+                // Legacy widgets can only navigate. Use the same awaited
+                // action so their explicit refresh link gets a real result.
+                MainViewControllerKt.openCourseSchedulePage()
+                Task { @MainActor in await CourseWidgetRefreshAction.run() }
+            } else {
+                MainViewControllerKt.requestCloudSync()
+                if url.path == "/agenda" { MainViewControllerKt.openTodayTodoPage() }
+            }
         case "schedule":
             MainViewControllerKt.openCourseSchedulePage()
         case "agenda":
