@@ -174,6 +174,7 @@ fun WeeklyScheduleScreen(
         }
     }
 
+    val systemNavigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val onNavFraction by rememberUpdatedState(onNavHideFractionChanged)
     val floating = floatingCourse != null
     LaunchedEffect(scrollBehavior, floating) {
@@ -248,7 +249,7 @@ fun WeeklyScheduleScreen(
                 SnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
-                        .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+                        .padding(bottom = systemNavigationBarInset)
                         .offset {
                             val visible = if (floating) 0f else 1f - scrollBehavior.state.collapsedFraction
                             androidx.compose.ui.unit.IntOffset(0, -(88.dp * visible).roundToPx())

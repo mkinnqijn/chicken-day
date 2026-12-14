@@ -310,8 +310,9 @@ internal fun IosAgendaScreen(
         val ids = selected.orEmpty()
         if (ids.isEmpty()) emptyList() else displayed.filter { it.id in ids }
     }
-    val sections = remember(displayed, showTrash, overview == null) {
-        if (showTrash || overview != null) null else {
+    val showingTrash = showTrash
+    val sections = remember(displayed, showingTrash, overview == null) {
+        if (showingTrash || overview != null) null else {
             val (pinned, regular) = displayed.partition { it.draft.pinned }
             val (completed, incomplete) = regular.partition { it.completed }
             AgendaSections(pinned, incomplete, completed)
@@ -503,7 +504,7 @@ internal fun IosAgendaScreen(
                 contentPadding = PaddingValues(top = 12.dp, bottom = 104.dp)
             ) {
                 when {
-                    showTrash -> {
+                    showingTrash -> {
                         if (displayed.isEmpty()) item("trash-empty") {
                             Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Image(painterResource(Res.drawable.agenda_no_recently_deleted), null, Modifier.size(115.dp),
@@ -1034,7 +1035,6 @@ private fun AgendaGroupEditor(
         )
     }
 }
-
 
 private data class AgendaSections(
     val pinned: List<IosTodo>,

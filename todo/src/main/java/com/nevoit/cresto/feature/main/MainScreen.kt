@@ -251,6 +251,7 @@ fun MainScreen(
 
     val isSelectionModeActive by viewModel.isSelectionModeActive.collectAsState()
     val selectedItemCount by viewModel.selectedItemCount.collectAsState()
+    val selectedTodos by viewModel.selectedTodos.collectAsState()
     val cancelText = stringResource(R.string.cancel)
     val deleteText = stringResource(R.string.delete)
     val deleteIcon = painterResource(R.drawable.ic_trash)
@@ -612,7 +613,6 @@ fun MainScreen(
             }
 
             if (isShareSheetVisible) {
-                val selectedTodos by viewModel.selectedTodos.collectAsState()
                 TodoShareSheet(
                     todos = selectedTodos,
                     onDismiss = { isShareSheetVisible = false }
