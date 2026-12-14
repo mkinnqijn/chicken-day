@@ -43,16 +43,45 @@ struct AgendaWidgetItem: Decodable, Identifiable {
         self.location = location
     }
 
+    static let hideTargetSize: Double = 48
+
+    struct Detail: Identifiable {
+        let icon: String
+        let text: String
+        var id: String { icon }
+    }
+
+    // Derive layout and rendering from the same fields. A title-only task needs no trailing column.
+    func details(condensed: Bool = false) -> [Detail] {
+        var lines: [Detail] = []
+        if dueDate != endDate, let first = WidgetDate.shortMonthDay(dueDate),
+           let last = WidgetDate.shortMonthDay(endDate) {
+            lines.append(Detail(icon: "calendar", text: "\(first) - \(last)"))
+        }
+        if let start = startTime, !start.isEmpty {
+            let time = endTime.flatMap { $0.isEmpty ? nil : String($0.prefix(5)) }
+                .map { "\(start.prefix(5)) - \($0)" } ?? String(start.prefix(5))
+            lines.append(Detail(icon: "clock", text: time))
+        }
+        if let place = location?.trimmingCharacters(in: .whitespacesAndNewlines), !place.isEmpty {
+            lines.append(Detail(icon: "location", text: place))
+        }
+        // When only a single detail fits, keep the time instead of dropping every detail.
+        if condensed, let first = lines.first(where: { $0.icon == "clock" }) ?? lines.first {
+            return [first]
+        }
+        return lines
+    }
+
+    var condensedHeight: Double { completionToken == nil ? 44 : Self.hideTargetSize }
+
     func rowHeight(large: Bool, compact: Bool) -> Double {
         let base: Double = large ? 46 : 34
-        let hasLocation = location?.isEmpty == false
-        let metadataRows = compact
-            ? (hasLocation ? 1 : 0)
-            : (dueDate == endDate ? 0 : 1) + (startTime == nil ? 0 : 1) + (hasLocation ? 1 : 0)
-        let textHeight: Double = compact && hasLocation
-            ? 48
-            : Double(metadataRows) * (large ? 16 : 14) + Double(max(0, metadataRows - 1)) * 2 + 4
-        return max(base, textHeight, completionToken == nil ? 0 : 44)
+        let rows = details().count
+        let textHeight = compact
+            ? base + Double(rows) * 15
+            : Double(rows) * (large ? 16 : 14) + Double(max(0, rows - 1)) * 2 + 4
+        return max(base, textHeight, completionToken == nil ? 0 : Self.hideTargetSize)
     }
 
     var completionToken: String? {
@@ -211,6 +240,10 @@ struct CourseSnapshot: Codable, Equatable, Identifiable {
 
     var locationText: String { position.trimmingCharacters(in: .whitespacesAndNewlines) }
     var teacherText: String { teacher.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    // The two narrow Android layouts put the first available value beside the time.
+    var narrowInfo: String { locationText.isEmpty ? teacherText : locationText }
+    var narrowTeacher: String { locationText.isEmpty ? "" : teacherText }
 
     var timeRange: String {
         [startTime, endTime]

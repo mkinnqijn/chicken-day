@@ -31,7 +31,7 @@ struct CourseWidgetSurface: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        let background = colorScheme == .dark ? Color(widgetRGB: 0x1A1D22) : WidgetColors.background
+        let background = colorScheme == .dark ? Color.black : WidgetColors.background
         if #available(iOSApplicationExtension 17.0, *) {
             content.containerBackground(for: .widget) { background }
         } else {
@@ -213,6 +213,7 @@ private struct WideCoursesView: View {
 }
 
 private struct DoubleDaysView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let entry: ScheduleEntry
     let week: Int
 
@@ -298,28 +299,31 @@ private struct DoubleDaysView: View {
     private func doubleDayCourse(_ course: CourseSnapshot) -> some View {
         HStack(spacing: 6) {
             RoundedRectangle(cornerRadius: 2)
-                .fill(courseColor(course, in: entry.snapshot, scheme: .light))
+                .fill(courseColor(course, in: entry.snapshot, scheme: colorScheme))
                 .frame(width: 4)
                 .padding(.vertical, 2)
             VStack(alignment: .leading, spacing: 1) {
-                Text(course.narrowDisplayName)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(WidgetColors.courseTitle)
-                    .lineLimit(1)
                 let time = course.timeRange.replacingOccurrences(of: "–", with: "-")
                 HStack(spacing: 4) {
-                    Text(course.locationText)
+                    Text(course.narrowDisplayName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(WidgetColors.courseTitle)
                         .lineLimit(1)
                     Spacer(minLength: 0)
-                    Text(time)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                    if course.narrowInfo.isEmpty && !time.isEmpty { doubleDayTime(time) }
                 }
-                .font(.system(size: 10))
-                .foregroundStyle(WidgetColors.courseSecondary)
-                if !course.teacherText.isEmpty {
-                    Text(course.teacherText)
+                if !course.narrowInfo.isEmpty {
+                    HStack(spacing: 4) {
+                        Text(course.narrowInfo)
+                            .font(.system(size: 10))
+                            .foregroundStyle(WidgetColors.courseSecondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        if !time.isEmpty { doubleDayTime(time) }
+                    }
+                }
+                if !course.narrowTeacher.isEmpty {
+                    Text(course.narrowTeacher)
                         .font(.system(size: 9))
                         .foregroundStyle(WidgetColors.courseHint)
                         .lineLimit(1)
@@ -329,6 +333,15 @@ private struct DoubleDaysView: View {
         .padding(4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    private func doubleDayTime(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10))
+            .foregroundStyle(WidgetColors.courseSecondary)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -385,13 +398,13 @@ private struct CourseRow: View {
                     .lineLimit(1)
                     .layoutPriority(1)
                 Spacer(minLength: 0)
-                if course.locationText.isEmpty && course.teacherText.isEmpty && !course.timeRange.isEmpty {
+                if course.narrowInfo.isEmpty && !course.timeRange.isEmpty {
                     timeText
                 }
             }
-            if !course.locationText.isEmpty || !course.teacherText.isEmpty {
+            if !course.narrowInfo.isEmpty {
                 HStack(spacing: 3) {
-                    Text(course.locationText.isEmpty ? course.teacherText : course.locationText)
+                    Text(course.narrowInfo)
                         .font(.system(size: 9))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -399,8 +412,8 @@ private struct CourseRow: View {
                     Spacer(minLength: 0)
                     if !course.timeRange.isEmpty { timeText }
                 }
-                if !course.locationText.isEmpty && !course.teacherText.isEmpty {
-                    Text(course.teacherText)
+                if !course.narrowTeacher.isEmpty {
+                    Text(course.narrowTeacher)
                         .font(.system(size: 9))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

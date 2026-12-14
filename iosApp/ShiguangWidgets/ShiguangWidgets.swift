@@ -142,7 +142,7 @@ private struct TodoWidgetView: View {
     private var headerHeight: CGFloat { large ? 40 : 36 }
     private var headerGap: CGFloat { large ? 7 : 2 }
     private var sectionTitleHeight: CGFloat { large ? 20 : 17 }
-    private let hideTouchTarget: CGFloat = 44
+    private let hideTouchTarget = CGFloat(AgendaWidgetItem.hideTargetSize)
 
     private func height(for item: AgendaWidgetItem) -> CGFloat {
         CGFloat(item.rowHeight(large: large, compact: family == .systemSmall))
@@ -150,7 +150,7 @@ private struct TodoWidgetView: View {
 
     var body: some View {
         let destination = URL(string: "chickenday://agenda")
-        let background = colorScheme == .dark ? Color(red: 0.10, green: 0.10, blue: 0.12) : Color.white
+        let background = colorScheme == .dark ? Color.black : Color.white
         if #available(iOSApplicationExtension 17.0, *) {
             layout.containerBackground(for: .widget) { background }.widgetURL(destination)
         } else {
@@ -224,7 +224,7 @@ private struct TodoWidgetView: View {
     private func sectionHeader(_ section: AgendaWidgetSection) -> some View {
         HStack(spacing: 4) {
             Text(section.title)
-                .font(.system(size: large && section.isOverdue ? 16 : (large ? 14 : 12), weight: .medium))
+                .font(.system(size: section.isOverdue ? (large ? 16 : 14) : (large ? 14 : 12), weight: .medium))
                 .foregroundStyle(section.isOverdue ? WidgetColors.todoOverdue : WidgetColors.todoSecondary)
             Spacer(minLength: 0)
             Text("共 \(section.totalCount) 项")
@@ -236,7 +236,7 @@ private struct TodoWidgetView: View {
     }
 
     private func todoRow(_ item: AgendaWidgetItem, compact: Bool) -> some View {
-        let rowHeight = compact ? CGFloat(44) : height(for: item)
+        let rowHeight = compact ? CGFloat(item.condensedHeight) : height(for: item)
         return HStack(spacing: 0) {
             if #available(iOS 17.0, *) {
                 Button(intent: AgendaWidgetCompletionIntent(todoID: item.id, completed: !item.completed,
@@ -254,7 +254,9 @@ private struct TodoWidgetView: View {
                     Image(systemName: "trash")
                         .font(.system(size: large ? 17 : 15))
                         .foregroundStyle(WidgetColors.todoSecondary)
-                        .frame(width: hideTouchTarget, height: hideTouchTarget)
+                        // Preserve the original trailing glyph center while expanding its hit area.
+                        .frame(width: 44, height: 44)
+                        .frame(width: hideTouchTarget, height: hideTouchTarget, alignment: .trailing)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -271,44 +273,34 @@ private struct TodoWidgetView: View {
     }
 
     private func todoDetailLink(_ item: AgendaWidgetItem, compact: Bool, rowHeight: CGFloat) -> some View {
-        Link(destination: URL(string: "chickenday://agenda?todo=\(item.id)")!) {
-            HStack(spacing: large ? 10 : 8) {
+        let details = item.details(condensed: compact)
+        return Link(destination: URL(string: "chickenday://agenda?todo=\(item.id)")!) {
+            HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.title)
                         .font(.system(size: large ? 16 : 14))
-                        .lineLimit(2)
+                        .lineLimit(compact ? 1 : 2)
                         .foregroundStyle(item.completed ? WidgetColors.todoSecondary : Color.primary)
                         .strikethrough(item.completed)
-                    if !compact, family == .systemSmall, let location = item.location, !location.isEmpty {
-                        metadataLine(icon: "location", text: location)
+                    if family == .systemSmall {
+                        ForEach(details) { detail in
+                            metadataLine(icon: detail.icon, text: detail.text)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if !compact && family != .systemSmall {
-                    metadata(item)
+                if family != .systemSmall && !details.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(details) { detail in
+                            metadataLine(icon: detail.icon, text: detail.text)
+                        }
+                    }
+                    .frame(width: large ? 130 : 106, alignment: .leading)
                 }
             }
             .frame(height: rowHeight)
             .contentShape(Rectangle())
         }
-    }
-
-    private func metadata(_ item: AgendaWidgetItem) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if item.dueDate != item.endDate,
-               let first = WidgetDate.shortMonthDay(item.dueDate),
-               let last = WidgetDate.shortMonthDay(item.endDate) {
-                metadataLine(icon: "calendar", text: "\(first) - \(last)")
-            }
-            if let start = item.startTime {
-                let time = item.endTime.map { "\(start.prefix(5)) - \($0.prefix(5))" } ?? String(start.prefix(5))
-                metadataLine(icon: "clock", text: time)
-            }
-            if let location = item.location, !location.isEmpty {
-                metadataLine(icon: "location", text: location)
-            }
-        }
-        .frame(width: large ? 130 : 106, alignment: .leading)
     }
 
     private func metadataLine(icon: String, text: String) -> some View {
@@ -346,7 +338,7 @@ private struct TodoWidgetView: View {
             for item in section.items {
                 let cost = self.height(for: item) + (rows.isEmpty ? 0 : 1)
                 guard used + cost <= available else {
-                    if available - used >= (rows.isEmpty ? 44 : 45) {
+                    if available - used >= CGFloat(item.condensedHeight) + (rows.isEmpty ? 0 : 1) {
                         rows.append(item)
                         compactID = item.id
                         used = available

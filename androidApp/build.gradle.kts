@@ -68,6 +68,15 @@ android {
             )
             signingConfig = signingConfigs.getByName("debug")
         }
+
+        // The downloadable build keeps the existing test app's package and signing identity.
+        create("optimized") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            signingConfig = signingConfigs.getByName("persistentDevDebug")
+        }
     }
 
     compileOptions {

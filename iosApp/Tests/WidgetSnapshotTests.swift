@@ -47,7 +47,15 @@ struct WidgetSnapshotTests {
                                      startTime: "09:30", endTime: "10:00", completed: false, completedAt: nil)
         let detailed = AgendaWidgetItem(id: 8, title: "Detailed", dueDate: "2026-11-29", endDate: "2026-12-02",
                                       startTime: "09:30", endTime: "10:00", completed: false, completedAt: nil, location: "Library")
-        expect(detailed.rowHeight(large: false, compact: true) == 48, "Small row fits two title lines and location")
+        expect(payload.items[0].details().isEmpty, "Title-only rows leave the entire detail area to the title")
+        expect(timed.details().map(\.text) == ["09:30 - 10:00"], "Small and wide widgets both show time")
+        expect(detailed.details().map(\.text) == ["11/29 - 12/2", "09:30 - 10:00", "Library"],
+               "Show date, time and location in Android order")
+        expect(detailed.details(condensed: true).map(\.text) == ["09:30 - 10:00"],
+               "A tight last row still shows the time")
+        expect(detailed.rowHeight(large: false, compact: true) == 79, "Small row fits title plus all three details")
+        expect(payload.items[4].condensedHeight == 48 && payload.items[4].rowHeight(large: false, compact: false) == 48,
+               "Neither normal nor tight completed rows can clip the 48-point hide target")
         expect(detailed.rowHeight(large: false, compact: false) == 50, "Medium row fits three metadata lines")
         expect(detailed.rowHeight(large: true, compact: false) == 56, "Large row fits larger metadata")
         expect(payload.items[0].rowHeight(large: false, compact: false) == 34, "plain rows keep their original height")
@@ -97,6 +105,10 @@ struct WidgetSnapshotTests {
         expect(snapshot.courses[2].narrowDisplayName == "大学英语(听说)", "Whitespace-only abbreviation falls back")
         expect(snapshot.courses[3].narrowDisplayName == "工程数学(上)", "Null abbreviation falls back")
         expect(snapshot.courses[2].timeRange == "12:30", "Absent end time leaves only the existing time")
+        expect(snapshot.courses.prefix(4).map(\.narrowInfo) == ["A203", "B201", "李老师", ""],
+               "Narrow course rows use teacher beside time when the location is absent, else inline time with title")
+        expect(snapshot.courses.prefix(4).map(\.narrowTeacher) == ["张老师", "", "", ""],
+               "Only show a separate teacher row when both fields are present")
         let data = try JSONEncoder().encode(snapshot)
         let decoded = try JSONDecoder().decode(ScheduleSnapshot.self, from: data)
         expect(decoded == snapshot, "JSON round trip preserves course and palette fields")

@@ -1,6 +1,6 @@
 package com.nevoit.cresto.feature.home
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,18 +63,10 @@ fun LazyItemScope.TodoListItemRow(
     onCheckboxTapPosition: ((Offset) -> Unit)? = null,
     onTogglePinned: (() -> Unit)? = null,
 ) {
-    val alpha = remember { Animatable(if (isSelected) 1f else 0f) }
+    val alpha = animateFloatAsState(if (isSelected) 1f else 0f, tween(100), label = "Selection outline")
     val rowInteractionSource = remember { MutableInteractionSource() }
     val selectionOutline = AppColors.primary
     val cardCorner = AppSpecs.cardCorner
-
-    LaunchedEffect(isSelected) {
-        if (isSelected) {
-            alpha.animateTo(1f, tween(100))
-        } else {
-            alpha.animateTo(0f, tween(100))
-        }
-    }
 
     Box(
         modifier = modifier
@@ -150,14 +141,7 @@ fun LazyItemScope.TodoListSectionHead(
     showExpandIcon: Boolean = true,
     onExpandedChange: (() -> Unit)? = null
 ) {
-    val degree = remember { Animatable(if (isExpanded) 90f else 180f) }
-    LaunchedEffect(isExpanded) {
-        if (isExpanded) {
-            degree.animateTo(90f, tween(200))
-        } else {
-            degree.animateTo(180f, tween(200))
-        }
-    }
+    val degree = animateFloatAsState(if (isExpanded) 90f else 180f, tween(200), label = "Section arrow")
     val interactionSource = remember { MutableInteractionSource() }
     val expandableModifier = if (onExpandedChange != null) {
         Modifier.clickable(
