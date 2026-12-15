@@ -182,6 +182,11 @@ final class AgendaInteractionTests: XCTestCase {
         let sample = chineseApp("SampleAgenda")
         XCTAssertTrue(element("归还图书", in: sample).waitForExistence(timeout: 25))
         recordScreenshot("sample-agenda", sample)
+        let completed = element("整理课堂笔记", in: sample)
+        XCTAssertTrue(completed.waitForExistence(timeout: 8))
+        completed.tap()
+        XCTAssertTrue(element("待办详情", in: sample).waitForExistence(timeout: 8))
+        recordScreenshot("completed-detail", sample)
         sample.terminate()
         let screens = [
             "CourseSchedule", "DayPlan", "Settings", "TimeScheduleManagement",
@@ -194,8 +199,14 @@ final class AgendaInteractionTests: XCTestCase {
         for screen in screens {
             let app = chineseApp(screen)
             // Allow the navigation animation and the first database observation to finish.
-            _ = element("添加新待办事项", in: app).waitForNonExistence(timeout: 2)
             Thread.sleep(forTimeInterval: 1.5)
+            if screen == "CourseSchedule" {
+                XCTAssertFalse(element("请设置开学日期", in: app).exists)
+            }
+            if screen == "CourseManagementList" {
+                let course = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "线性代数"))
+                XCTAssertTrue(course.firstMatch.waitForExistence(timeout: 8))
+            }
             XCTAssertEqual(app.state, .runningForeground, screen)
             recordScreenshot("screen-" + screen, app)
             app.terminate()

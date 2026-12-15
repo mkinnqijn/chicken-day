@@ -5,6 +5,9 @@ import com.xingheyuzhuan.shiguangschedule.agenda.AgendaReviewItem
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodoDraft
 import com.xingheyuzhuan.shiguangschedule.data.db.main.Course
 import com.xingheyuzhuan.shiguangschedule.data.repository.CourseTableRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
+import com.xingheyuzhuan.shiguangschedule.navigation.AddEditCourseChannel
+import com.xingheyuzhuan.shiguangschedule.navigation.PresetCourseData
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.toKString
 import kotlinx.coroutines.flow.first
@@ -43,7 +46,11 @@ internal actual suspend fun simulatorTestDestination(todos: IosTodoStore): Desti
         "ThemeSettings" -> Destination.ThemeSettings
         "BackupAndRestore" -> Destination.BackupAndRestore
         "LanguageSettings" -> Destination.LanguageSettings
-        "AddEditCourse" -> Destination.AddEditCourse()
+        "AddEditCourse" -> {
+            // The course editor awaits the same preset sent by the course list's add button.
+            AddEditCourseChannel.sendEvent(PresetCourseData(startSection = 1, endSection = 2))
+            Destination.AddEditCourse()
+        }
         "CourseManagementDetail" -> Destination.CourseManagementDetail("线性代数")
         "SingleScheduleEdit" -> Destination.SingleScheduleEdit()
         "ComboScheduleEdit" -> Destination.ComboScheduleEdit()
@@ -55,6 +62,7 @@ private suspend fun seedScreenSamples(todos: IosTodoStore) {
     val tables = KoinPlatform.getKoin().get<CourseTableRepository>()
     val table = tables.getAllCourseTables().first { it.isNotEmpty() }.first()
     if (tables.getCoursesWithWeeksByTableId(table.id).first().isEmpty()) {
+        KoinPlatform.getKoin().get<AppSettingsRepository>().setSemesterStartDateFromWeek(16)
         val names = listOf("线性代数", "大学物理", "程序设计与实践", "体育", "中国近现代史纲要")
         for (i in 0 until 15) {
             val section = i / 5 * 3 + 1
@@ -79,7 +87,8 @@ private suspend fun seedScreenSamples(todos: IosTodoStore) {
         AgendaReviewItem(IosTodoDraft(title, dueDate = today.toString(), startTime = "19:00", endTime = "20:30",
             groupId = group, location = "自习室", flag = 3), listOf("检查图表", "核对引用")),
         AgendaReviewItem(IosTodoDraft("归还图书", dueDate = today.plus(-1, DateTimeUnit.DAY).toString()), emptyList()),
-        AgendaReviewItem(IosTodoDraft("整理课堂笔记", dueDate = today.toString()), emptyList(), completed = true),
+        AgendaReviewItem(IosTodoDraft("整理课堂笔记", dueDate = today.toString(), startTime = "14:00",
+            endTime = "15:30", groupId = group, location = "教学楼 202"), listOf("检查公式", "整理图表"), completed = true),
         AgendaReviewItem(IosTodoDraft("复习第一章", groupId = group), listOf("完成练习"), completed = true)
     ))
 }

@@ -5,7 +5,6 @@ import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.foundation.border
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.semantics.selected
 import com.xingheyuzhuan.shiguangschedule.ui.theme.ChickenDaySettingsToggle
 import androidx.compose.runtime.LaunchedEffect
@@ -210,9 +209,31 @@ internal fun IosAgendaEditor(
                     editorKeyboard?.hide()
                     if (advancedPage) advance = false else if (!saving) close(onDismiss)
                 }, cross = item == null && !advancedPage) {
-                if (!advancedPage) AgendaIconButton(Res.drawable.agenda_checkmark, stringResource(Res.string.ios_agenda_done),
-                    requestSave, modifier = Modifier.semantics { if (!canSave) disabled() },
-                    background = colors.primary, tint = colors.onPrimary)
+                if (!advancedPage) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (item != null) {
+                        var more by remember { mutableStateOf(false) }
+                        Box {
+                            AgendaIconButton(Res.drawable.agenda_ellipsis, stringResource(Res.string.ios_agenda_more),
+                                { more = true }, background = agendaControlColor())
+                            DropdownMenu(more, { more = false }) {
+                                DropdownMenuItem(text = {
+                                    Text(stringResource(if (draft.pinned) Res.string.ios_agenda_unpin else Res.string.ios_agenda_pin))
+                                }, onClick = {
+                                    draft = draft.copy(pinned = !draft.pinned)
+                                    more = false
+                                })
+                                if (onSendCalendar != null) DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.ios_agenda_sync_calendar)) },
+                                    enabled = canSave && startDate != null,
+                                    onClick = { more = false; onSendCalendar(currentDraft(), children.edits()) }
+                                )
+                            }
+                        }
+                    }
+                    AgendaIconButton(Res.drawable.agenda_checkmark, stringResource(Res.string.ios_agenda_done),
+                        requestSave, modifier = Modifier.semantics { if (!canSave) disabled() },
+                        background = colors.primary, tint = colors.onPrimary)
+                }
             }
             saveError?.let { Text(it, color = colors.error) }
             // Only quick-add is a bottom sheet. The detail page owns the full safe viewport.
@@ -228,16 +249,17 @@ internal fun IosAgendaEditor(
                         AgendaCheckbox(item.completed, enabled = !saving && !item.deleted, onChecked = onComplete)
                         Spacer(Modifier.width(12.dp))
                     }
+                    val strike = rememberAgendaStrike()
                     BasicTextField(draft.title, { draft = draft.copy(title = it) },
                         Modifier.weight(1f).focusRequester(titleFocus).testTag("agenda-editor-title").semantics { contentDescription = titleLabel },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { requestSave() }),
                         singleLine = item == null, cursorBrush = SolidColor(colors.primary),
-                        textStyle = TextStyle(fontSize = 16.sp, color = colors.onSurface,
-                            textDecoration = if (item?.completed == true) TextDecoration.LineThrough else TextDecoration.None),
+                        onTextLayout = { strike.layout = it },
+                        textStyle = TextStyle(fontSize = 16.sp, color = colors.onSurface),
                         decorationBox = { input ->
                             if (item != null && draft.title.isBlank()) Text(titleLabel, color = colors.onSurfaceVariant)
-                            input()
+                            Box(Modifier.agendaStrike(strike, item?.completed == true)) { input() }
                         })
                 }
                 if (item == null && !advance) {
@@ -297,7 +319,7 @@ internal fun IosAgendaEditor(
                     val repeatRow: @Composable () -> Unit = {
                         Box {
                             EditorChoice(if (item == null) stringResource(Res.string.ios_agenda_repeat_cycle) else repeatLabel,
-                                if (item != null && frequency == null) none else repeatSummary,
+                                if (frequency == null) none else repeatSummary,
                                 icon = if (item == null) null else Res.drawable.agenda_repeat) { repeatMenu = true }
                             DropdownMenu(repeatMenu, { repeatMenu = false }) {
                                 fun preset(option: AgendaFrequency?) {
@@ -373,19 +395,17 @@ internal fun IosAgendaEditor(
                             repeatRow()
                         }
                     }
+                    if (children.text.isNotEmpty() || children.additions.isNotBlank()) {
+                        Text(stringResource(Res.string.ios_agenda_tasks), Modifier.padding(start = 12.dp, top = 8.dp),
+                            color = colors.onSurfaceVariant, fontSize = 13.sp)
+                    }
                     EditorChildren(item?.children.orEmpty(), children, saving) { children = it }
-                    EditorSection {
+                    if (item == null) EditorSection {
                         EditorSwitch(stringResource(Res.string.ios_agenda_pinned), draft.pinned) {
                             draft = draft.copy(pinned = it)
                         }
-                        if (onSendCalendar != null) {
-                            AgendaDivider()
-                            TextButton(enabled = canSave && startDate != null,
-                                onClick = { onSendCalendar(currentDraft(), children.edits()) }
-                            ) { Text(stringResource(Res.string.ios_agenda_sync_calendar)) }
-                            calendarNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        }
                     }
+                    calendarNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     if (item != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(Res.string.ios_agenda_created, item.createdAt.take(10).replace('-', '/')),
                             Modifier.weight(1f), fontSize = 13.sp, color = colors.onSurfaceVariant)
@@ -514,10 +534,11 @@ internal fun IosAgendaEditor(
         val selected = picker.current?.editorTime() ?: LocalTime(13, 0)
         var hour by remember(picker) { mutableStateOf(selected.hour) }
         var minute by remember(picker) { mutableStateOf(selected.minute) }
-        AgendaWheelDialog(picker.label, cancel = { timePicker = null }, confirm = {
-            picker.select(LocalTime(hour, minute).toString())
-            timePicker = null
-        }) {
+        AgendaWheelDialog(stringResource(Res.string.ios_agenda_choose_time), clock = true,
+            cancel = { timePicker = null }, confirm = {
+                picker.select(LocalTime(hour, minute).toString())
+                timePicker = null
+            }) {
             AgendaWheel(24, selected.hour, Modifier.weight(1f)) { hour = it }
             WheelDivider()
             AgendaWheel(60, selected.minute, Modifier.weight(1f)) { minute = it }
@@ -551,7 +572,7 @@ private fun IosQuickAddActions(
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val dateWidth = if (picker == IosQuickPicker.FLAG) Modifier.width(48.dp) else Modifier.weight(1f)
-        Box(dateWidth.height(48.dp).clip(CircleShape).background(colors.surfaceVariant),
+        Box(dateWidth.height(48.dp).clip(CircleShape).background(agendaControlColor()),
             contentAlignment = Alignment.Center) {
             if (picker == IosQuickPicker.DATE) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -574,7 +595,7 @@ private fun IosQuickAddActions(
             }
         }
         val flagWidth = if (picker == IosQuickPicker.DATE) Modifier.width(48.dp) else Modifier.weight(1f)
-        Box(flagWidth.height(48.dp).clip(CircleShape).background(colors.surfaceVariant),
+        Box(flagWidth.height(48.dp).clip(CircleShape).background(agendaControlColor()),
             contentAlignment = Alignment.Center) {
             if (picker == IosQuickPicker.FLAG) {
                 FlagChoices(flag, selectFlag)
@@ -590,7 +611,7 @@ private fun IosQuickAddActions(
     }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceVariant).clickable(role = Role.Button, onClick = advanced)
+            .background(agendaControlColor()).clickable(role = Role.Button, onClick = advanced)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -638,16 +659,19 @@ private fun AgendaWheel(
 }
 
 @Composable
-private fun AgendaField(label: String, value: String, singleLine: Boolean = true, onChange: (String) -> Unit) {
+private fun AgendaField(
+    label: String, value: String, singleLine: Boolean = true, checked: Boolean = false, onChange: (String) -> Unit
+) {
+    val strike = rememberAgendaStrike()
     val colors = MaterialTheme.colorScheme
     BasicTextField(value, onChange, Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(12.dp))
         .semantics { contentDescription = label }.padding(horizontal = 12.dp),
         textStyle = TextStyle(fontSize = 16.sp, color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
-        singleLine = singleLine, maxLines = if (singleLine) 1 else 4,
+        singleLine = singleLine, maxLines = if (singleLine) 1 else 4, onTextLayout = { strike.layout = it },
         decorationBox = { input ->
             Box(Modifier.heightIn(min = 48.dp).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) Text(label, color = colors.onSurfaceVariant, fontSize = 16.sp)
-                input()
+                Box(Modifier.agendaStrike(strike, checked)) { input() }
             }
         })
 }
@@ -977,7 +1001,7 @@ private fun EditorChildren(
                         change(children.check(id, state, original))
                     }
                     Box(Modifier.weight(1f)) {
-                        AgendaField(stringResource(Res.string.ios_agenda_child_clear), title) {
+                        AgendaField(stringResource(Res.string.ios_agenda_child_clear), title, checked = children.checked[id] ?: original) {
                             open = null
                             change(children.copy(text = children.text + (id to it)))
                         }

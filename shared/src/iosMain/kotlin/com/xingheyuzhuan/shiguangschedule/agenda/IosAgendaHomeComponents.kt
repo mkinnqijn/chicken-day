@@ -56,7 +56,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -142,7 +141,7 @@ internal fun AgendaSearch(query: String, onChange: (String) -> Unit, close: () -
         keyboard?.show()
     }
     Row(
-        Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(color.surfaceVariant)
+        Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(agendaControlColor())
             .padding(start = 10.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -186,7 +185,7 @@ internal fun AgendaSortPopup(
     val alpha by transition.animateFloat { if (it) 1f else 0f }
     Popup(
         alignment = Alignment.TopStart,
-        offset = with(LocalDensity.current) { IntOffset(0, 52.dp.roundToPx()) },
+        offset = with(LocalDensity.current) { IntOffset(44.dp.roundToPx(), 52.dp.roundToPx()) },
         onDismissRequest = close,
         properties = PopupProperties(focusable = true)
     ) {
@@ -344,9 +343,10 @@ internal fun AgendaHomeCard(
                         if (item.draft.pinned) Icon(
                             painterResource(Res.drawable.agenda_pin_fill), stringResource(Res.string.ios_agenda_pinned), Modifier.size(18.dp), tint = textColor
                         )
-                        Text(item.title, modifier = Modifier.testTag("agenda-todo-${item.id}"),
+                        val strike = rememberAgendaStrike()
+                        Text(item.title, modifier = Modifier.agendaStrike(strike, item.completed).testTag("agenda-todo-${item.id}"),
                             fontSize = 16.sp, lineHeight = 20.sp, color = textColor,
-                            textDecoration = if (item.completed) TextDecoration.LineThrough else TextDecoration.None)
+                            onTextLayout = { strike.layout = it })
                     }
                     val showDue = due != null && (showDate || due.kind == AgendaDateKind.Overdue)
                     if (showDue || item.children.isNotEmpty()) {

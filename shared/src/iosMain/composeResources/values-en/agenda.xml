@@ -181,6 +181,8 @@
     <string name="ios_agenda_quick_none">None</string>
     <string name="ios_agenda_quick_next_week">Next week</string>
     <string name="ios_agenda_quick_custom">Custom</string>
+    <string name="ios_agenda_choose_time">Choose time</string>
+    <string name="ios_agenda_tasks">Tasks</string>
     <string-array name="ios_agenda_month_names">
         <item>Jan</item>
         <item>Feb</item>

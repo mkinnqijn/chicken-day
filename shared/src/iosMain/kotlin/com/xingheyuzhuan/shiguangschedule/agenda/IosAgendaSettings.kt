@@ -18,6 +18,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -249,7 +251,7 @@ private fun AgendaAiSettingsDialog(dismiss: () -> Unit) {
                 .onFailure { failure = ai_save_key_failed }
         }
     ) {
-        AgendaSettingField(stringResource(Res.string.ios_agenda_ai_endpoint), settings.address) {
+        AgendaSettingField(stringResource(Res.string.ios_agenda_ai_endpoint), settings.address, url = true) {
             settings = settings.copy(address = it)
         }
         AgendaSettingField(if (keyExists) stringResource(Res.string.ios_agenda_ai_replace_key) else "API Key",
@@ -286,8 +288,11 @@ private fun AgendaSettingsPage(
                 verticalArrangement = Arrangement.spacedBy(22.dp)) {
                 Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(12.dp)).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(painterResource(icon), null, Modifier.size(48.dp).background(colors.primary, CircleShape).padding(8.dp),
-                        tint = colors.onPrimary)
+                    val badge = if (icon == Res.drawable.agenda_sparkles) {
+                        Brush.linearGradient(listOf(Color(0xFF1688F7), Color(0xFF9859F2), Color(0xFFFF638F)))
+                    } else Brush.linearGradient(listOf(Color(0xFF647990), Color(0xFF526378)))
+                    Icon(painterResource(icon), null, Modifier.size(48.dp).background(badge, CircleShape).padding(8.dp),
+                        tint = Color.White)
                     Text(title, style = MaterialTheme.typography.titleLarge)
                     if (subtitle != null) Text(subtitle, color = colors.onSurfaceVariant, fontSize = 13.sp)
                 }
@@ -298,7 +303,7 @@ private fun AgendaSettingsPage(
 }
 
 @Composable
-private fun AgendaSettingField(label: String, value: String, secret: Boolean = false, change: (String) -> Unit) {
+private fun AgendaSettingField(label: String, value: String, secret: Boolean = false, url: Boolean = false, change: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, Modifier.padding(start = 12.dp), color = colors.onSurfaceVariant, fontSize = 13.sp)
@@ -306,8 +311,11 @@ private fun AgendaSettingField(label: String, value: String, secret: Boolean = f
             .semantics { contentDescription = label }.padding(horizontal = 12.dp, vertical = 14.dp),
             singleLine = secret, maxLines = if (secret) 1 else 3,
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                keyboardType = if (secret) androidx.compose.ui.text.input.KeyboardType.Password
-                    else androidx.compose.ui.text.input.KeyboardType.Uri,
+                keyboardType = when {
+                    secret -> androidx.compose.ui.text.input.KeyboardType.Password
+                    url -> androidx.compose.ui.text.input.KeyboardType.Uri
+                    else -> androidx.compose.ui.text.input.KeyboardType.Text
+                },
                 imeAction = androidx.compose.ui.text.input.ImeAction.Done
             ),
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
