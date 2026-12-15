@@ -11,6 +11,8 @@ import kotlin.uuid.Uuid
 /** The platform adapter owns the transaction, binding and Room invalidation. */
 interface SyncSql {
     suspend fun <T> transaction(block: suspend (SyncSqlConnection) -> T): T
+
+    suspend fun <T> writeTransaction(block: suspend (SyncSqlConnection) -> T): T = transaction(block)
 }
 
 interface SyncSqlConnection {
@@ -38,7 +40,7 @@ class SqlSyncStore private constructor(private val database: SyncSql, private va
     ) {
         val relevantChanges = changes.filterKeys { key -> tables.any { it.name == key.substringBefore('/') } }
         if (relevantChanges.isEmpty()) return
-        database.transaction { db ->
+        database.writeTransaction { db ->
             val current = read(db)
             val resolved = relevantChanges.mapValues { (key, body) ->
                 projectedBody(expected[key], current.bodies[key], body)
@@ -68,6 +70,13 @@ class SqlSyncStore private constructor(private val database: SyncSql, private va
             }
 
             val physical = current.physicalIds.mapValues { it.value.toMutableMap() }.toMutableMap()
+
+            // The graph may have grown since the plan was made. Do not let a CASCADE
+            // bypass projectedBody (or a RESTRICT abort the whole transaction). Leaving
+            // the parent in place tells SyncEngine to replan and archive the actual edit.
+            val deleting = resolved.filterValues { it == null }.keys
+            for (parent in referencedDeletes(current.bodies, resolved, deleting)) resolved.remove(parent)
+
             val existingRows = tables.associateWith { table ->
                 resolved.filterKeys { it.substringBefore('/') == table.name }
             }

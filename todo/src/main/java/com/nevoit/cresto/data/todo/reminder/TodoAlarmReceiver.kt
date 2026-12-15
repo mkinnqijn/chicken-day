@@ -10,6 +10,7 @@ import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.nevoit.cresto.R
@@ -19,6 +20,7 @@ import com.nevoit.cresto.data.todo.TodoItem
 import com.nevoit.cresto.data.todo.TodoRepository
 import com.nevoit.cresto.feature.detail.DetailActivity
 import com.nevoit.cresto.util.NotificationPermissionCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -63,51 +65,32 @@ class TodoAlarmReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                showReminderNotification(
-                    context = context.applicationContext,
-                    intent = intent,
-                    todoId = todoId,
-                    todo = getTodoSnapshot(todoId)
-                )
+                val todo = getTodoSnapshot(todoId) ?: return@launch
+                if (!todo.acceptsReminderDelivery(
+                        intent.getStringExtra(EXTRA_REMINDER_BASE_TIME), LocalDateTime.now()
+                    )
+                ) return@launch
+                showReminderNotification(context.applicationContext, todo)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w("TodoAlarmReceiver", "Could not verify the stored reminder", failure)
             } finally {
                 pendingResult.finish()
             }
         }
     }
 
-    private suspend fun getTodoSnapshot(todoId: Int): TodoItem? {
-        return try {
-            val koin = GlobalContext.getOrNull() ?: return null
-            koin.get<TodoDatabase>().todoDao().getTodoWithSubTodosByIdSnapshot(todoId)?.todoItem
-        } catch (_: Exception) {
-            // Keep the scheduled Intent extras as a fallback if storage is unavailable at delivery.
-            null
-        }
-    }
+    private suspend fun getTodoSnapshot(todoId: Int): TodoItem? =
+        GlobalContext.getOrNull()?.get<TodoDatabase>()?.todoDao()
+            ?.getTodoWithSubTodosByIdSnapshot(todoId)?.todoItem
 
-    private fun showReminderNotification(
-        context: Context,
-        intent: Intent,
-        todoId: Int,
-        todo: TodoItem?
-    ) {
-        val title = todo?.title
-            ?.takeIf { it.isNotBlank() }
-            ?: intent.getStringExtra(EXTRA_REMINDER_TODO_TITLE)
-            ?.takeIf { it.isNotBlank() }
-            ?: context.getString(R.string.app_name)
-        val contentText = todo?.notes
-            ?.takeIf { it.isNotBlank() }
-            ?: todo?.buildReminderNotificationText(context)
-            ?: intent.getStringExtra(EXTRA_REMINDER_TODO_NOTES)
-            ?.takeIf { it.isNotBlank() }
-            ?: intent.getStringExtra(EXTRA_REMINDER_FALLBACK_TEXT)
-                ?.takeIf { it.isNotBlank() }
-            ?: context.getString(R.string.reminder_notification_default_content)
-        val persistent = todo?.reminderPersistent
-            ?: intent.getBooleanExtra(EXTRA_REMINDER_PERSISTENT, false)
-        val strong = todo?.reminderStrong
-            ?: intent.getBooleanExtra(EXTRA_REMINDER_STRONG, false)
+    private fun showReminderNotification(context: Context, todo: TodoItem) {
+        val todoId = todo.id
+        val title = todo.title.ifBlank { context.getString(R.string.app_name) }
+        val contentText = todo.notes.ifBlank { todo.buildReminderNotificationText(context) }
+        val persistent = todo.reminderPersistent
+        val strong = todo.reminderStrong
         val channelId = if (strong) TODO_STRONG_REMINDER_CHANNEL_ID else TODO_REMINDER_CHANNEL_ID
         val soundUri = RingtoneManager.getDefaultUri(
             if (strong) RingtoneManager.TYPE_ALARM else RingtoneManager.TYPE_NOTIFICATION
@@ -269,7 +252,7 @@ object TodoReminderNotifications {
         }
 
         context.getSystemService(NotificationManager::class.java)
-            .createNotificationChannels(listOf(channel, strongChannel))
+            ?.createNotificationChannels(listOf(channel, strongChannel))
     }
 
     private fun buildAudioAttributes(usage: Int): AudioAttributes {

@@ -2,6 +2,7 @@ package com.xingheyuzhuan.shiguangschedule
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import com.nevoit.cresto.data.todo.showLibraryProblemIfNeeded
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -9,14 +10,21 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.nevoit.cresto.EXTRA_OPEN_TODO
 import com.nevoit.cresto.feature.main.MainScreen
 import com.nevoit.cresto.feature.settings.OverdueWidgetCountMenuHost
+import com.nevoit.cresto.feature.recognition.AiExtractSource
 import com.nevoit.cresto.feature.recognition.RecognitionEvents
 import com.nevoit.cresto.feature.widget.EXTRA_WIDGET_ADD_TODO
 import com.nevoit.cresto.feature.widget.TodayTodoWidgetRefresh
 import com.xingheyuzhuan.shiguangschedule.service.CourseAlarmReceiver
 import com.xingheyuzhuan.shiguangschedule.cloud.AndroidCloudSettings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
     companion object { const val OPEN_COURSE_SCHEDULE = "com.xingheyuzhuan.shiguangschedule.OPEN_COURSE_SCHEDULE" }
@@ -31,6 +39,23 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         if (showLibraryProblemIfNeeded()) return
         readTodoIntent(intent)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                try {
+                    RecognitionEvents.restoreSharedReviews(applicationContext)
+                    RecognitionEvents.pendingTodos.first { batches ->
+                        batches.any { it.source == AiExtractSource.Share }
+                    }
+                    // Review is available even when Android notifications are disabled.
+                    // A direct course or widget request takes priority over opening review.
+                    if (!openCourseSchedule && !widgetAddRequested) openAgenda = true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w("MainActivity", "Could not restore shared to-do reviews", failure)
+                }
+            }
+        }
 
         setContent {
             ChickenDayTheme {

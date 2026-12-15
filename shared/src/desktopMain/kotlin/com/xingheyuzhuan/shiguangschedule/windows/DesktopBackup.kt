@@ -134,7 +134,7 @@ internal object DesktopBackup {
             cloud.library.refreshAfterMerge()
             cloud.importRecovery.finish()
             cloud.requestSync()
-            message
+            cloud.agendaCalendarWarning.value?.let { "$message。$it" } ?: message
         } catch (failure: Exception) {
             // Cancellation of the import dialog must not release the mutex midway through rollback.
             withContext(NonCancellable) { recoverInterrupted(cloud, required = true) }
@@ -184,6 +184,11 @@ internal object DesktopBackup {
         val desktop = manifest.getValue("desktop").jsonObject.filterKeys { it in portableOptions }
             .mapValues { it.value.jsonPrimitive.content }
         if (exact) validateRollback(incoming)
+        else for ((key, body) in incoming) {
+            validateDesktopBackupDates(key.substringBefore('/')) { column ->
+                body[column]?.jsonPrimitive?.contentOrNull
+            }
+        }
         val media=koin.get<AppStorage>().filesDir.toFile().toPath().resolve("cloud-v1/media")
         for((key,body) in incoming) if(key.startsWith("wallpaper/")) {
             val hash=body.getValue("sha256").jsonPrimitive.content

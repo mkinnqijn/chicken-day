@@ -12,7 +12,10 @@ import com.nevoit.cresto.data.todo.TodoDatabase
 import com.nevoit.cresto.data.todo.TodoGroup
 import com.nevoit.cresto.data.todo.TodoItem
 import com.nevoit.cresto.data.todo.TodoRepository
+import com.nevoit.cresto.data.todo.TodoReminderMode
 import com.nevoit.cresto.data.todo.calendar.TodoCalendarSyncManager
+import com.nevoit.cresto.data.todo.reminder.TodoReminderChange
+import com.nevoit.cresto.data.todo.reminder.activeReminderTime
 import com.xingheyuzhuan.shiguangschedule.data.db.main.Course
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWeek
@@ -42,6 +45,7 @@ import org.robolectric.annotation.Config
 import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.format.DateTimeParseException
 import java.util.concurrent.Executors
 
@@ -409,6 +413,86 @@ class CloudSyncIntegrationTest {
         }
     }
 
+    @Test
+    fun remoteTodoReminderChangesAreObservedAfterTheRoomCommit() = runBlocking {
+        Device().use { a -> Device().use { b ->
+            val cloud = TestLedger()
+            val source = a.todoDb.todoDao()
+            val day = LocalDate.of(2030, 1, 9)
+            val at16 = day.atTime(16, 0)
+            val at18 = day.atTime(18, 0)
+            val id = source.insertTodo(TodoItem(
+                title = "Synced reminder", dueDate = day, reminderMode = TodoReminderMode.BeforeDueDate,
+                reminderTime = LocalTime.of(16, 0)
+            )).toInt()
+
+            suspend fun sync() {
+                a.engine.sync(cloud)
+                b.engine.sync(cloud)
+            }
+
+            sync()
+            val receivedId = b.todoDb.todoDao().getAllTodosSnapshot().single().id
+            assertEquals(listOf(TodoReminderChange(receivedId, null, at16)), b.reminderChanges)
+            val original = source.getAllTodosSnapshot().single()
+            source.updateTodo(original.copy(notes = "Metadata only"))
+            sync()
+            assertEquals(1, b.reminderChanges.size)
+            source.updateTodo(original.copy(reminderTime = LocalTime.of(18, 0)))
+            sync()
+            assertEquals(TodoReminderChange(receivedId, at16, at18), b.reminderChanges.last())
+            source.markCompletedById(id, at16)
+            sync()
+            assertEquals(TodoReminderChange(receivedId, at18, null), b.reminderChanges.last())
+        } }
+    }
+
+    @Test
+    fun aRolledBackRemoteWriteDoesNotTouchReminderScheduling() = runBlocking {
+        Device().use { device ->
+            val dao = device.todoDb.todoDao()
+            val day = LocalDate.of(2030, 1, 9)
+            val id = dao.insertTodo(TodoItem(
+                title = "Existing reminder", dueDate = day, reminderMode = TodoReminderMode.BeforeDueDate
+            )).toInt()
+            val sql = TodoRoomSql(device.todoDb) { error("A rolled-back transaction must not affect alarms") }
+            val result = runCatching {
+                sql.writeTransaction { db ->
+                    db.execute("UPDATE todo_items SET isCompleted = 1 WHERE id = ?", listOf(id))
+                    throw IOException("Simulated failed merge")
+                }
+            }
+            assertTrue(result.exceptionOrNull() is IOException)
+            assertEquals(day.atTime(8, 0), dao.getReminderTodosSnapshot().single().activeReminderTime())
+        }
+    }
+
+    @Test
+    @Config(shadows = [BackupPreferences::class], instrumentedPackages = ["com.tencent.mmkv"])
+    fun editingAnEntireSeriesDescribesEachCommittedReminderChange() = runBlocking {
+        Device().use { device ->
+            val dao = device.todoDb.todoDao()
+            val day = LocalDate.of(2030, 1, 9)
+            val rule = RepeatRule("rule", "series", RepeatFrequency.Weekly, anchorDate = day)
+            dao.insertRepeatRule(rule)
+            val scheduled = listOf(day, day.plusWeeks(1)).map { occurrence ->
+                val item = TodoItem(
+                    title = "Weekly reminder", dueDate = occurrence, occurrenceDate = occurrence,
+                    repeatRuleId = rule.id, seriesId = rule.seriesId,
+                    reminderMode = TodoReminderMode.BeforeDueDate, reminderTime = LocalTime.of(16, 0)
+                )
+                item.copy(id = dao.insertTodo(item).toInt())
+            }
+            val changes = device.todoRepository.updateSeriesFromOccurrence(
+                scheduled.first().copy(reminderTime = LocalTime.of(18, 0))
+            )
+            assertEquals(scheduled.map { todo ->
+                TodoReminderChange(todo.id, todo.dueDate?.atTime(16, 0), todo.dueDate?.atTime(18, 0))
+            }, changes)
+            assertTrue(dao.getReminderTodosSnapshot().all { it.reminderTime == LocalTime.of(18, 0) })
+        }
+    }
+
     private fun LocalDate.atNoon() = atTime(12, 0)
 
     private fun Map<String, JsonObject>.asFirstBatch(id: String) = CloudBatch(id, map { (key, body) ->
@@ -425,7 +509,12 @@ class CloudSyncIntegrationTest {
         val todoDb = androidx.room.Room.inMemoryDatabaseBuilder(context, TodoDatabase::class.java).build()
         val todoRepository = TodoRepository(todoDb.todoDao(), todoDb, TodoCalendarSyncManager(context))
         private val courses = SqlSyncStore.courses(CourseRoomSql(courseDb))
-        private val todos = SqlSyncStore.todos(TodoRoomSql(todoDb))
+        val reminderChanges = mutableListOf<TodoReminderChange>()
+        private val todos = SqlSyncStore.todos(TodoRoomSql(todoDb) { changes ->
+            val persisted = todoDb.todoDao().getReminderTodosSnapshot().associateBy(TodoItem::id)
+            assertEquals(changes.map { it.current }, changes.map { persisted[it.id]?.activeReminderTime() })
+            reminderChanges.addAll(changes)
+        })
         val checkpoint: SyncCheckpoint = object : SyncCheckpoint {
             private var state = SyncState()
             override suspend fun read() = state

@@ -14,6 +14,10 @@ class ShareExtractActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (showLibraryProblemIfNeeded()) return
+        if (savedInstanceState != null) {
+            finishSilently()
+            return
+        }
 
         val sourceIntent = intent
         val sharedText = sourceIntent.extractSharedText()

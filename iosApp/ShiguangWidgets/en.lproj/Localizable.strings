@@ -58,3 +58,6 @@
 "课程表已同步，点按可再同步" = "Courses synced. Tap to sync again.";
 "仅刷新本机课表，未同步云端" = "Local schedule refreshed. Cloud not synced.";
 "课程表未能同步，点按重试" = "Course sync did not complete. Tap to retry.";
+"已保存，组件未更新" = "Saved, widget not updated";
+"操作已过期" = "Action expired";
+"未能更新待办" = "Couldn't update to-do";

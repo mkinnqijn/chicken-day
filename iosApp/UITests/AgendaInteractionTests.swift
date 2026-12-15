@@ -161,9 +161,99 @@ final class AgendaInteractionTests: XCTestCase {
             assertDetailTitle()
             recordScreenshot("todo-details-cold-link", app)
             app.open(try XCTUnwrap(URL(string: "chickenday://agenda?todo=9223372036854775807")))
+            XCTAssertTrue(details.waitForExistence(timeout: 10), "An invalid widget link cannot close the current editor")
+            assertDetailTitle()
+            element("取消", "Cancel", in: app).tap()
             XCTAssertTrue(details.waitForNonExistence(timeout: 10))
             XCTAssertTrue(add.waitForExistence(timeout: 10))
         }
+    }
+
+    @available(iOS 16.4, *)
+    func testWidgetDetailsCannotReplaceAnOpenDraftOrReuseItForAnIdenticalTask() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let add = element("添加新待办事项", in: app)
+        let newTodo = element("新建待办事项", in: app)
+        let title = "WidgetRoute-" + String(UUID().uuidString.prefix(8))
+
+        func addWithIdenticalDefaults() {
+            XCTAssertTrue(add.waitForExistence(timeout: 10))
+            add.tap()
+            XCTAssertTrue(newTodo.waitForExistence(timeout: 10))
+            let field = editorTitle(in: app)
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            field.tap()
+            dismissKeyboardIntroduction(in: app)
+            app.typeText(title)
+            element("完成", in: app).tap()
+            XCTAssertTrue(newTodo.waitForNonExistence(timeout: 10))
+        }
+
+        func idsForTitle(_ count: Int) -> [Int64] {
+            let rows = app.descendants(matching: .any).matching(NSPredicate(
+                format: "label == %@ AND identifier BEGINSWITH %@", title, "agenda-todo-"
+            ))
+            let expectedRows = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", count), object: rows)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectedRows], timeout: 10), .completed)
+            return rows.allElementsBoundByIndex.compactMap { Int64($0.identifier.dropFirst("agenda-todo-".count)) }
+        }
+
+        addWithIdenticalDefaults()
+        let first = try XCTUnwrap(idsForTitle(1).first)
+        addWithIdenticalDefaults()
+        let second = try XCTUnwrap(idsForTitle(2).first { $0 != first })
+        let firstURL = try XCTUnwrap(URL(string: "chickenday://agenda?todo=\(first)"))
+        let secondURL = try XCTUnwrap(URL(string: "chickenday://agenda?todo=\(second)"))
+
+        app.open(firstURL)
+        let details = element("待办详情", in: app)
+        XCTAssertTrue(details.waitForExistence(timeout: 10))
+        let field = editorTitle(in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        app.typeText(" UNCOMMITTED")
+        let unsaved = try XCTUnwrap(field.value as? String)
+        XCTAssertTrue(unsaved.contains("UNCOMMITTED"))
+        app.open(secondURL)
+        let continueEditing = element("继续编辑", in: app)
+        XCTAssertTrue(continueEditing.waitForExistence(timeout: 10))
+        continueEditing.tap()
+        XCTAssertEqual(field.value as? String, unsaved)
+        app.open(secondURL)
+        let discard = element("放弃并打开", in: app)
+        XCTAssertTrue(discard.waitForExistence(timeout: 10))
+        discard.tap()
+        let resetTitle = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", title), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [resetTitle], timeout: 10), .completed,
+                       "The second ID must get its own editor even when the original drafts compare equal")
+    }
+
+    @available(iOS 16.4, *)
+    func testWidgetAddRevealsSuccessfullySavedToDoFromAFilteredList() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let search = element("搜索", in: app)
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        dismissKeyboardIntroduction(in: app)
+        app.typeText("exclude-all")
+        let widgetURL = try XCTUnwrap(URL(string: "chickenday://agenda?action=add"))
+        app.open(widgetURL)
+        let newTodo = element("新建待办事项", in: app)
+        XCTAssertTrue(newTodo.waitForExistence(timeout: 10))
+        let field = editorTitle(in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        let title = "WidgetAdd-" + String(UUID().uuidString.prefix(8))
+        app.typeText(title)
+        element("完成", in: app).tap()
+        XCTAssertTrue(newTodo.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(element(title, in: app).waitForExistence(timeout: 10),
+                      "A previous search must not conceal a just-saved widget item")
     }
 
     private func editorTitle(in app: XCUIApplication) -> XCUIElement {

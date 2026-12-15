@@ -492,19 +492,10 @@ struct ScheduleSnapshot: Codable, Equatable {
            daylightSavingChange < followingDay {
             transitions.insert(daylightSavingChange)
         }
-        // Keep date rollovers separate. Coalesce closely spaced course changes
-        // to fit WidgetKit's roughly five-minute timeline spacing.
-        let boundaries: Set<Date> = [now, tomorrow, followingDay]
-        var timeline: [Date] = []
-        for date in transitions.sorted() {
-            if let last = timeline.last, !boundaries.contains(last), !boundaries.contains(date),
-               date.timeIntervalSince(last) < 5 * 60 {
-                timeline[timeline.count - 1] = date
-            } else {
-                timeline.append(date)
-            }
-        }
-        return timeline
+        // WidgetKit decides when it can render adjacent entries. Keep the
+        // logical starts and ends: coalescing a chain of nearby events can
+        // otherwise omit the only entry that displays a short class.
+        return transitions.sorted()
     }
 
     private func startOfWeek(containing date: Date, calendar: Calendar) -> Date? {

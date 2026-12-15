@@ -18,6 +18,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.nevoit.cresto.data.todo.TodoDatabase
+import com.nevoit.cresto.data.todo.reminder.TodoAlarmScheduler
 import com.nevoit.cresto.feature.widget.TodayTodoWidgetRefresh
 import com.xingheyuzhuan.shiguangschedule.BuildConfig
 import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
@@ -73,7 +74,11 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
     private val engine = SyncEngine(FileSyncCheckpoint(fs, File(root, "checkpoint.json").toOkioPath()),
         LibrarySyncStore(
             courses = SqlSyncStore.courses(courseSql),
-            todos = SqlSyncStore.todos(TodoRoomSql(todoDb)),
+            todos = SqlSyncStore.todos(TodoRoomSql(todoDb) { reminders ->
+                koin.get<TodoAlarmScheduler>().reconcile(reminders) {
+                    todoDb.todoDao().getTodoWithSubTodosByIdSnapshot(it)?.todoItem
+                }
+            }),
             preferences = CoursePreferencesSync(koin.get(named("AppSettings")), style,
                 CloudWallpaperFiles(fs, File(root, "media").toOkioPath(), appStorage.filesDir)),
             backup = preMergeBackup::create,

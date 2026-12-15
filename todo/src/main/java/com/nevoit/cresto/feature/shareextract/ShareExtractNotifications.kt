@@ -27,7 +27,7 @@ object ShareExtractNotifications {
         }
 
         context.getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(channel)
+            ?.createNotificationChannel(channel)
     }
 
     fun showProgress(context: Context, phase: ShareExtractPhase) {
@@ -48,14 +48,16 @@ object ShareExtractNotifications {
         post(context, notification)
     }
 
-    fun showSuccess(context: Context, count: Int) {
+    fun showReadyForReview(context: Context, hadFailure: Boolean) {
         if (!canPostNotifications(context)) return
         createChannel(context)
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_sparkle_viewfinder)
-            .setContentTitle(context.getString(R.string.share_extract_success_title))
-            .setContentText(context.getString(R.string.share_extract_success, count))
+            .setContentTitle(context.getString(R.string.share_extract_review_title))
+            .setContentText(context.getString(
+                if (hadFailure) R.string.share_extract_review_partial else R.string.share_extract_review_message
+            ))
             .setContentIntent(openCrestoIntent(context, requestCode = 1))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -128,8 +130,7 @@ enum class ShareExtractPhase(
 ) {
     Starting(5, R.string.share_extract_progress_starting),
     Reading(25, R.string.share_extract_progress_reading),
-    Extracting(65, R.string.share_extract_progress_ai),
-    Importing(90, R.string.share_extract_progress_importing);
+    Extracting(65, R.string.share_extract_progress_ai);
 
     companion object {
         const val PROGRESS_MAX = 100

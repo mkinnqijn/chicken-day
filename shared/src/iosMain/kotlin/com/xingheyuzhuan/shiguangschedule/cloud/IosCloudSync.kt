@@ -217,35 +217,36 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
         todos.snapshot.value.todos.firstOrNull { it.id == id }?.let { agendaNotifications.snooze(it) }
     }
 
-    suspend fun changeWidgetCompletion(id: Long, complete: Boolean, token: String) {
-        if (!complete && token.isBlank()) return
-        todos.complete(id, complete, widgetUndoToken = token.takeUnless { complete })
-        todoWidget.export(todos.snapshot.value.visibleTodos())
-        afterTodoEdit()
-    }
+    suspend fun changeWidgetCompletion(id: Long, complete: Boolean, token: String): IosWidgetTodoResult =
+        applyIosWidgetTodoAction(
+            write = {
+                if (!complete && token.isBlank()) false
+                else todos.updateCompletion(id, complete, token.takeUnless { complete })
+            },
+            enqueueSync = ::requestSync,
+            readback = { refreshAgendaOutput("local data") { todos.refresh() } },
+            publish = ::publishAgenda,
+            onInterrupted = {
+                scope.launch {
+                    if (refreshAgendaOutput("local data") { todos.refresh() }) afterTodoEdit()
+                }
+            }
+        )
 
     fun afterTodoEdit() {
         agendaChanges.trySend(Unit)
     }
 
-    private suspend fun publishAgenda() {
+    private suspend fun publishAgenda(): Boolean {
         val snapshot = todos.snapshot.value
         // A failed database open must not be reconciled as an empty library.
-        if (!snapshot.loaded) return
+        if (!snapshot.loaded) return false
         val visible = snapshot.visibleTodos()
-        refreshAgendaOutput("widget") { todoWidget.export(visible) }
-        refreshAgendaOutput("reminders") { agendaNotifications.refresh(visible) }
-        refreshAgendaOutput("calendar") { agendaCalendar.refresh(snapshot) }
-    }
-
-    private suspend fun refreshAgendaOutput(label: String, refresh: suspend () -> Unit) {
-        try {
-            refresh()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            println("iOS agenda $label refresh failed")
-        }
+        return publishIosWidgetAgenda(
+            exportWidget = { todoWidget.export(visible) },
+            refreshReminders = { agendaNotifications.refresh(visible) },
+            refreshCalendar = { agendaCalendar.refresh(snapshot) }
+        )
     }
 
     suspend fun syncNow(): Boolean = account != null && scheduler.awaitSync()

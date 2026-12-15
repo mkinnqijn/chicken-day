@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.xingheyuzhuan.shiguangschedule.agenda.AgendaFrequency
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopAgendaSnapshot
+import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
 import kotlinx.coroutines.launch
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
@@ -50,17 +51,24 @@ internal val overviewWeekHeight = 39.dp
 
 internal fun overviewMarkedDates(snapshot: DesktopAgendaSnapshot, first: LocalDate, last: LocalDate): Set<LocalDate> {
     val dates = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.toList()
-    val active = snapshot.visibleTodos()
+    // Keep old malformed rows in the database so they can be edited, but don't plot them.
+    val active = snapshot.visibleTodos().mapNotNull { row ->
+        val start = row.dueDate?.agendaDate()?.toJavaLocalDate() ?: return@mapNotNull null
+        val end = row.endDate?.let {
+            it.agendaDate()?.toJavaLocalDate() ?: return@mapNotNull null
+        } ?: start
+        if (end < start) return@mapNotNull null
+        row to (start..end)
+    }
     val materialized = snapshot.todos.groupBy { it.seriesId }
     return buildSet {
-        for (date in dates) if (active.any { it.covers(date.toString()) }) add(date)
-        for ((series, todos) in active.filter { it.seriesId != null && it.rule != null }.groupBy { it.seriesId }) {
-            val template = todos.minWith(compareBy({ it.occurrenceDate ?: it.dueDate }, { it.id }))
+        for (date in dates) if (active.any { (_, range) -> date in range }) add(date)
+        val repeating = active.filter { (row, _) -> row.seriesId != null && row.rule != null }
+        for ((series, todos) in repeating.groupBy { it.first.seriesId }) {
+            val (template, range) = todos.minWith(compareBy({ it.first.occurrenceDate ?: it.first.dueDate }, { it.first.id }))
             val rule = requireNotNull(template.rule)
             if (rule.frequency == AgendaFrequency.Daily && rule.createsNextOnCompletion) continue
-            val start = template.dueDate?.let(LocalDate::parse)
-            val end = template.endDate?.let(LocalDate::parse)
-            val span = if (start != null && end != null) ChronoUnit.DAYS.between(start, end).coerceAtLeast(0) else 0L
+            val span = ChronoUnit.DAYS.between(range.start, range.endInclusive)
             val occupied = materialized[series].orEmpty().mapNotNull { it.occurrenceDate }.toSet()
             for (occurrence in rule.startsBetween(first.minusDays(span).toKotlinLocalDate(), last.toKotlinLocalDate())) {
                 if (occurrence.toString() in occupied) continue

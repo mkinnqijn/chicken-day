@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
+import com.xingheyuzhuan.shiguangschedule.cloud.DesktopBackupDateException
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopBackupPreview
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +47,7 @@ import kotlinx.coroutines.launch
 internal fun DesktopAgendaSettings(cloud: DesktopCloudSync) {
     val scope = rememberCoroutineScope()
     val preference by cloud.agendaPreferences.state.collectAsState()
+    val calendarWarning by cloud.agendaCalendarWarning.collectAsState()
     val colors = MaterialTheme.colorScheme
     val rowColors = ListItemDefaults.colors(containerColor = colors.surface)
     var recognition by remember { mutableStateOf(false) }
@@ -71,13 +73,26 @@ internal fun DesktopAgendaSettings(cloud: DesktopCloudSync) {
             AgendaSettingToggle("逾期标记", preference.markOverdue, cloud.agendaPreferences::setMarkOverdue)
             AgendaSettingToggle("自动更新 ICS 日历文件", automatic) { enabled ->
                 scope.launch {
-                    cloud.agendaCalendar.setAutomatic(enabled)
-                    automatic = enabled
-                    if (enabled) cloud.afterTodoEdit()
+                    try {
+                        cloud.exclusive {
+                            cloud.agendaCalendar.setAutomatic(enabled)
+                            automatic = enabled
+                            cloud.afterTodoEdit()
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        notice = "无法保存自动日历设置。"
+                    }
                 }
             }
             Text("生成的 ICS 由日历应用确认导入。", Modifier.padding(start = 16.dp, bottom = 8.dp),
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            calendarWarning?.takeIf { automatic }?.let { warning ->
+                Text(warning, Modifier.padding(horizontal = 16.dp), color = colors.error,
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton({ scope.launch { cloud.afterTodoEdit() } }) { Text("重试更新日历") }
+            }
             AgendaSettingToggle("小组件显示逾期待办", widget.showOverdue) { enabled ->
                 widget = widget.copy(showOverdue = enabled)
                 cloud.todoWidget.setWidgetPreferences(widget)
@@ -159,6 +174,8 @@ internal fun DesktopAgendaBackupReview(cloud: DesktopCloudSync, bytes: ByteArray
             preview = cloud.agendaBackup.preview(bytes)
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (invalid: DesktopBackupDateException) {
+            failure = invalid.message
         } catch (_: Exception) {
             failure = "无法读取待办备份，请选择有效的 JSON 文件。"
         }
@@ -200,22 +217,14 @@ internal fun DesktopAgendaBackupReview(cloud: DesktopCloudSync, bytes: ByteArray
                     try {
                         val (count, refreshed) = cloud.exclusive {
                             val imported = cloud.agendaBackup.restore(bytes, skipDuplicates)
-                            val refreshed = try {
-                                cloud.afterTodoEdit()
-                                true
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                false
-                            }
-                            imported to refreshed
+                            imported to cloud.afterTodoEdit()
                         }
                         val result = if (count == 0) "文件中的待办已存在。" else "已导入 $count 项待办。"
                         close(if (refreshed) result else "$result 日历导出失败。")
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        failure = "导入失败，待办未写入。"
+                        failure = "导入失败，请检查备份后重试。"
                     } finally {
                         importing = false
                     }

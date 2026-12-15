@@ -192,34 +192,40 @@ internal class IosTodoStore(private val path: String) : SyncSql {
     }
 
     suspend fun complete(id: Long, completed: Boolean, widgetUndoToken: String? = null) {
+        updateCompletion(id, completed, widgetUndoToken)
+        refresh()
+    }
+
+    // Separate the write receipt from readback; the widget must not report
+    // an uncommitted operation when only an output or readback failed.
+    suspend fun updateCompletion(id: Long, completed: Boolean, widgetUndoToken: String? = null): Boolean =
         transaction { sql ->
-            val row = sql.liveTodo(id) ?: return@transaction
-            if ((row["isCompleted"] == 1L) == completed) return@transaction
+            val row = sql.liveTodo(id) ?: return@transaction false
+            if ((row["isCompleted"] == 1L) == completed) return@transaction true
             if (!completed && widgetUndoToken != null) {
-                val value = row["completedDateTime"] as? String ?: return@transaction
+                val value = row["completedDateTime"] as? String ?: return@transaction false
                 val current = Clock.System.now()
                 val stamp = runCatching { LocalDateTime.parse(value).toInstant(TimeZone.currentSystemDefault()) }
-                    .getOrNull() ?: return@transaction
+                    .getOrNull() ?: return@transaction false
                 if (widgetUndoToken != "$id:$value" || stamp > current || stamp <= current - 3.minutes) {
-                    return@transaction
+                    return@transaction false
                 }
             }
             sql.execute("UPDATE todo_items SET isCompleted=?, completedDateTime=? WHERE id=?",
                 listOf(completed.sqlValue(), if (completed) now() else null, id))
             if (completed) {
-                val rule = sql.rule(row["repeatRuleId"] as? String) ?: return@transaction
-                val series = row["seriesId"] as? String ?: return@transaction
-                val date = ((row["occurrenceDate"] ?: row["dueDate"]) as? String)?.agendaDate() ?: return@transaction
+                val rule = sql.rule(row["repeatRuleId"] as? String) ?: return@transaction true
+                val series = row["seriesId"] as? String ?: return@transaction true
+                val date = ((row["occurrenceDate"] ?: row["dueDate"]) as? String)?.agendaDate() ?: return@transaction true
                 val count = sql.query("SELECT count(*) AS n FROM todo_items WHERE seriesId=?", listOf(series))
                     .single()["n"] as Long
-                val next = sql.nextLiveAgendaSlot(rule, date, count.toInt(), series) ?: return@transaction
+                val next = sql.nextLiveAgendaSlot(rule, date, count.toInt(), series) ?: return@transaction true
                 sql.copyOccurrence(row, next)
             } else {
                 sql.discardUntouchedNextOccurrence(id)
             }
+            true
         }
-        refresh()
-    }
 
     suspend fun prepareCalendar(date: LocalDate): Boolean {
         val generated = transaction { sql ->

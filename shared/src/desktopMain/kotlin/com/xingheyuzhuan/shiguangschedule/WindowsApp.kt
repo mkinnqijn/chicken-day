@@ -103,7 +103,7 @@ fun runWindows(args: Array<String>) {
             val warning by recovery.warning.collectAsState()
             if (cloud == null || warning != null) {
                 // Never start the tray, widget, command handlers or mutating screens in safe mode.
-                Window(onCloseRequest = ::exitApplication, title = "鸡的一日 · 导入恢复",
+                Window(onCloseRequest = ::exitApplication, title = "鸡的一日 · 数据恢复",
                     icon = BitmapPainter(logo), state = rememberWindowState(width = 640.dp, height = 520.dp)) {
                     val frame = window
                     LaunchedEffect(frame) {

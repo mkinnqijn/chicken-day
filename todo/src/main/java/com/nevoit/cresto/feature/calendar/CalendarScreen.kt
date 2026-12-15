@@ -1,10 +1,7 @@
 package com.nevoit.cresto.feature.calendar
 
-import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.EaseInQuad
@@ -206,17 +203,6 @@ fun CalendarScreen(
     }
 
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val deleteId = result.data?.getIntExtra("extra_delete_id", -1) ?: -1
-            if (deleteId != -1) {
-                viewModel.deleteById(deleteId)
-            }
-        }
-    }
-
     val metrics = rememberCalendarMetrics()
     var calendarOffsetPx by remember(metrics.maxCollapseOffsetPx) { mutableFloatStateOf(-metrics.maxCollapseOffsetPx) }
 
@@ -375,7 +361,7 @@ fun CalendarScreen(
                                 val intent = Intent(context, DetailActivity::class.java).apply {
                                     putExtra(EXTRA_TODO_ID, item.todoItem.id)
                                 }
-                                launcher.launch(intent)
+                                context.startActivity(intent)
                             },
                             onDelete = { viewModel.delete(item.todoItem) },
                             onCheckboxTapPosition = { }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ios_agenda_widget_switch_title">開啟另一項待辦操作？</string>
+    <string name="ios_agenda_widget_switch_message">目前待辦仍在編輯。切換會遺失未儲存的變更。</string>
+    <string name="ios_agenda_widget_switch_open">捨棄並開啟</string>
+</resources>

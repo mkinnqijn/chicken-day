@@ -2,6 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.cloud
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaAutoCalendar
 import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaCalendarExporter
 import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaPreferences
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
@@ -53,7 +54,8 @@ internal class DesktopCloudSync(
     val todoWidget = com.xingheyuzhuan.shiguangschedule.windows.WidgetOptions
     val agendaCalendar = DesktopAgendaCalendarExporter()
     val agendaBackup = DesktopAgendaBackup(todos)
-    private val agendaUpdates = Mutex()
+    private val autoCalendar = DesktopAgendaAutoCalendar(agendaCalendar::refresh)
+    val agendaCalendarWarning = autoCalendar.warning
     private val report = CloudSyncReport(fs, root / "last-success")
     val status = report.status
     val lastSuccess = report.lastSuccess
@@ -109,13 +111,11 @@ internal class DesktopCloudSync(
 
     init {
         val recovered = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-            com.xingheyuzhuan.shiguangschedule.windows.DesktopBackup.recoverInterrupted(this@DesktopCloudSync)
+            com.xingheyuzhuan.shiguangschedule.windows.DesktopBackup.recoverInterrupted(this@DesktopCloudSync) &&
+                importRecovery.checkTodoDatabase { todos.refresh() }
         }
         if (recovered) {
-            scope.launch {
-                todos.refresh()
-                publishAgenda()
-            }
+            scope.launch { publishAgenda() }
             if (account != null && api != null) start(account, api)
         }
     }
@@ -158,14 +158,9 @@ internal class DesktopCloudSync(
         if (value) requestSync()
     }
 
-    suspend fun afterTodoEdit() {
-        publishAgenda()
-    }
+    suspend fun afterTodoEdit(): Boolean = publishAgenda()
 
-    private suspend fun publishAgenda() = agendaUpdates.withLock {
-        val visible = todos.snapshot.value.visibleTodos()
-        agendaCalendar.refresh(visible)
-    }
+    private suspend fun publishAgenda() = autoCalendar.refresh { todos.snapshot.value.visibleTodos() }
 
     suspend fun syncNow(): Boolean = importRecovery.available && account != null && scheduler.awaitSync()
 

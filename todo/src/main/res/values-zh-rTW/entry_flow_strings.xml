@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="todo_detail_delete_failed">刪除待辦失敗，請重試。</string>
+    <string name="share_extract_started">正在擷取分享內容，完成後可在行程確認。</string>
+    <string name="share_extract_review_title">分享內容已擷取</string>
+    <string name="share_extract_review_message">開啟行程，確認後再儲存。</string>
+    <string name="ai_todo_review_action_failed">無法完成這次確認，請重試。</string>
+    <string name="share_extract_review_partial">部分分享擷取失敗。開啟行程確認已擷取的內容。</string>
+</resources>

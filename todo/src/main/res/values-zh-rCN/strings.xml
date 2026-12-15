@@ -106,9 +106,7 @@
     <string name="overdue_marker">逾期标记</string>
     <string name="add_a_marker_to_overdue_todos_on_the_next_day">在次日为已逾期待办事项添加标记。</string>
     <string name="advanced">高级</string>
-    <string name="share_extract_started">正在提取分享内容…</string>
-    <string name="share_extract_success">已导入 %1$d 条待办</string>
-    <string name="share_extract_success_title">分享内容已导入</string>
+    <string name="share_extract_started">正在提取分享内容，完成后可在日程确认。</string>
     <string name="share_extract_failed">分享提取失败</string>
     <string name="share_extract_no_supported_content">未找到支持的分享内容</string>
     <string name="share_extract_notification_channel_name">分享提取</string>
@@ -117,7 +115,6 @@
     <string name="share_extract_progress_starting">正在准备分享内容…</string>
     <string name="share_extract_progress_reading">正在读取分享图片…</string>
     <string name="share_extract_progress_ai">AI 正在提取待办…</string>
-    <string name="share_extract_progress_importing">正在导入待办…</string>
     <string name="ready">就绪</string>
     <string name="disabled">已关闭</string>
     <string name="boost_your_experience_with_intelligent_cresto_function_calling">利用Cresto智能调用，提升体验。</string>
@@ -388,4 +385,9 @@
     <string name="recognition_failed">识别失败</string>
     <string name="share_to_chicken_day">分享到鸡的一日</string>
     <string name="widget_cloud_sync">云端同步</string>
+    <string name="todo_detail_delete_failed">删除待办失败，请重试。</string>
+    <string name="share_extract_review_title">分享内容已提取</string>
+    <string name="share_extract_review_message">打开日程，确认后再保存。</string>
+    <string name="ai_todo_review_action_failed">无法完成此次确认，请重试。</string>
+    <string name="share_extract_review_partial">部分分享提取失败。打开日程确认已提取的内容。</string>
 </resources>

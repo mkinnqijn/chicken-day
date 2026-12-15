@@ -143,11 +143,15 @@ import platform.Foundation.NSNotificationCenter
 import kotlin.time.Clock
 import shiguangschedule.shared.generated.resources.*
 
-private data class AgendaEdit(
+// A form belongs to a particular edit, not to the values of its initial draft.
+private class AgendaEdit(
     val item: IosTodo?,
     val draft: IosTodoDraft,
-    val recognition: RecognizedAgendaTodo? = null
+    val recognition: RecognizedAgendaTodo? = null,
+    val fromWidgetAdd: Boolean = false
 )
+
+private data class AgendaWidgetSwitch(val incoming: IosAgendaWidgetOpen, val current: AgendaEdit)
 
 internal data class IosOverviewActions(val onCourse: (String) -> Unit, val onBack: () -> Unit)
 
@@ -156,15 +160,15 @@ internal fun IosAgendaScreen(
     cloud: IosCloudSync,
     onSelectionModeChanged: (Boolean) -> Unit,
     overview: IosOverviewActions? = null,
-    requestedTodoId: Long? = null,
-    onRequestedTodoOpened: () -> Unit = {},
-    addRequested: Boolean = false,
-    onAddOpened: () -> Unit = {}
+    widgetOpen: IosAgendaWidgetOpen? = null,
+    onWidgetOpenHandled: (IosAgendaWidgetOpen) -> Boolean = { true }
 ) {
     val store = cloud.todos
     val data by store.snapshot.collectAsState()
     val scope = rememberCoroutineScope()
     val editor = remember { AgendaEditorState<AgendaEdit>() }
+    var widgetSwitch by remember { mutableStateOf<AgendaWidgetSwitch?>(null) }
+    var approvedSwitch by remember { mutableStateOf<AgendaWidgetSwitch?>(null) }
     var askingDelete by remember { mutableStateOf<List<IosTodo>>(emptyList()) }
     var showTrash by rememberSaveable { mutableStateOf(false) }
     var groupId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -236,20 +240,54 @@ internal fun IosAgendaScreen(
     LaunchedEffect(data.groups) {
         if (groupId != null && data.groups.none { it.id == groupId }) groupId = null
     }
-    LaunchedEffect(requestedTodoId) {
-        val id = requestedTodoId ?: return@LaunchedEffect
-        val item = try {
-            store.refresh()
-            store.snapshot.value.todos.firstOrNull { it.id == id && !it.deleted }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
+    LaunchedEffect(widgetOpen, editor.request, editor.saving, approvedSwitch) {
+        if (widgetOpen == null) {
+            widgetSwitch = null
+            approvedSwitch = null
+            return@LaunchedEffect
         }
+        val incoming = widgetOpen
+        // Do not let an external route interrupt a save. A failed save leaves the editor active.
+        if (editor.saving) return@LaunchedEffect
+        val original = editor.request
+        if (incoming is IosAgendaWidgetOpen.Todo && original?.item?.id == incoming.id) {
+            onWidgetOpenHandled(incoming)
+            return@LaunchedEffect
+        }
+
+        val target = when (incoming) {
+            is IosAgendaWidgetOpen.Add -> AgendaEdit(
+                null, IosTodoDraft(dueDate = today.toString()), fromWidgetAdd = true
+            )
+            is IosAgendaWidgetOpen.Todo -> {
+                val item = try {
+                    store.refresh()
+                    store.snapshot.value.todos.firstOrNull { it.id == incoming.id && !it.deleted }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                item?.let { AgendaEdit(it, it.draft) }
+            }
+        }
+        // Lookup can suspend. Recheck the exact editor that was open before it.
+        if (editor.request !== original || editor.saving) return@LaunchedEffect
+        if (target == null) {
+            onWidgetOpenHandled(incoming)
+            return@LaunchedEffect
+        }
+        val transition = original?.let { AgendaWidgetSwitch(incoming, it) }
+        if (transition != null && transition != approvedSwitch) {
+            widgetSwitch = transition
+            return@LaunchedEffect
+        }
+        if (!onWidgetOpenHandled(incoming)) return@LaunchedEffect
+        widgetSwitch = null
+        approvedSwitch = null
         showTrash = false
         selected = null
-        editor.request = item?.let { AgendaEdit(it, it.draft) }
-        onRequestedTodoOpened()
+        editor.request = target
     }
 
     suspend fun changeAndRefresh(update: suspend () -> Unit) {
@@ -282,14 +320,14 @@ internal fun IosAgendaScreen(
     }
 
     val visible = remember(data) { data.visibleTodos() }
-    val displayed = remember(data, visible, showTrash, groupId, filterUngrouped, overview, day, sort, descending, query) {
+    val listFilter = IosAgendaListFilter(groupId, filterUngrouped, query)
+    val displayed = remember(data, visible, showTrash, listFilter, overview, day, sort, descending) {
         val rows = if (showTrash) data.todos.filter(IosTodo::deleted) else visible
         val filtered = rows.filter { row ->
             when {
                 showTrash -> true
                 overview != null -> row.covers(dayKey)
-                else -> (query.isBlank() || row.title.contains(query.trim(), ignoreCase = true)) &&
-                    (if (filterUngrouped) row.draft.groupId == null else groupId == null || row.draft.groupId == groupId)
+                else -> listFilter.includes(row.draft)
             }
         }
         if (overview != null && !showTrash) {
@@ -341,14 +379,6 @@ internal fun IosAgendaScreen(
             dueDate = if (overview != null) dayKey else today.toString(),
             groupId = groupId.takeIf { overview == null && !filterUngrouped }
         ))
-    }
-    LaunchedEffect(addRequested) {
-        if (addRequested) {
-            showTrash = false
-            selected = null
-            editor.request = AgendaEdit(null, IosTodoDraft(dueDate = today.toString()))
-            onAddOpened()
-        }
     }
     fun toggleRow(item: IosTodo) {
         selected = selected.orEmpty().let { if (item.id in it) it - item.id else it + item.id }
@@ -599,34 +629,65 @@ internal fun IosAgendaScreen(
     }
 
     editor.request?.let { request ->
-        LaunchedEffect(request) { notice = null }
-        val item = request.item?.let { old -> data.todos.firstOrNull { it.id == old.id } ?: old }
-        IosAgendaEditor(item, request.draft, data.groups, today, initialChildren = request.recognition?.children.orEmpty(),
-            showRecognition = request.item == null && request.recognition == null,
-            calendarNotice = notice,
-            onExtractText = { inputText = "" },
-            onExtractImage = { photoPicker.pickImage() },
-            onDismiss = { if (!editor.saving) editor.request = null },
-            saving = editor.saving, saveError = error.takeIf { editor.failed },
-            onSendCalendar = item?.takeUnless { it.deleted }?.let { row ->
-                { draft, edits -> sendCalendar(listOf(row.forCalendar(draft, edits))) }
-            },
-            onSave = { draft, children, editScope ->
-                editor.save(scope, request, onFailure = {
-                    error = getString(if (editor.request === request) Res.string.ios_agenda_operation_failed
-                        else Res.string.agenda_review_refresh_failed)
-                }) { committed ->
-                    error = null
-                    store.saveEditor(request.item?.id, draft, children, editScope, request.recognition?.completed == true) {
-                        committed()
-                        request.recognition?.let { original -> aiResults = aiResults.filterNot { it === original } }
+        key(request) {
+            LaunchedEffect(request) { notice = null }
+            val item = request.item?.let { old -> data.todos.firstOrNull { it.id == old.id } ?: old }
+            IosAgendaEditor(item, request.draft, data.groups, today, initialChildren = request.recognition?.children.orEmpty(),
+                showRecognition = request.item == null && request.recognition == null,
+                calendarNotice = notice,
+                onExtractText = { inputText = "" },
+                onExtractImage = { photoPicker.pickImage() },
+                onDismiss = { if (!editor.saving) editor.request = null },
+                saving = editor.saving, saveError = error.takeIf { editor.failed },
+                onSendCalendar = item?.takeUnless { it.deleted }?.let { row ->
+                    { draft, edits -> sendCalendar(listOf(row.forCalendar(draft, edits))) }
+                },
+                onSave = { draft, children, editScope ->
+                    editor.save(scope, request, onFailure = {
+                        error = getString(if (editor.request === request) Res.string.ios_agenda_operation_failed
+                            else Res.string.agenda_review_refresh_failed)
+                    }) { committed ->
+                        error = null
+                        store.saveEditor(request.item?.id, draft, children, editScope, request.recognition?.completed == true) {
+                            if (request.fromWidgetAdd) {
+                                val filters = IosAgendaListFilter(groupId, filterUngrouped, query).revealing(draft)
+                                groupId = filters.groupId
+                                filterUngrouped = filters.onlyUngrouped
+                                if (query != filters.query) searching = false
+                                query = filters.query
+                            }
+                            committed()
+                            request.recognition?.let { original -> aiResults = aiResults.filterNot { it === original } }
+                        }
+                        cloud.afterTodoEdit()
+                        if (draft.reminder != null && !requestCourseNotificationPermission()) {
+                            error = getString(Res.string.ios_agenda_notification_permission)
+                        }
                     }
-                    cloud.afterTodoEdit()
-                    if (draft.reminder != null && !requestCourseNotificationPermission()) {
-                        error = getString(Res.string.ios_agenda_notification_permission)
-                    }
+                })
+        }
+    }
+    widgetSwitch?.takeIf {
+        it.incoming === widgetOpen && it.current === editor.request && !editor.saving && it != approvedSwitch
+    }?.let { transition ->
+        val keepEditing = {
+            onWidgetOpenHandled(transition.incoming)
+            widgetSwitch = null
+            approvedSwitch = null
+        }
+        AlertDialog(
+            onDismissRequest = keepEditing,
+            title = { Text(stringResource(Res.string.ios_agenda_widget_switch_title)) },
+            text = { Text(stringResource(Res.string.ios_agenda_widget_switch_message)) },
+            confirmButton = {
+                TextButton({ approvedSwitch = transition }) {
+                    Text(stringResource(Res.string.ios_agenda_widget_switch_open))
                 }
-            })
+            },
+            dismissButton = {
+                TextButton(keepEditing) { Text(stringResource(Res.string.common_action_continue_editing)) }
+            }
+        )
     }
     inputText?.let { text ->
         AlertDialog(onDismissRequest = { inputText = null }, title = { Text(stringResource(Res.string.ios_agenda_extract_text)) }, text = {

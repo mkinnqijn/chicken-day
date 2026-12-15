@@ -11,11 +11,17 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.nevoit.cresto.data.todo.TodoDatabase
 import com.nevoit.cresto.data.todo.TodoRepository
+import com.nevoit.cresto.data.todo.reminder.TodoReminderChange
+import com.nevoit.cresto.data.todo.reminder.todoReminderChanges
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
 import com.xingheyuzhuan.shiguangschedule.data.repository.BackupModule
 import com.xingheyuzhuan.shiguangschedule.data.repository.BackupRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.SCHEDULE_STYLE_DATASTORE_FILE_NAME
 import com.xingheyuzhuan.shiguangschedule.tool.ZipUtils
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
@@ -29,9 +35,28 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal class TodoRoomSql(private val room: TodoDatabase) : SyncSql {
+internal class TodoRoomSql(
+    private val room: TodoDatabase,
+    private val remindersCommitted: suspend (List<TodoReminderChange>) -> Unit = {}
+) : SyncSql {
     override suspend fun <T> transaction(block: suspend (SyncSqlConnection) -> T): T = room.withTransaction {
         block(Access(room.openHelper.writableDatabase))
+    }
+
+    override suspend fun <T> writeTransaction(block: suspend (SyncSqlConnection) -> T): T {
+        currentCoroutineContext().ensureActive()
+        return withContext(NonCancellable) {
+            val dao = room.todoDao()
+            val (result, reminderChanges) = transaction { db ->
+                val before = dao.getReminderTodosSnapshot()
+                val result = block(db)
+                result to todoReminderChanges(before, dao.getReminderTodosSnapshot())
+            }
+            // AlarmManager is external to Room. A rollback calls nothing; coroutine
+            // teardown after a commit must not discard that commit's alarm changes.
+            if (reminderChanges.isNotEmpty()) remindersCommitted(reminderChanges)
+            result
+        }
     }
 
     private class Access(private val db: SupportSQLiteDatabase) : SyncSqlConnection {

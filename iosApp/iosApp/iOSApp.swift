@@ -128,7 +128,7 @@ final class ScheduleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
             defer { completionHandler() }
             switch response.actionIdentifier {
             case "agenda-complete":
-                try? await MainViewControllerKt.changeWidgetTodoCompletion(id: id, completed: true, token: "")
+                _ = try? await MainViewControllerKt.changeWidgetTodoCompletion(id: id, completed: true, token: "")
             case "agenda-snooze":
                 try? await MainViewControllerKt.snoozeAgendaReminder(id: id)
             case UNNotificationDefaultActionIdentifier:

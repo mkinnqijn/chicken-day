@@ -13,7 +13,10 @@ import com.nevoit.cresto.data.todo.calendar.CalendarSyncResult
 import com.nevoit.cresto.data.todo.calendar.CalendarSyncStatus
 import com.nevoit.cresto.data.todo.calendar.CalendarSyncSummary
 import com.nevoit.cresto.data.todo.calendar.TodoCalendarSyncManager
+import com.nevoit.cresto.data.todo.reminder.TodoReminderChange
+import com.nevoit.cresto.data.todo.reminder.todoReminderChanges
 import com.nevoit.cresto.feature.settings.util.SettingsManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
@@ -304,9 +307,13 @@ class TodoRepository(
         syncTodoByIdIfAutoEnabled(itemToPersist.id)
     }
 
-    suspend fun updateSeriesFromOccurrence(item: TodoItem) {
-        val seriesId = item.seriesId ?: return update(item)
-        val updatedIds = todoDatabase.withTransaction {
+    suspend fun updateSeriesFromOccurrence(item: TodoItem): List<TodoReminderChange> {
+        val seriesId = item.seriesId ?: run {
+            val before = getTodoByIdSnapshot(item.id)
+            update(item)
+            return todoReminderChanges(listOfNotNull(before), listOfNotNull(getTodoByIdSnapshot(item.id)))
+        }
+        val (updatedIds, changes) = todoDatabase.withTransaction {
             val spanDays = item.multiDaySpanDays()
             val seriesItems = todoDao.getTodosBySeriesIdSnapshot(seriesId)
             val editedOccurrence = seriesItems.firstOrNull { it.todoItem.id == item.id }?.todoItem
@@ -330,7 +337,7 @@ class TodoRepository(
                     }
                 }
             }
-            seriesItems.mapNotNull { existing ->
+            val updatedItems = seriesItems.map { existing ->
                 val current = existing.todoItem
                 val start = current.dueDate?.plusDays(dateShiftDays)
                 val updated = current.copy(
@@ -353,10 +360,12 @@ class TodoRepository(
                     occurrenceEditedAt = LocalDateTime.now()
                 )
                 todoDao.updateTodo(updated)
-                updated.id
+                updated
             }
+            updatedItems.map(TodoItem::id) to todoReminderChanges(seriesItems.map { it.todoItem }, updatedItems)
         }
-        syncTodoIdsIfAutoEnabled(updatedIds)
+        syncCalendarAfterCommit(updatedIds)
+        return changes
     }
 
     suspend fun deleteSeries(item: TodoItem): List<TodoItem> {
@@ -566,7 +575,7 @@ class TodoRepository(
             }
         }
 
-        syncTodoIdsIfAutoEnabled(insertedTodos.map { it.id })
+        syncCalendarAfterCommit(insertedTodos.map { it.id })
         return insertedTodos
     }
 
@@ -1462,6 +1471,17 @@ class TodoRepository(
             return
         }
         syncTodoToCalendar(todo)
+    }
+
+    private suspend fun syncCalendarAfterCommit(todoIds: List<Int>) {
+        try {
+            syncTodoIdsIfAutoEnabled(todoIds)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // A calendar provider failure cannot undo the committed Room transaction.
+            android.util.Log.w("TodoRepository", "Could not sync saved to-dos to the system calendar", failure)
+        }
     }
 
     private suspend fun syncTodoIdsIfAutoEnabled(todoIds: List<Int>) {

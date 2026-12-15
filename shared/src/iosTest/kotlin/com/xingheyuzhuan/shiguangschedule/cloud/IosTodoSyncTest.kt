@@ -13,6 +13,44 @@ import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 class IosTodoSyncTest {
+    @Test fun localWidgetCompletionSurvivesAnUnavailableWidgetSnapshot() = runBlocking {
+        val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "ios-widget-failure-${Uuid.random()}"
+        FileSystem.SYSTEM.createDirectories(dir)
+        try {
+            val db = (dir / "agenda.sqlite").toString()
+            val store = IosTodoStore(db)
+            val day = LocalDate.parse("2026-12-15")
+            val id = store.save(null, IosTodoDraft("Local-only", day.toString(),
+                rule = AgendaRecurrence(AgendaFrequency.Daily, day)))
+            val untouched = store.save(null, IosTodoDraft("Other item", day.toString()))
+            val sideEffects = mutableListOf<String>()
+            val result = applyIosWidgetTodoAction(
+                write = { store.updateCompletion(id, true) },
+                enqueueSync = { sideEffects += "enqueue" },
+                readback = { store.refresh(); true },
+                publish = {
+                    publishIosWidgetAgenda(
+                        exportWidget = { error("No writable App Group snapshot") },
+                        refreshReminders = {
+                            assertTrue(store.snapshot.value.todos.single { it.id == id }.completed)
+                            sideEffects += "reminders"
+                        },
+                        refreshCalendar = { sideEffects += "calendar" }
+                    )
+                },
+                onInterrupted = {}
+            )
+            assertEquals(IosWidgetTodoResult.SavedWidgetStale, result)
+            assertEquals(listOf("enqueue", "reminders", "calendar"), sideEffects)
+            val reopened = IosTodoStore(db).also { it.refresh() }.snapshot.value.todos
+            assertTrue(reopened.single { it.id == id }.completed)
+            assertTrue(!reopened.single { it.id == untouched }.completed)
+            assertEquals("2026-12-16", reopened.single { it.id !in setOf(id, untouched) }.dueDate)
+        } finally {
+            FileSystem.SYSTEM.deleteRecursively(dir)
+        }
+    }
+
     @Test fun deletedSeriesIsDormantAndRestoringItRetainsEditsOnUndo() = runBlocking {
         val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "ios-rule-recovery-${Uuid.random()}"
         FileSystem.SYSTEM.createDirectories(dir)
