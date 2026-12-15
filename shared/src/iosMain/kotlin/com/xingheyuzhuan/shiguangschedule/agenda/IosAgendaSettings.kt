@@ -6,16 +6,27 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.RadioButton
 import androidx.compose.ui.Alignment
 import com.xingheyuzhuan.shiguangschedule.cloud.AgendaBackupPreview
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Card
@@ -99,7 +110,13 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
                 headlineContent = { Text(stringResource(Res.string.ios_agenda_widget_overdue_limit), color = if (widget.showOverdue) colors.onSurface else colors.onSurfaceVariant) },
                 trailingContent = {
                     Box {
-                        Text(stringResource(Res.string.ios_agenda_item_count, widget.overdueLimit), color = colors.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(Res.string.ios_agenda_item_count, widget.overdueLimit), color = colors.onSurfaceVariant)
+                            Column(Modifier.padding(start = 4.dp)) {
+                                Icon(painterResource(Res.drawable.agenda_chevron_up), null, Modifier.size(12.dp), tint = colors.onSurfaceVariant)
+                                Icon(painterResource(Res.drawable.agenda_chevron_down), null, Modifier.size(12.dp), tint = colors.onSurfaceVariant)
+                            }
+                        }
                         DropdownMenu(widgetOptions, { widgetOptions = false }) {
                             for (count in 1..8) {
                                 DropdownMenuItem(text = { Text((if (count == widget.overdueLimit) "✓  " else "") + stringResource(Res.string.ios_agenda_item_count, count)) },
@@ -169,28 +186,40 @@ internal fun IosAgendaSettings(cloud: IosCloudSync) {
         }, dismissButton = { TextButton(dismiss, enabled = !busy) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
     }
     if (aiOptions) AgendaAiSettingsDialog { aiOptions = false }
-    if (backupOptions) AlertDialog(
-        onDismissRequest = { backupOptions = false },
-        title = { Text(stringResource(Res.string.ios_agenda_agenda_backup)) },
-        text = {
-            Column {
-                TextButton(enabled = !busy, onClick = { files.importFile(listOf("json")) }) { Text(stringResource(Res.string.ios_agenda_import_backup)) }
-                TextButton(enabled = !busy, onClick = { scope.launch {
-                    busy = true
-                    try {
-                        files.exportFile("chicken-day-todos.json", cloud.agendaBackup.export())
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        notice = getString(Res.string.ios_agenda_backup_export_failed)
-                    } finally {
-                        busy = false
+    if (backupOptions) AgendaSettingsPage(
+        title = stringResource(Res.string.ios_agenda_storage),
+        icon = Res.drawable.agenda_mini_drive,
+        dismiss = { backupOptions = false }
+    ) {
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+            ListItem(
+                headlineContent = { Text(stringResource(Res.string.ios_agenda_export_backup)) },
+                colors = rowColors,
+                modifier = Modifier.clickable(enabled = !busy) {
+                    scope.launch {
+                        busy = true
+                        try {
+                            files.exportFile("chicken-day-todos.json", cloud.agendaBackup.export())
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            notice = getString(Res.string.ios_agenda_backup_export_failed)
+                        } finally {
+                            busy = false
+                        }
                     }
-                } }) { Text(stringResource(Res.string.ios_agenda_export_backup)) }
-            }
-        },
-        confirmButton = { TextButton({ backupOptions = false }) { Text(stringResource(Res.string.ios_agenda_done)) } }
-    )
+                }
+            )
+            AgendaDivider()
+            ListItem(
+                headlineContent = { Text(stringResource(Res.string.ios_agenda_import_backup)) },
+                colors = rowColors,
+                modifier = Modifier.clickable(enabled = !busy) { files.importFile(listOf("json")) }
+            )
+        }
+        notice?.let { Text(it, color = colors.error) }
+    }
 }
 
 @Composable
@@ -212,31 +241,84 @@ private fun AgendaAiSettingsDialog(dismiss: () -> Unit) {
     val ai_delete_key_failed = stringResource(Res.string.ios_agenda_ai_delete_key_failed)
     val ai_bad_url = stringResource(Res.string.ios_agenda_ai_bad_url)
     val ai_save_key_failed = stringResource(Res.string.ios_agenda_ai_save_key_failed)
-    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(Res.string.ios_agenda_ai_settings)) }, text = {
-        Column {
-            Text(stringResource(Res.string.ios_agenda_ai_data_destination))
-            OutlinedTextField(settings.address, { settings = settings.copy(address = it) },
-                label = { Text(stringResource(Res.string.ios_agenda_ai_endpoint)) }, singleLine = true)
-            OutlinedTextField(settings.textModel, { settings = settings.copy(textModel = it) },
-                label = { Text(stringResource(Res.string.ios_agenda_ai_text_model)) }, singleLine = true)
-            OutlinedTextField(settings.imageModel, { settings = settings.copy(imageModel = it) },
-                label = { Text(stringResource(Res.string.ios_agenda_ai_image_model)) }, singleLine = true)
-            OutlinedTextField(key, { key = it }, label = { Text(if (keyExists) stringResource(Res.string.ios_agenda_ai_replace_key) else "API Key") },
-                singleLine = true, visualTransformation = PasswordVisualTransformation())
-            if (keyExists) TextButton(onClick = {
-                runCatching { IosAgendaAiPreferences.save(IosAgendaAiPreferences.settings(), "") }
-                    .onSuccess { keyExists = false; key = "" }
-                    .onFailure { failure = ai_delete_key_failed }
-            }) { Text(stringResource(Res.string.ios_agenda_ai_clear_key)) }
-            failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        }
-    }, confirmButton = {
-        TextButton(onClick = {
+    AgendaSettingsPage("AI", Res.drawable.agenda_sparkles, dismiss,
+        subtitle = stringResource(Res.string.ios_agenda_ai_data_destination),
+        save = {
             if (settings.address.isNotBlank() && settings.endpoint() == null) {
                 failure = ai_bad_url
             } else runCatching { IosAgendaAiPreferences.save(settings, key.takeIf(String::isNotBlank)) }
                 .onSuccess { key = ""; dismiss() }
                 .onFailure { failure = ai_save_key_failed }
-        }) { Text(stringResource(Res.string.ios_agenda_save)) }
-    }, dismissButton = { TextButton(dismiss) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
+        }
+    ) {
+        AgendaSettingField(stringResource(Res.string.ios_agenda_ai_endpoint), settings.address, url = true) {
+            settings = settings.copy(address = it)
+        }
+        AgendaSettingField(if (keyExists) stringResource(Res.string.ios_agenda_ai_replace_key) else "API Key",
+            key, secret = true) { key = it }
+        AgendaSettingField(stringResource(Res.string.ios_agenda_ai_text_model), settings.textModel) {
+            settings = settings.copy(textModel = it)
+        }
+        AgendaSettingField(stringResource(Res.string.ios_agenda_ai_image_model), settings.imageModel) {
+            settings = settings.copy(imageModel = it)
+        }
+        if (keyExists) TextButton(onClick = {
+            runCatching { IosAgendaAiPreferences.save(IosAgendaAiPreferences.settings(), "") }
+                .onSuccess { keyExists = false; key = "" }
+                .onFailure { failure = ai_delete_key_failed }
+        }) { Text(stringResource(Res.string.ios_agenda_ai_clear_key), color = MaterialTheme.colorScheme.error) }
+        failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+private fun AgendaSettingsPage(
+    title: String, icon: DrawableResource, dismiss: () -> Unit, subtitle: String? = null,
+    save: (() -> Unit)? = null, content: @Composable () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()
+            .navigationBarsPadding().imePadding().padding(horizontal = 12.dp)) {
+            AgendaBar("", stringResource(Res.string.ios_agenda_back), dismiss) {
+                if (save != null) AgendaIconButton(Res.drawable.agenda_checkmark,
+                    stringResource(Res.string.ios_agenda_save), save, background = colors.primary, tint = colors.onPrimary)
+            }
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(12.dp)).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val badge = if (icon == Res.drawable.agenda_sparkles) {
+                        Brush.linearGradient(listOf(Color(0xFF1688F7), Color(0xFF9859F2), Color(0xFFFF638F)))
+                    } else Brush.linearGradient(listOf(Color(0xFF647990), Color(0xFF526378)))
+                    Icon(painterResource(icon), null, Modifier.size(48.dp).background(badge, CircleShape).padding(8.dp),
+                        tint = Color.White)
+                    Text(title, style = MaterialTheme.typography.titleLarge)
+                    if (subtitle != null) Text(subtitle, color = colors.onSurfaceVariant, fontSize = 13.sp)
+                }
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgendaSettingField(label: String, value: String, secret: Boolean = false, url: Boolean = false, change: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, Modifier.padding(start = 12.dp), color = colors.onSurfaceVariant, fontSize = 13.sp)
+        BasicTextField(value, change, Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(12.dp))
+            .semantics { contentDescription = label }.padding(horizontal = 12.dp, vertical = 14.dp),
+            singleLine = secret, maxLines = if (secret) 1 else 3,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = when {
+                    secret -> androidx.compose.ui.text.input.KeyboardType.Password
+                    url -> androidx.compose.ui.text.input.KeyboardType.Uri
+                    else -> androidx.compose.ui.text.input.KeyboardType.Text
+                },
+                imeAction = androidx.compose.ui.text.input.ImeAction.Done
+            ),
+            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+            cursorBrush = SolidColor(colors.primary), textStyle = TextStyle(color = colors.onSurface, fontSize = 16.sp))
+    }
 }

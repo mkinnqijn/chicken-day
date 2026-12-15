@@ -24,6 +24,8 @@ final class AgendaInteractionTests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 8))
         recordScreenshot("english-todo-editor", app)
+        element("Hide advanced options", in: app).tap()
+        XCTAssertTrue(element("New to-do", in: app).waitForExistence(timeout: 8))
         element("Cancel", in: app).tap()
         element("Settings", in: app).tap()
         XCTAssertTrue(element("Agenda settings", in: app).waitForExistence(timeout: 10))
@@ -72,7 +74,7 @@ final class AgendaInteractionTests: XCTestCase {
         let titleField = editorTitle(in: app)
         XCTAssertTrue(titleField.waitForExistence(timeout: 10))
 
-        element("高级选项", in: app).tap()
+        element("高级", in: app).tap()
         let collapse = element("收起高级选项", in: app)
         XCTAssertTrue(collapse.waitForExistence(timeout: 8))
         let keyboard = app.keyboards.firstMatch
@@ -103,6 +105,7 @@ final class AgendaInteractionTests: XCTestCase {
         quickDate.tap()
         let today = element("今天", in: app)
         XCTAssertTrue(today.waitForExistence(timeout: 10))
+        recordScreenshot("quick-dates", app)
         today.tap()
         titleField.tap()
         dismissKeyboardIntroduction(in: app)
@@ -224,12 +227,18 @@ final class AgendaInteractionTests: XCTestCase {
         let discard = element("放弃并打开", in: app)
         XCTAssertTrue(discard.waitForExistence(timeout: 10))
         discard.tap()
-        let resetTitle = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", title), object: field)
+        XCTAssertTrue(discard.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(app.state, .runningForeground, "Discarding a draft must not close the app")
+        let secondField = element("agenda-editor-title", in: app)
+        let resetTitle = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND value == %@", title), object: secondField
+        )
         XCTAssertEqual(XCTWaiter.wait(for: [resetTitle], timeout: 10), .completed,
                        "The second ID must get its own editor even when the original drafts compare equal")
-        field.tap()
+        XCTAssertEqual(app.state, .runningForeground)
+        secondField.tap()
         app.typeText(" SECOND")
-        let editedSecondTitle = try XCTUnwrap(field.value as? String)
+        let editedSecondTitle = try XCTUnwrap(secondField.value as? String)
         XCTAssertTrue(editedSecondTitle.contains("SECOND"))
         element("完成", in: app).tap()
         XCTAssertTrue(details.waitForNonExistence(timeout: 10))
@@ -327,6 +336,74 @@ final class AgendaInteractionTests: XCTestCase {
                       "The system URL should foreground the app", file: file, line: line)
     }
 
+    #if targetEnvironment(simulator)
+    private func chineseApp(_ screen: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment["CHICKENDAY_XCTEST_SCREEN"] = screen
+        app.launch()
+        return app
+    }
+
+    func testChineseScreenGallery() {
+        let sample = chineseApp("SampleAgenda")
+        XCTAssertTrue(element("归还图书", in: sample).waitForExistence(timeout: 25))
+        recordScreenshot("sample-agenda", sample)
+        let completed = element("整理课堂笔记", in: sample)
+        XCTAssertTrue(completed.waitForExistence(timeout: 8))
+        completed.tap()
+        XCTAssertTrue(element("待办详情", in: sample).waitForExistence(timeout: 8))
+        recordScreenshot("completed-detail", sample)
+        sample.terminate()
+        let screens = [
+            "CourseSchedule", "DayPlan", "Settings", "TimeScheduleManagement",
+            "ManageCourseTables", "CourseTableConversion", "NotificationSettings", "HolidayDateSettings",
+            "MoreOptions", "OpenSourceLicenses", "QuickActions", "TweakSchedule",
+            "QuickDelete", "CourseManagementList", "StyleSettings", "ThemeSettings",
+            "BackupAndRestore", "LanguageSettings", "AddEditCourse", "CourseManagementDetail",
+            "SingleScheduleEdit", "ComboScheduleEdit",
+        ]
+        for screen in screens {
+            let app = chineseApp(screen)
+            // Allow the navigation animation and the first database observation to finish.
+            Thread.sleep(forTimeInterval: 1.5)
+            if screen == "CourseSchedule" {
+                XCTAssertFalse(element("请设置开学日期", in: app).exists)
+            }
+            if screen == "CourseManagementList" {
+                let course = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "线性代数"))
+                XCTAssertTrue(course.firstMatch.waitForExistence(timeout: 8))
+            }
+            XCTAssertEqual(app.state, .runningForeground, screen)
+            recordScreenshot("screen-" + screen, app)
+            app.terminate()
+        }
+    }
+
+    func testChineseAgendaTools() {
+        let app = chineseApp("SampleAgenda")
+        XCTAssertTrue(element("归还图书", in: app).waitForExistence(timeout: 25))
+        element("排序", in: app).tap()
+        XCTAssertTrue(element("降序", in: app).waitForExistence(timeout: 8))
+        recordScreenshot("sort", app)
+        element("降序", in: app).tap()
+        element("分组", in: app).tap()
+        XCTAssertTrue(element("新建组", in: app).waitForExistence(timeout: 8))
+        recordScreenshot("groups", app)
+        element("关闭分组", in: app).tap()
+        element("设置", in: app).tap()
+        let recognition = element("文字与图片识别", in: app)
+        XCTAssertTrue(recognition.waitForExistence(timeout: 8))
+        recognition.tap()
+        XCTAssertTrue(element("AI", in: app).waitForExistence(timeout: 8))
+        recordScreenshot("recognition", app)
+        element("返回", in: app).tap()
+        element("待办备份与恢复", in: app).tap()
+        XCTAssertTrue(element("导出备份文件", in: app).waitForExistence(timeout: 8))
+        recordScreenshot("backup", app)
+    }
+    #endif
+
     private func editorTitle(in app: XCUIApplication) -> XCUIElement {
         let tagged = element("agenda-editor-title", in: app)
         if tagged.waitForExistence(timeout: 3) { return tagged }
@@ -340,7 +417,7 @@ final class AgendaInteractionTests: XCTestCase {
                          file: StaticString = #filePath, line: UInt = #line) {
         let editor = element("agenda-editor-scroll", in: app)
         if !target.isHittable {
-            let heading = element("新建待办事项", "New to-do", in: app)
+            let heading = element("高级", "Advanced options", "新建待办事项", "New to-do", in: app)
             XCTAssertTrue(heading.waitForExistence(timeout: 8), "Missing agenda editor", file: file, line: line)
             for _ in 0..<5 {
                 if target.isHittable { break }

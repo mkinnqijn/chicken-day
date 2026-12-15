@@ -118,6 +118,8 @@ fun endBackgroundCloudSync() {
     if (initKoin()) dayCloud.endBackgroundRefresh()
 }
 
+internal expect suspend fun simulatorTestDestination(todos: IosTodoStore): Destination?
+
 fun MainViewController() = run {
     if (!initKoin()) return@run ComposeUIViewController {
         Surface {
@@ -130,6 +132,9 @@ fun MainViewController() = run {
     val storage = KoinPlatform.getKoin().get<AppStorage>()
     val cloud = dayCloud
     ComposeUIViewController {
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            simulatorTestDestination(cloud.todos)?.let { requestedDestination.value = it }
+        }
         val settings by remember { repository.getAppSettings() }.collectAsState(AppSettingsModel())
         val status by cloud.status.collectAsState()
         val lastSuccess by cloud.lastSuccess.collectAsState()

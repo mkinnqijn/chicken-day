@@ -148,6 +148,26 @@ private struct TodayTodoWidget: Widget {
     }
 }
 
+@available(iOS 17.0, *)
+private struct AgendaCompletionStyle: ToggleStyle {
+    let large: Bool
+    let width: CGFloat
+    let height: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: large ? 22 : 19))
+                .foregroundStyle(configuration.isOn ? WidgetColors.todoAccent : WidgetColors.todoCheckbox)
+                .frame(width: width, height: height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 private struct TodoWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.colorScheme) private var colorScheme
@@ -261,13 +281,13 @@ private struct TodoWidgetView: View {
         let rowHeight = CGFloat(row.height)
         return HStack(spacing: 0) {
             if #available(iOS 17.0, *) {
-                Button(intent: AgendaWidgetCompletionIntent(todoID: item.id, completed: !item.completed,
-                                                             completionToken: item.completionToken ?? "")) {
-                    completionIcon(item)
-                        .frame(width: completionWidth, height: rowHeight)
-                        .contentShape(Rectangle())
+                // WidgetKit displays the toggled value while the intent commits the change.
+                Toggle(isOn: item.completed, intent: AgendaWidgetCompletionIntent(
+                    todoID: item.id, completed: !item.completed, completionToken: item.completionToken ?? ""
+                )) {
+                    Text(item.title)
                 }
-                .buttonStyle(.plain)
+                .toggleStyle(AgendaCompletionStyle(large: large, width: completionWidth, height: rowHeight))
                 .accessibilityLabel(item.completed ? "撤销完成" : "完成待办")
             }
             todoDetailLink(row)
@@ -286,12 +306,6 @@ private struct TodoWidgetView: View {
             }
         }
         .frame(height: rowHeight)
-    }
-
-    private func completionIcon(_ item: AgendaWidgetItem) -> some View {
-        Image(systemName: item.completed ? "checkmark.circle.fill" : "circle")
-            .font(.system(size: large ? 22 : 19))
-            .foregroundStyle(item.completed ? WidgetColors.todoAccent : WidgetColors.todoCheckbox)
     }
 
     private func todoDetailLink(_ row: AgendaWidgetItem.Row) -> some View {
