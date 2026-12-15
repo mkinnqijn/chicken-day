@@ -75,6 +75,8 @@ final class AgendaInteractionTests: XCTestCase {
         element("高级选项", in: app).tap()
         let collapse = element("收起高级选项", in: app)
         XCTAssertTrue(collapse.waitForExistence(timeout: 8))
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8), "Advanced options should release the quick-add title's keyboard")
         recordScreenshot("advanced-options", app)
         let date = element("agenda-editor-date", in: app)
         tryShow(date, inEditor: app)
@@ -84,6 +86,7 @@ final class AgendaInteractionTests: XCTestCase {
         recordScreenshot("date-picker", app)
         confirmDate.tap()
         XCTAssertTrue(confirmDate.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8), "Closing the date picker must not restore the title keyboard")
         let startTime = element("agenda-editor-start-time", in: app)
         tryShow(startTime, inEditor: app)
         startTime.tap()

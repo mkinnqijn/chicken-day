@@ -69,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -154,6 +155,7 @@ internal fun IosAgendaEditor(
     var requestedQuickFocus by remember { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     val dateLabel = stringResource(Res.string.ios_agenda_date)
     val titleLabel = stringResource(Res.string.ios_agenda_enter_title)
@@ -262,7 +264,14 @@ internal fun IosAgendaEditor(
                         customDate = {
                             datePicker = AgendaPickerRequest(dateLabel, schedule.dueDate) { applyQuickDate(it.agendaDate()) }
                         },
-                        advanced = { quickPicker = null; keyboard?.hide(); advance = true }
+                        advanced = {
+                            quickPicker = null
+                            // Hiding alone leaves the iOS text field focused; dismissing a picker
+                            // can then restore the keyboard and resize the sheet during the next tap.
+                            focusManager.clearFocus(force = true)
+                            keyboard?.hide()
+                            advance = true
+                        }
                     )
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
