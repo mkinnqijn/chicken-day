@@ -155,7 +155,6 @@ internal fun IosAgendaEditor(
     var requestedQuickFocus by remember { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     val dateLabel = stringResource(Res.string.ios_agenda_date)
     val titleLabel = stringResource(Res.string.ios_agenda_enter_title)
@@ -194,6 +193,9 @@ internal fun IosAgendaEditor(
         }
     }
     val editorContent: @Composable (closeAfter: (() -> Unit) -> Unit) -> Unit = { close ->
+        // The popup/dialog owns the title field's focus and IME, not the parent app scene.
+        val editorFocusManager = LocalFocusManager.current
+        val editorKeyboard = LocalSoftwareKeyboardController.current
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).imePadding()) {
             if (item == null && showRecognition) {
                 var showInput by remember { mutableStateOf(false) }
@@ -268,8 +270,8 @@ internal fun IosAgendaEditor(
                             quickPicker = null
                             // Hiding alone leaves the iOS text field focused; dismissing a picker
                             // can then restore the keyboard and resize the sheet during the next tap.
-                            focusManager.clearFocus(force = true)
-                            keyboard?.hide()
+                            editorFocusManager.clearFocus(force = true)
+                            editorKeyboard?.hide()
                             advance = true
                         }
                     )
