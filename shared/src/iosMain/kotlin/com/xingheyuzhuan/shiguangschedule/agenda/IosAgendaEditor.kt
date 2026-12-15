@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -222,7 +223,9 @@ internal fun IosAgendaEditor(
                     tint = if (canSave) colors.onPrimary else colors.onSurfaceVariant)
             }
             saveError?.let { Text(it, color = colors.error) }
-            Column(Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState())
+            // Only quick-add is a bottom sheet. The detail page owns the full safe viewport.
+            val viewport = if (item == null) Modifier.heightIn(max = 620.dp) else Modifier.weight(1f)
+            Column(viewport.verticalScroll(rememberScrollState())
                 .padding(top = 8.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -365,7 +368,7 @@ internal fun IosAgendaEditor(
         AgendaSheet(groups = false, dismiss = onDismiss, canDismiss = !saving) { close -> editorContent(close) }
     } else {
         Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) { editorContent { after -> after() } }
+            Box(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding()) { editorContent { after -> after() } }
         }
     }
     repeatBeforeCustom?.let { previous ->

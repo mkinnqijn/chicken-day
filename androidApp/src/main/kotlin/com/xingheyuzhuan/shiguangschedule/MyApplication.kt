@@ -2,7 +2,11 @@ package com.xingheyuzhuan.shiguangschedule
 
 import android.app.Application
 import androidx.work.Configuration
+import com.nevoit.cresto.data.todo.LibraryProblem
+import com.nevoit.cresto.data.todo.ProtectedLibrary
 import com.nevoit.cresto.data.todo.TodoModule
+import com.nevoit.cresto.data.todo.prepareLibrary
+import com.xingheyuzhuan.shiguangschedule.data.repository.recoverCourseImports
 import com.nevoit.cresto.initializeTodoSettings
 import com.nevoit.cresto.startTodoServices
 import com.xingheyuzhuan.shiguangschedule.cloud.AndroidCloudSync
@@ -25,7 +29,12 @@ class AppModule
 @KoinApplication(modules = [AppModule::class])
 class ScheduleAppConfig
 
-class MyApplication : Application(), Configuration.Provider {
+class MyApplication : Application(), Configuration.Provider, ProtectedLibrary {
+
+    // WorkManager can start persisted jobs while Koin is initializing. Fail closed until both checks finish.
+    @Volatile
+    override var libraryProblem: LibraryProblem? = LibraryProblem.CannotOpen
+        private set
 
     internal var cloudSync: AndroidCloudSync? = null
         private set
@@ -42,7 +51,11 @@ class MyApplication : Application(), Configuration.Provider {
             androidContext(this@MyApplication)
             workManagerFactory()
         }
-        startTodoServices(this, GlobalContext.get().get())
+        val koin = GlobalContext.get()
+        libraryProblem = prepareLibrary(this, database = { koin.get() }, recoverCourses = { koin.recoverCourseImports() })
+        if (libraryProblem != null) return
+        startTodoServices(this, koin.get())
         cloudSync = AndroidCloudSync.create(this)?.also(AndroidCloudSync::start)
+        GlobalContext.get().get<com.xingheyuzhuan.shiguangschedule.data.sync.SyncManager>()
     }
 }

@@ -107,7 +107,7 @@ val MIGRATION_31_32 = object : Migration(31, 32) {
 
 @Database(
     entities = [TodoItem::class, SubTodoItem::class, RepeatRule::class, TodoGroup::class],
-    version = 32,
+    version = TODO_DATABASE_VERSION,
     exportSchema = true
 )
 

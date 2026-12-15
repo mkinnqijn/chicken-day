@@ -1,6 +1,5 @@
 package com.xingheyuzhuan.shiguangschedule.data.repository
 
-import androidx.room3.withWriteTransaction
 import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableDao
@@ -138,33 +137,16 @@ class BackupRepository(
                 decodeCourses(backupPackage.payloadMap.getValue(BackupModule.COURSE.key)) else null
             val style = if (BackupModule.STYLE.key in keys)
                 decodeStyle(backupPackage.payloadMap.getValue(BackupModule.STYLE.key)) else null
-            val previousSelection = if (courses != null) appSettingsRepository.storedCourseSelection() else null
-            val previousStyle = if (style != null) styleSettingsRepository.exportRawStyleBytes() else null
-            var selectionWritten = false
-            var styleWritten = false
-            try {
-                database.withWriteTransaction<Unit> {
-                    if (courses != null) {
-                        replaceCourseTables(courses)
-                        val selected = courses.allTables.firstOrNull { it.tableId == courses.currentCourseTableId }
-                            ?: courses.allTables.first()
-                        appSettingsRepository.setStoredCourseSelection(selected.tableId)
-                        selectionWritten = true
-                    }
-                    if (style != null) {
-                        styleSettingsRepository.restoreRawStyleBytes(style).getOrThrow()
-                        styleWritten = true
-                    }
+            CourseImportJournal(database, appSettingsRepository, styleSettingsRepository).write(
+                selection = courses != null, style = style != null
+            ) {
+                if (courses != null) {
+                    replaceCourseTables(courses)
+                    val selected = courses.allTables.firstOrNull { it.tableId == courses.currentCourseTableId }
+                        ?: courses.allTables.first()
+                    appSettingsRepository.setStoredCourseSelection(selected.tableId)
                 }
-            } catch (failure: Exception) {
-                withContext(kotlinx.coroutines.NonCancellable) {
-                    if (styleWritten && previousStyle != null)
-                        styleSettingsRepository.restoreRawStyleBytes(previousStyle).exceptionOrNull()?.let(failure::addSuppressed)
-                    if (selectionWritten)
-                        runCatching { appSettingsRepository.setStoredCourseSelection(previousSelection) }
-                            .exceptionOrNull()?.let(failure::addSuppressed)
-                }
-                throw failure
+                if (style != null) styleSettingsRepository.restoreRawStyleBytes(style).getOrThrow()
             }
             Result.success(Unit)
         } catch (e: Exception) {

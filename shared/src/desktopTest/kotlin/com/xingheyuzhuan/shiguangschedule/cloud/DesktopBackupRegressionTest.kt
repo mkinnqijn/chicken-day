@@ -4,15 +4,25 @@ import com.xingheyuzhuan.shiguangschedule.agenda.AgendaFrequency
 import com.xingheyuzhuan.shiguangschedule.agenda.AgendaRecurrence
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
+import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DesktopBackupRegressionTest {
+    private suspend fun <T> withTempStore(block: suspend (DesktopTodoStore) -> T): T {
+        val directory = createTempDirectory("chicken-backup").toFile()
+        return try {
+            DesktopTodoStore(directory.resolve("todo.sqlite").absolutePath).use { block(it) }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test
     fun portableBackupMatchesStatusNotesGroupsAndMissingDefaults() = runBlocking {
-        DesktopTodoStore(":memory:").use { store ->
+        withTempStore { store ->
             val backup = DesktopAgendaBackup(store)
             val old = """{"schemaVersion":8,"todos":[{"id":9,"title":"项目","creationDateTime":"2026-12-13T14:30:00",
                 "groupId":88,"startTime":"08:30:00"}],"groups":[{"id":88,"name":"数学"}]}"""
@@ -34,7 +44,7 @@ class DesktopBackupRegressionTest {
             assertEquals(0, backup.restore(withNotes))
             assertEquals(1, store.snapshot.value.todos.count { it.notes == "按时复习" && !it.deleted })
             assertEquals(1, store.snapshot.value.todos.count { it.deleted })
-            DesktopTodoStore(":memory:").use { other ->
+            withTempStore { other ->
                 val portable = backup.export()
                 val imported = DesktopAgendaBackup(other)
                 assertEquals(3, imported.restore(portable))
@@ -46,7 +56,7 @@ class DesktopBackupRegressionTest {
 
     @Test
     fun liveOccurrenceRestoresItsOwnTrashedSlotWithoutLosingEdits() = runBlocking {
-        DesktopTodoStore(":memory:").use { store ->
+        withTempStore { store ->
             val backup = DesktopAgendaBackup(store)
             val day = LocalDate.parse("2026-12-13")
             val id = store.save(null, DesktopTodoDraft("系列", day.toString(),

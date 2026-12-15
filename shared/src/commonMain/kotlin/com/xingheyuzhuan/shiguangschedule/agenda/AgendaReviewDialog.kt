@@ -56,7 +56,9 @@ internal fun <D> AgendaReviewDialog(
             }
         },
         dismissButton = {
-            TextButton(enabled = !saving, onClick = close) { Text(stringResource(Res.string.agenda_review_close)) }
+            TextButton(enabled = !saving, onClick = close, modifier = Modifier.testTag("agenda-review-close")) {
+                Text(stringResource(Res.string.agenda_review_close))
+            }
         }
     )
 }

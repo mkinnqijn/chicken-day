@@ -10,6 +10,9 @@ import org.koin.core.annotation.Named
 import org.koin.core.annotation.Single
 import org.koin.plugin.module.dsl.startKoin
 import platform.Foundation.NSBundle
+import com.xingheyuzhuan.shiguangschedule.data.repository.recoverCourseImports
+import org.koin.mp.KoinPlatform
+import com.xingheyuzhuan.shiguangschedule.service.IosSyncReceiver
 
 @Module(includes = [
     DatabaseModule::class,
@@ -44,6 +47,18 @@ class IosScheduleAppConfig
 // covers SwiftUI replacing the controller after a scene is recreated.
 private val iosKoin by lazy { startKoin<IosScheduleAppConfig> {} }
 
-internal fun initKoin() {
-    iosKoin
+// Widget intents and background refresh can arrive before MainViewController.
+// Keep a failed startup read-only for this process; the next cold start retries.
+private val importsReady by lazy {
+    try {
+        iosKoin
+        val koin = KoinPlatform.getKoin()
+        koin.recoverCourseImports()
+        koin.get<IosSyncReceiver>()
+        true
+    } catch (_: Exception) {
+        false
+    }
 }
+
+internal fun initKoin(): Boolean = importsReady

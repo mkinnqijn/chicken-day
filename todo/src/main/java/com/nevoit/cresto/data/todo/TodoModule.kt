@@ -15,7 +15,7 @@ class TodoModule {
     fun provideTodoDatabase(context: Context): TodoDatabase = Room.databaseBuilder(
         context,
         TodoDatabase::class.java,
-        "todo_database"
+        TODO_DATABASE_NAME
     )
         .addMigrations(MIGRATION_25_26)
         .addMigrations(MIGRATION_26_27)
@@ -24,7 +24,6 @@ class TodoModule {
         .addMigrations(MIGRATION_29_30)
         .addMigrations(MIGRATION_30_31)
         .addMigrations(MIGRATION_31_32)
-        .fallbackToDestructiveMigration(true)
         .build()
 
     @Single

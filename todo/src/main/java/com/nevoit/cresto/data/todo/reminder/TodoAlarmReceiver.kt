@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
@@ -27,6 +28,7 @@ import java.time.LocalDateTime
 
 class TodoAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (context.isLibraryProtected()) return
         val action = intent.action ?: if (intent.hasExtra(EXTRA_REMINDER_TODO_ID)) {
             ACTION_TODO_REMINDER
         } else {

@@ -1,6 +1,17 @@
 package com.xingheyuzhuan.shiguangschedule
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import org.jetbrains.compose.resources.stringResource
+import shiguangschedule.shared.generated.resources.Res
+import shiguangschedule.shared.generated.resources.ios_course_import_blocked
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -70,13 +81,12 @@ fun openCourseReminder(id: String) {
 }
 
 fun requestCloudSync() {
-    initKoin()
-    dayCloud.requestSync()
+    if (initKoin()) dayCloud.requestSync()
 }
 
 suspend fun changeWidgetTodoCompletion(id: Long, completed: Boolean, token: String) {
     try {
-        initKoin()
+        if (!initKoin()) return
         dayCloud.changeWidgetCompletion(id, completed, token)
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
@@ -87,7 +97,7 @@ suspend fun changeWidgetTodoCompletion(id: Long, completed: Boolean, token: Stri
 
 suspend fun snoozeAgendaReminder(id: Long) {
     try {
-        initKoin()
+        if (!initKoin()) return
         dayCloud.snoozeAgendaReminder(id)
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
@@ -98,8 +108,7 @@ suspend fun snoozeAgendaReminder(id: Long) {
 
 // Invoked on the main actor, including a cold start without a Compose view.
 suspend fun refreshCourseWidget(): String = try {
-    initKoin()
-    dayCloud.refreshCourseWidget().wireValue
+    if (initKoin()) dayCloud.refreshCourseWidget().wireValue else IosCourseSyncResult.Failed.wireValue
 } catch (cancelled: kotlinx.coroutines.CancellationException) {
     throw cancelled
 } catch (_: Exception) {
@@ -107,16 +116,21 @@ suspend fun refreshCourseWidget(): String = try {
 }
 
 suspend fun runBackgroundCloudSync(): Boolean {
-    initKoin()
-    return dayCloud.runBackgroundRefresh()
+    return initKoin() && dayCloud.runBackgroundRefresh()
 }
 
 fun endBackgroundCloudSync() {
-    dayCloud.endBackgroundRefresh()
+    if (initKoin()) dayCloud.endBackgroundRefresh()
 }
 
 fun MainViewController() = run {
-    initKoin()
+    if (!initKoin()) return@run ComposeUIViewController {
+        Surface {
+            Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                Text(stringResource(Res.string.ios_course_import_blocked))
+            }
+        }
+    }
     val repository = KoinPlatform.getKoin().get<AppSettingsRepository>()
     val storage = KoinPlatform.getKoin().get<AppStorage>()
     val cloud = dayCloud

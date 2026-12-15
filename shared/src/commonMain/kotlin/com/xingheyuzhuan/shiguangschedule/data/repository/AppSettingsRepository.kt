@@ -97,6 +97,29 @@ class AppSettingsRepository(
         }
     }
 
+    // Preserve absent keys during crash recovery; writing implicit defaults would sync new preferences.
+    internal suspend fun storedCourseAppearance(): StoredCourseAppearance {
+        val prefs = dataStore.data.first()
+        return StoredCourseAppearance(
+            prefs[AppSettingsModel.KEY_THEME_MODE], prefs[AppSettingsModel.KEY_USE_DYNAMIC_COLOR],
+            prefs[AppSettingsModel.KEY_CUSTOM_LIGHT_PRIMARY], prefs[AppSettingsModel.KEY_CUSTOM_DARK_PRIMARY],
+            prefs[AppSettingsModel.KEY_SHOW_NON_CURRENT_WEEK_COURSES]
+        )
+    }
+
+    internal suspend fun restoreCourseAppearance(appearance: StoredCourseAppearance) {
+        dataStore.edit { prefs ->
+            fun <T> restore(key: Preferences.Key<T>, value: T?) {
+                if (value == null) prefs.remove(key) else prefs[key] = value
+            }
+            restore(AppSettingsModel.KEY_THEME_MODE, appearance.theme)
+            restore(AppSettingsModel.KEY_USE_DYNAMIC_COLOR, appearance.dynamic)
+            restore(AppSettingsModel.KEY_CUSTOM_LIGHT_PRIMARY, appearance.light)
+            restore(AppSettingsModel.KEY_CUSTOM_DARK_PRIMARY, appearance.dark)
+            restore(AppSettingsModel.KEY_SHOW_NON_CURRENT_WEEK_COURSES, appearance.showOtherWeeks)
+        }
+    }
+
     internal suspend fun applyCourseAppearance(appearance: CourseAppearance) {
         dataStore.edit { prefs ->
             prefs[AppSettingsModel.KEY_THEME_MODE] = appearance.themeMode

@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.widget
 
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
@@ -40,6 +41,7 @@ private object WidgetDependencyContainer : KoinComponent {
  * 再生成 RemoteViews，避免把旧缓存误判成当天无课。
  */
 suspend fun syncAndUpdateAllWidgets(context: Context): Boolean {
+    if (context.isLibraryProtected()) return false
     try {
         WidgetDependencyContainer.synchronizer.syncNow(notifyCompletion = false)
     } catch (cancelled: CancellationException) {

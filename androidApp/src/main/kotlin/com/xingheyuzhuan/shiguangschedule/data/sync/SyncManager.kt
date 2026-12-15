@@ -17,7 +17,7 @@ import org.koin.core.annotation.Single
  * 平台层同步管理器（Android 端）。
  * 仅负责响应共享层 (KMP) 的同步完成信号与 Android 本地样式更新，执行系统 Widget 刷新及 WorkManager 调度。
  */
-@Single(createdAtStart = true)
+@Single
 class SyncManager(
     private val appContext: Context,
     private val widgetDataSynchronizer: WidgetDataSynchronizer,
@@ -27,6 +27,7 @@ class SyncManager(
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     init {
+        widgetDataSynchronizer.startSync()
         // 1. 监听 KMP 共享层的同步完成信号（包含了课表变更与通知/自动化设置变更）
         widgetDataSynchronizer.syncCompletedFlow
             .onEach {

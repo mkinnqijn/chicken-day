@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.service
 
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -70,6 +71,11 @@ class DndSchedulerWorker(
 
     override suspend fun doWork(): Result {
         var mode = AutoControlMode.DND
+        if (applicationContext.isLibraryProtected()) {
+            // A recovery gate must not leave an app-owned silence active after class.
+            runCatching { CourseAlarmReceiver.toggleMode(applicationContext, false, mode) }
+            return Result.retry()
+        }
         return try {
             val settings = appSettingsRepository.getAppSettings().first()
             mode = settings.autoControlMode

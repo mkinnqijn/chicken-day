@@ -1,6 +1,7 @@
 package com.nevoit.cresto.data.todo.cleanup
 
 import android.content.Context
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -19,6 +20,7 @@ class RecentlyDeletedCleanupWorker(
 ) : CoroutineWorker(appContext, workerParameters) {
 
     override suspend fun doWork(): Result {
+        if (applicationContext.isLibraryProtected()) return Result.success()
         return try {
             val repository = GlobalContext.getOrNull()?.get<TodoRepository>()
                 ?: return Result.retry()

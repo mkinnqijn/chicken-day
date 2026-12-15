@@ -1,0 +1,6 @@
+<resources>
+    <string name="library_protected">已保护本地数据</string>
+    <string name="library_incompatible">本机日程数据库为 v%1$d，本版支持 v%2$d 至 v%3$d。已暂停同步，请直接安装兼容版本，切勿卸载或清除应用数据。</string>
+    <string name="library_cannot_open">无法读取或升级日程数据库，已暂停同步。请检查剩余空间并重新启动应用，切勿卸载或清除应用数据。</string>
+    <string name="library_incomplete_restore">上次课表导入尚未恢复，已暂停同步。请检查剩余空间并重新启动应用，切勿卸载或清除应用数据。</string>
+</resources>

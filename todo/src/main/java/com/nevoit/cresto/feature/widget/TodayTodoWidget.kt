@@ -1,6 +1,7 @@
 package com.nevoit.cresto.feature.widget
 
 import android.content.Context
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.content.Intent
 import android.appwidget.AppWidgetManager
 import android.os.Build
@@ -81,6 +82,10 @@ object TodayTodoWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        if (context.isLibraryProtected()) {
+            provideContent { Text(context.getString(R.string.library_protected)) }
+            return
+        }
         val repository = GlobalContext.get().get<TodoRepository>()
         androidx.glance.appwidget.state.updateAppWidgetState(context, id) { prefs ->
             val previous = prefs[WidgetHiddenCompletedKey].orEmpty()

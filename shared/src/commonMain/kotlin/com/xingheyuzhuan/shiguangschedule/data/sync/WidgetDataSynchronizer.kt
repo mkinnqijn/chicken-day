@@ -50,7 +50,7 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 internal const val WIDGET_SNAPSHOT_DAYS = 7
 
-@Single(createdAtStart = true)
+@Single
 class WidgetDataSynchronizer(
     private val appSettingsRepository: AppSettingsRepository,
     private val courseTableRepository: CourseTableRepository,
@@ -94,11 +94,7 @@ class WidgetDataSynchronizer(
             synchronize(appSettings, config, coursesWithWeeks)
         }
 
-    init {
-        // 自动触发启动
-        startSync()
-    }
-
+    // Platform startup calls startSync only after the import recovery gate succeeds.
     /**
      * 启动自动同步监听（跨平台调用入口）。
      * 会对数据库流的变化进行防抖处理，并在每次同步完成后发出通知。
@@ -106,8 +102,7 @@ class WidgetDataSynchronizer(
     @OptIn(FlowPreview::class)
     fun startSync() {
         // 确保防重：若已经启动过则直接返回
-        if (isStarted.value) return
-        isStarted.value = true
+        if (!isStarted.compareAndSet(expect = false, update = true)) return
 
         // 1. 监听课表数据与小组件所需数据的实时变更
         syncFlow

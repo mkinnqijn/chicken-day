@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.cloud
 
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -23,6 +24,7 @@ import org.koin.core.context.GlobalContext
 class CloudSyncWidgetReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
+        if (app.isLibraryProtected()) return
         if (!WidgetSyncFeedback.markQueued(app)) return
         val pending = goAsync()
         try {
@@ -50,6 +52,7 @@ class CloudSyncWidgetReceiver : BroadcastReceiver() {
 class CourseWidgetSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val app = applicationContext
+        if (app.isLibraryProtected()) return Result.retry()
         WidgetSyncFeedback.publish(app, WidgetSyncPhase.Working)
         val cloud = (app as? MyApplication)?.cloudSync
         return try {

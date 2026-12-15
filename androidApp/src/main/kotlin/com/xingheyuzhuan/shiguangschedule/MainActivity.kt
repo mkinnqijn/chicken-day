@@ -2,11 +2,10 @@ package com.xingheyuzhuan.shiguangschedule
 
 import android.content.Intent
 import android.os.Bundle
+import com.nevoit.cresto.data.todo.showLibraryProblemIfNeeded
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
-import com.nevoit.cresto.util.NotificationPermissionCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -30,15 +29,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (showLibraryProblemIfNeeded()) return
         readTodoIntent(intent)
-
-        if (savedInstanceState == null && NotificationPermissionCompat.shouldRequestPostNotificationsPermission()
-            && !NotificationPermissionCompat.hasPostNotificationsPermission(this)
-        ) {
-            ActivityCompat.requestPermissions(
-                this, arrayOf(NotificationPermissionCompat.POST_NOTIFICATIONS), 1001
-            )
-        }
 
         setContent {
             ChickenDayTheme {

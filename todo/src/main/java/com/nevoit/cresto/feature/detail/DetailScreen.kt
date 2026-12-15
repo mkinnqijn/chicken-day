@@ -64,6 +64,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import com.nevoit.cresto.util.rememberRequestTodoNotificationPermission
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -346,6 +347,7 @@ fun DetailScreen(
     }
 
     val context = LocalContext.current
+    val requestTodoNotifications = rememberRequestTodoNotificationPermission()
     var isShareSheetVisible by remember { mutableStateOf(false) }
     val requirePermission = stringResource(R.string.calendar_sync_permission_required)
     val calendarPermissionLauncher = rememberLauncherForActivityResult(
@@ -1234,6 +1236,7 @@ fun DetailScreen(
                         isAllDayEnabled = isAllDayEnabled,
                         onReminderConfigChange = { newConfig ->
                             updateReminderDraft(config = newConfig)
+                            if (newConfig != null) requestTodoNotifications()
                         },
                         onPersistentChange = { persistent ->
                             updateReminderDraft(persistent = persistent)
@@ -1246,9 +1249,9 @@ fun DetailScreen(
                             reminderButtonBounds = bounds
                             sheetReminderIsAllDay = isAllDayEnabled
                             onReminderSelectedCallback = { selectedConfig ->
-                                updateReminderDraft(
-                                    config = selectedConfig.compatibleWithAllDay(isAllDayEnabled)
-                                )
+                                val config = selectedConfig.compatibleWithAllDay(isAllDayEnabled)
+                                updateReminderDraft(config = config)
+                                if (config != null) requestTodoNotifications()
                             }
                             isCustomReminderPopupVisible = true
                         },

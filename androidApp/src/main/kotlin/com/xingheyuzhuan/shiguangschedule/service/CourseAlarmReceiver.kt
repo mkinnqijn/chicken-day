@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.service
 
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -112,6 +113,7 @@ class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
                         // The scheduler restores app-owned silence even when a settings read fails.
                         DndSchedulerWorker.enqueueWork(ctx)
                     } else {
+                        if (ctx.isLibraryProtected()) return@launch
                         val appSettings = appSettingsRepository.getAppSettingsOnce()
                         if (!appSettings.reminderEnabled) return@launch
                         val isCompatMode = appSettings.compatWearableSync

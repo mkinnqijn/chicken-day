@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.service
 
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
@@ -51,6 +52,7 @@ class CourseNotificationWorker(
     }
 
     override suspend fun doWork(): Result {
+        if (applicationContext.isLibraryProtected()) return Result.retry()
         return try {
             val appSettings = appSettingsRepository.getAppSettings().first()
 

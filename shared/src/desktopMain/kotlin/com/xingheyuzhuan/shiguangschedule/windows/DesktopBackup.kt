@@ -7,6 +7,8 @@ import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport
 import com.xingheyuzhuan.shiguangschedule.data.repository.*
 import com.xingheyuzhuan.shiguangschedule.tool.ZipUtils
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 import okio.ByteString.Companion.toByteString
@@ -25,7 +27,7 @@ private val portableOptions = setOf("close.tray","widget.top","widget.overdue","
 internal object DesktopBackup {
     private val koin get() = KoinPlatform.getKoin()
     private val prefs get() = koin.get<DataStore<Preferences>>(named("AppSettings"))
-    private const val limit = 128 * 1024 * 1024
+    private const val limit = DESKTOP_BACKUP_LIMIT
     fun readZip(bytes: ByteArray, maxBytes:Int = limit): Map<String,ByteArray> {
         require(bytes.size<=limit && maxBytes in 1..limit)
         var remaining=maxBytes
@@ -60,24 +62,22 @@ internal object DesktopBackup {
             put(key.name,JsonArray(listOf(JsonPrimitive(type),encoded)))
         }
     }
-    private suspend fun unpackPrefs(data: JsonObject, exact: Boolean) {
-        prefs.edit { out ->
-            if(exact) out.clear()
-            for((name, raw) in data) {
-                val pair=raw.jsonArray
-                require(pair.size==2 && name.length in 1..150)
-                val v=pair[1]
-                when(pair[0].jsonPrimitive.content) {
-                    "b"->out[booleanPreferencesKey(name)]=v.jsonPrimitive.boolean
-                    "i"->out[intPreferencesKey(name)]=v.jsonPrimitive.int
-                    "l"->out[longPreferencesKey(name)]=v.jsonPrimitive.long
-                    "f"->out[floatPreferencesKey(name)]=v.jsonPrimitive.float
-                    "d"->out[doublePreferencesKey(name)]=v.jsonPrimitive.double
-                    "bytes"->out[byteArrayPreferencesKey(name)]=java.util.Base64.getDecoder().decode(v.jsonPrimitive.content)
-                    "s"->out[stringPreferencesKey(name)]=v.jsonPrimitive.content
-                    "ss"->out[stringSetPreferencesKey(name)]=v.jsonArray.map {it.jsonPrimitive.content}.toSet()
-                    else->error("未知偏好类型")
-                }
+    private fun decodePrefs(data: JsonObject) = mutablePreferencesOf().apply {
+        val out = this
+        for((name, raw) in data) {
+            val pair=raw.jsonArray
+            require(pair.size==2 && name.length in 1..150)
+            val v=pair[1]
+            when(pair[0].jsonPrimitive.content) {
+                "b"->out[booleanPreferencesKey(name)]=v.jsonPrimitive.boolean
+                "i"->out[intPreferencesKey(name)]=v.jsonPrimitive.int
+                "l"->out[longPreferencesKey(name)]=v.jsonPrimitive.long
+                "f"->out[floatPreferencesKey(name)]=v.jsonPrimitive.float
+                "d"->out[doublePreferencesKey(name)]=v.jsonPrimitive.double
+                "bytes"->out[byteArrayPreferencesKey(name)]=java.util.Base64.getDecoder().decode(v.jsonPrimitive.content)
+                "s"->out[stringPreferencesKey(name)]=v.jsonPrimitive.content
+                "ss"->out[stringSetPreferencesKey(name)]=v.jsonArray.map {it.jsonPrimitive.content}.toSet()
+                else->error("未知偏好类型")
             }
         }
     }
@@ -111,8 +111,7 @@ internal object DesktopBackup {
         val recovery=Files.createDirectories(dataRoot.resolve("backups")).resolve("before-import-${Instant.now().toEpochMilli()}.chickenday")
         val previous=capture(cloud)
         atomicWrite(recovery){Files.write(it,previous)}
-        val journal = dataRoot.resolve("import-pending")
-        atomicWrite(journal) { Files.writeString(it,recovery.fileName.toString()) }
+        cloud.importRecovery.begin(recovery)
         try {
             val message=when {
                 "chickenday.json" in zip -> restoreLibrary(cloud,zip)
@@ -133,33 +132,58 @@ internal object DesktopBackup {
                 }
             }
             cloud.library.refreshAfterMerge()
-            Files.delete(journal)
+            cloud.importRecovery.finish()
             cloud.requestSync()
             message
         } catch (failure: Exception) {
-            recoverInterrupted(cloud)
+            // Cancellation of the import dialog must not release the mutex midway through rollback.
+            withContext(NonCancellable) { recoverInterrupted(cloud, required = true) }
             throw failure
         }
     }
 
     /** Recover the durable pre-import image before the sync worker or any window can write. */
-    suspend fun recoverInterrupted(cloud: DesktopCloudSync) {
-        val journal = dataRoot.resolve("import-pending")
-        if (!Files.exists(journal)) return
-        val name = Files.readString(journal)
-        require(name.matches(Regex("before-import-[0-9]+[.]chickenday")))
-        val backup = dataRoot.resolve("backups").resolve(name)
-        restoreLibrary(cloud,readZip(Files.readAllBytes(backup)),exact=true)
-        cloud.library.refreshAfterMerge()
-        Files.delete(journal)
+    suspend fun recoverInterrupted(cloud: DesktopCloudSync, required: Boolean = false): Boolean =
+        cloud.importRecovery.recover(required) { zip ->
+            restoreLibrary(cloud, zip, exact = true)
+            cloud.library.refreshAfterMerge()
+        }
+
+    // Exact restore removes absent rows. Reject unknown/mismatched identities before either
+    // database is opened, rather than treating an unsupported record set as an empty backup.
+    private fun validateRollback(records: Map<String, JsonObject>) {
+        val tables = allSyncTables.associateBy { it.name }
+        for ((key, body) in records) {
+            val kind = key.substringBefore('/')
+            val id = when (kind) {
+                "course_preference" -> {
+                    body.getValue("value")
+                    syncUuid(kind, body.getValue("name").jsonPrimitive.content)
+                }
+                "course_style" -> {
+                    body.getValue("wire_v1").jsonPrimitive
+                    syncUuid(kind, "main")
+                }
+                "wallpaper" -> syncUuid(kind, "course")
+                else -> {
+                    val table = tables.getValue(kind)
+                    require(body.keys == table.columns.toSet() && body.values.all { it is JsonPrimitive })
+                    syncUuid(kind, *table.primaryKey.map { body.getValue(it).jsonPrimitive.content }.toTypedArray())
+                }
+            }
+            require(key == RecordKey(kind, id).encoded)
+        }
     }
+
     private suspend fun restoreLibrary(cloud:DesktopCloudSync,zip:Map<String,ByteArray>,exact:Boolean=false):String {
         val manifest=syncJson.parseToJsonElement(zip.getValue("chickenday.json").decodeToString()).jsonObject
         require(manifest["version"]?.jsonPrimitive?.int==1) { "不支持此备份版本" }
         val incoming=manifest.getValue("records").jsonObject.mapValues {it.value.jsonObject}
-        val old=cloud.library.snapshot()
-        val changed: Map<String,JsonObject?> = incoming.filter { (k,v)->old[k]!=v } +
-            (if (exact) (old.keys-incoming.keys).associateWith { null } else emptyMap())
+        // A malformed settings block or missing media must not be discovered after applying SQL.
+        val settings = decodePrefs(manifest.getValue("settings").jsonObject)
+        val desktop = manifest.getValue("desktop").jsonObject.filterKeys { it in portableOptions }
+            .mapValues { it.value.jsonPrimitive.content }
+        if (exact) validateRollback(incoming)
         val media=koin.get<AppStorage>().filesDir.toFile().toPath().resolve("cloud-v1/media")
         for((key,body) in incoming) if(key.startsWith("wallpaper/")) {
             val hash=body.getValue("sha256").jsonPrimitive.content
@@ -167,10 +191,16 @@ internal object DesktopBackup {
             require(bytes.toByteString().sha256().hex()==hash) {"壁纸校验失败"}
             Files.createDirectories(media);atomicWrite(media.resolve(hash)){Files.write(it,bytes)}
         }
+        val old=cloud.library.snapshot()
+        val changed: Map<String,JsonObject?> = incoming.filter { (k,v)->old[k]!=v } +
+            (if (exact) (old.keys-incoming.keys).associateWith { null } else emptyMap())
         cloud.library.apply(old,changed)
-        unpackPrefs(manifest.getValue("settings").jsonObject,exact)
-        if (exact) (portableOptions - manifest.getValue("desktop").jsonObject.keys).forEach(WindowsPrefs::remove)
-        manifest.getValue("desktop").jsonObject.filterKeys { it in portableOptions }.forEach { (k,v)->WindowsPrefs.put(k,v.jsonPrimitive.content) }
+        prefs.edit { current ->
+            if (exact) current.clear()
+            current += settings
+        }
+        if (exact) (portableOptions - desktop.keys).forEach(WindowsPrefs::remove)
+        desktop.forEach { (k,v)->WindowsPrefs.put(k,v) }
         cloud.agendaPreferences.reload()
         return "已恢复 ${changed.size} 条变更"
     }

@@ -22,7 +22,7 @@ import platform.UIKit.UIApplicationSignificantTimeChangeNotification
 
 private enum class RefreshReason { SYSTEM, COURSE_DATA, STYLE }
 
-@Single(createdAtStart = true)
+@Single
 internal class IosSyncReceiver(
     private val synchronizer: WidgetDataSynchronizer,
     private val styles: StyleSettingsRepository,
@@ -45,6 +45,7 @@ internal class IosSyncReceiver(
     }
 
     init {
+        synchronizer.startSync()
         systemChanges.trySend(Unit)
         scope.launch {
             merge(

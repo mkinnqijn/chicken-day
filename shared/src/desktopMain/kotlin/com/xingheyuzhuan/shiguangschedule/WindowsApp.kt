@@ -89,13 +89,33 @@ fun runWindows(args: Array<String>) {
         com.sun.jna.platform.win32.Shell32.INSTANCE.SetCurrentProcessExplicitAppUserModelID(com.sun.jna.WString("ChickenDay.Desktop"))
         initKoin()
         val koin = KoinPlatform.getKoin()
-        val cloud = DesktopCloudSync(DesktopTodoStore(koin.get<AppStorage>().getDatabasePath("todo_database")))
-        koin.get<WidgetDataSynchronizer>().startSync()
+        val recovery = DesktopImportRecovery(dataRoot)
+        // A native import may contain a course-only import. Replay that inner journal first.
+        val cloud = if (recovery.recoverCourses { koin.recoverCourseImports() }) {
+            DesktopCloudSync(DesktopTodoStore(koin.get<AppStorage>().getDatabasePath("todo_database")), recovery)
+        } else null
+        if (recovery.available) koin.get<WidgetDataSynchronizer>().startSync()
         val commands = Channel<String>(Channel.UNLIMITED)
         instance.listen { commands.trySend(it) }
         val iconUrl = requireNotNull(WindowsPrefs::class.java.getResource("/chicken.png"))
         val logo = Image.makeFromEncoded(iconUrl.readBytes()).toComposeImageBitmap()
         application {
+            val warning by recovery.warning.collectAsState()
+            if (cloud == null || warning != null) {
+                // Never start the tray, widget, command handlers or mutating screens in safe mode.
+                Window(onCloseRequest = ::exitApplication, title = "鸡的一日 · 导入恢复",
+                    icon = BitmapPainter(logo), state = rememberWindowState(width = 640.dp, height = 520.dp)) {
+                    val frame = window
+                    LaunchedEffect(frame) {
+                        for (ignored in commands) {
+                            frame.extendedState = Frame.NORMAL
+                            frame.toFront()
+                        }
+                    }
+                    DesktopRecoveryNotice(checkNotNull(warning), dataRoot, ::exitApplication)
+                }
+                return@application
+            }
             DisposableEffect(cloud) {
                 val events = WindowsSyncEvents(cloud::setAwake, cloud::requestSync)
                 onDispose { events.close() }

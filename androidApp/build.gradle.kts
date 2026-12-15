@@ -98,6 +98,9 @@ android {
         buildConfig = true
     }
 
+    // Test migrations against the exact historical Room schema, without shipping fixtures in the APK.
+    sourceSets.getByName("test").resources.srcDir(rootProject.file("todo/schemas"))
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }

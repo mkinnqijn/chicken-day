@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import com.nevoit.cresto.data.todo.showLibraryProblemIfNeeded
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.IntentCompat
@@ -12,6 +13,7 @@ import com.nevoit.cresto.R
 class ShareExtractActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (showLibraryProblemIfNeeded()) return
 
         val sourceIntent = intent
         val sharedText = sourceIntent.extractSharedText()

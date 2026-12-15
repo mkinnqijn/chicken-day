@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.cloud
 
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.app.Activity
 import android.app.Application
 import android.content.Context
@@ -223,6 +224,7 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
 
 class CloudSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
+        if (applicationContext.isLibraryProtected()) return Result.retry()
         val cloud = (applicationContext as? com.xingheyuzhuan.shiguangschedule.MyApplication)?.cloudSync
         return if (cloud == null || cloud.syncNow()) Result.success() else Result.retry()
     }
