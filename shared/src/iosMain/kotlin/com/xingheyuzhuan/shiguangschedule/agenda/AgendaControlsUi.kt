@@ -5,6 +5,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +29,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -59,14 +67,17 @@ internal fun AgendaBar(
     backLabel: String,
     back: () -> Unit,
     cross: Boolean = false,
+    quickAdd: Boolean = false,
     action: @Composable () -> Unit = {}
 ) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
-        Text(title, Modifier.padding(horizontal = 52.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+    Box(Modifier.fillMaxWidth().padding(top = if (quickAdd) 12.dp else 0.dp)
+        .heightIn(min = if (quickAdd) 48.dp else 56.dp), contentAlignment = Alignment.Center) {
+        Text(title, Modifier.padding(horizontal = 52.dp), fontSize = 16.sp,
+            fontWeight = if (quickAdd) FontWeight.Medium else FontWeight.SemiBold,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         Box(Modifier.align(Alignment.CenterStart)) {
             if (cross) AgendaIconButton(Res.drawable.agenda_cross, backLabel, back,
-                background = agendaControlColor())
+                background = agendaControlColor(), iconSize = if (quickAdd) 28.dp else 32.dp)
             else AgendaBack(backLabel, back)
         }
         Box(Modifier.align(Alignment.CenterEnd)) { action() }
@@ -92,19 +103,35 @@ internal fun AgendaFolderRow(label: String, icon: DrawableResource, count: Int?,
 internal fun RecognitionPill(text: () -> Unit, photo: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < .5f
-    val glow = if (dark) listOf(Color(0xFF563767), Color(0xFF31465A), Color(0xFF663F59))
-        else listOf(Color(0xFFFFD9F9), Color(0xFFD6EBFF), Color(0xFFFFE3E8), Color(0xFFF8D9FF))
-    val ink = colors.onSurface.copy(alpha = .6f)
-    Row(Modifier.fillMaxWidth().padding(12.dp).height(56.dp)
-        .shadow(16.dp, CircleShape, ambientColor = Color.Magenta, spotColor = Color(0xFFC455FF))
-        .clip(CircleShape).background(Brush.linearGradient(glow))
-        .border(1.dp, Color.White.copy(alpha = .55f), CircleShape).padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Button, onClick = text)
-            .padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
-            Text(stringResource(Res.string.ios_agenda_extract_text) + "…", fontSize = 16.sp, color = ink)
+    val glow = remember(dark) {
+        if (dark) listOf(Color(0xFF427BCB), Color(0xFFBC56D8), Color(0xFFDF8957), Color(0xFFBC56D8), Color(0xFF427BCB))
+        else listOf(Color(0xFF91CFFF), Color(0xFFFF94FB), Color(0xFFFFBD86), Color(0xFFE88BFF), Color(0xFF91CFFF))
+    }
+    val angle by rememberInfiniteTransition(label = "extraction glow").animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(5000, easing = LinearEasing)), label = "hue position")
+    val halo = Modifier.drawWithCache {
+        val brush = Brush.sweepGradient(glow)
+        val radius = size.maxDimension
+        onDrawBehind { rotate(angle) { drawCircle(brush, radius) } }
+    }
+    val ink = colors.onSurface.copy(alpha = if (dark) .75f else .5f)
+    Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp)
+            .blur(16.dp, BlurredEdgeTreatment.Unbounded).clip(CircleShape).then(halo))
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(56.dp).clip(CircleShape)
+            .border(1.5.dp, Color.White.copy(alpha = if (dark) .35f else .8f), CircleShape)) {
+            Box(Modifier.matchParentSize().blur(24.dp).then(halo))
+            Row(Modifier.fillMaxSize().background(if (dark) Color.Black.copy(alpha = .52f) else Color.White.copy(alpha = .57f))
+                .padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Button, onClick = text)
+                    .padding(start = 16.dp), contentAlignment = Alignment.CenterStart) {
+                    Text(stringResource(Res.string.ios_agenda_extract_text) + "…", fontSize = 16.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = ink)
+                }
+                AgendaIconButton(Res.drawable.agenda_photo, stringResource(Res.string.ios_agenda_extract_image), photo, tint = ink)
+            }
         }
-        AgendaIconButton(Res.drawable.agenda_photo, stringResource(Res.string.ios_agenda_extract_image), photo, tint = ink)
     }
 }
 

@@ -52,19 +52,26 @@ internal fun AgendaSheet(
             }
         }
     }
-    Popup(alignment = Alignment.Center, onDismissRequest = { close(dismiss) }, properties = PopupProperties(focusable = true)) {
+    // A platform-inset popup already ends above the home indicator. The IME inset
+    // is measured from the window bottom, so start from the full window instead.
+    Popup(alignment = Alignment.Center, onDismissRequest = { close(dismiss) },
+        properties = PopupProperties(focusable = true, usePlatformInsets = false)) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = scrim))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { close(dismiss) })
             val colors = MaterialTheme.colorScheme
             val density = LocalDensity.current
-            Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding()
+            val corners = if (fullHeight) 16.dp else 36.dp
+            Column(Modifier.align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .then(if (fullHeight) Modifier.fillMaxHeight() else Modifier.wrapContentHeight())
                 .fillMaxWidth().graphicsLayer { translationY = size.height * progress.value + drag * (1f - progress.value) }
                 .imePadding()) {
                 header()
                 Box {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                    // IME padding above consumes the overlapping bottom inset. Keep any
+                    // remaining safe area inside the painted sheet when the IME closes.
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = corners, topEnd = corners))
                         .background(colors.background).pointerInput(Unit) { detectTapGestures { } }
                         .navigationBarsPadding()) {
                         content(close)

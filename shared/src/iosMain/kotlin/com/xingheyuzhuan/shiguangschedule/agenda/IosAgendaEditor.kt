@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -215,7 +214,11 @@ internal fun IosAgendaEditor(
         // The popup/dialog owns the title field's focus and IME, not the parent app scene.
         val editorFocusManager = LocalFocusManager.current
         val editorKeyboard = LocalSoftwareKeyboardController.current
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).imePadding()) {
+        val quickAdd = item == null && !advance
+        // The new-task popup owns its IME insets. Only the standalone detail view
+        // needs keyboard padding here.
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+            .then(if (item != null) Modifier.imePadding() else Modifier)) {
             val heading = when {
                 advancedPage -> Res.string.ios_agenda_advanced
                 item == null -> Res.string.ios_agenda_new_todo
@@ -227,7 +230,7 @@ internal fun IosAgendaEditor(
                     editorFocusManager.clearFocus(force = true)
                     editorKeyboard?.hide()
                     if (advancedPage) advance = false else if (!saving) close(onDismiss)
-                }, cross = item == null && !advancedPage) {
+                }, cross = item == null && !advancedPage, quickAdd = quickAdd) {
                 if (!advancedPage) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (item != null) {
                         var more by remember { mutableStateOf(false) }
@@ -250,20 +253,21 @@ internal fun IosAgendaEditor(
                         }
                     }
                     AgendaIconButton(Res.drawable.agenda_checkmark, stringResource(Res.string.ios_agenda_done),
-                        requestSave, modifier = Modifier.semantics { if (!canSave) disabled() },
-                        background = colors.primary, tint = colors.onPrimary)
+                        requestSave, enabled = canSave, iconSize = if (quickAdd) 28.dp else 32.dp,
+                        background = if (canSave) colors.primary else colors.primary.copy(alpha = .42f),
+                        tint = colors.onPrimary)
                 }
             }
             saveError?.let { Text(it, color = colors.error) }
             // Only quick-add is a bottom sheet. The detail page owns the full safe viewport.
-            val viewport = if (!advance) Modifier.heightIn(max = 620.dp) else Modifier.weight(1f)
+            val viewport = if (quickAdd) Modifier else Modifier.weight(1f)
             Column(viewport.testTag("agenda-editor-scroll").verticalScroll(rememberScrollState())
-                .padding(top = 8.dp, bottom = 16.dp),
+                .padding(top = if (quickAdd) 12.dp else 8.dp, bottom = if (quickAdd) 12.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (!advancedPage) Row(Modifier.fillMaxWidth().heightIn(min = if (item == null) 48.dp else 68.dp)
                     .background(if (item == null) colors.onSurface.copy(alpha = .06f) else colors.surface, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    .padding(horizontal = if (quickAdd) 16.dp else 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (item != null) {
                         AgendaCheckbox(item.completed, enabled = !saving && !item.deleted, onChecked = onComplete)
                         Spacer(Modifier.width(12.dp))
@@ -277,8 +281,11 @@ internal fun IosAgendaEditor(
                         onTextLayout = { strike.layout = it },
                         textStyle = TextStyle(fontSize = 16.sp, color = colors.onSurface),
                         decorationBox = { input ->
-                            if (item != null && draft.title.isBlank()) Text(titleLabel, color = colors.onSurfaceVariant)
-                            Box(Modifier.agendaStrike(strike, item?.completed == true)) { input() }
+                            Box(Modifier.agendaStrike(strike, item?.completed == true), contentAlignment = Alignment.CenterStart) {
+                                if (draft.title.isEmpty()) Text(titleLabel, fontSize = 16.sp,
+                                    color = colors.onSurface.copy(alpha = .42f))
+                                input()
+                            }
                         })
                 }
                 if (item == null && !advance) {
@@ -609,7 +616,7 @@ private fun IosQuickAddActions(
                     contentAlignment = Alignment.Center) {
                     Icon(painterResource(Res.drawable.agenda_calendar),
                         stringResource(Res.string.ios_agenda_date), Modifier.size(28.dp),
-                        tint = if (selectedDate != null) colors.primary else colors.onSurfaceVariant.copy(alpha = .6f))
+                        tint = if (selectedDate != null) colors.primary else colors.onSurface.copy(alpha = .5f))
                 }
             }
         }
@@ -623,7 +630,7 @@ private fun IosQuickAddActions(
                     contentAlignment = Alignment.Center) {
                     Icon(painterResource(if (flagTint == null) Res.drawable.agenda_flag else Res.drawable.agenda_flag_fill),
                         stringResource(Res.string.ios_agenda_flag), Modifier.size(28.dp),
-                        tint = flagTint ?: colors.onSurfaceVariant.copy(alpha = .6f))
+                        tint = flagTint ?: colors.onSurface.copy(alpha = .5f))
                 }
             }
         }
@@ -634,11 +641,12 @@ private fun IosQuickAddActions(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(painterResource(Res.drawable.agenda_quick_sliders), null, Modifier.size(28.dp), tint = colors.onSurfaceVariant)
+        val secondary = colors.onSurface.copy(alpha = .55f)
+        Icon(painterResource(Res.drawable.agenda_quick_sliders), null, Modifier.size(28.dp), tint = secondary)
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(Res.string.ios_agenda_advanced), fontSize = 16.sp)
+        Text(stringResource(Res.string.ios_agenda_advanced), fontSize = 16.sp, lineHeight = 18.sp, color = secondary)
         Spacer(Modifier.weight(1f))
-        Icon(painterResource(Res.drawable.agenda_quick_forward), null, Modifier.size(20.dp), tint = colors.onSurfaceVariant.copy(alpha = .3f))
+        Icon(painterResource(Res.drawable.agenda_quick_forward), null, Modifier.size(20.dp), tint = colors.onSurface.copy(alpha = .3f))
     }
 }
 

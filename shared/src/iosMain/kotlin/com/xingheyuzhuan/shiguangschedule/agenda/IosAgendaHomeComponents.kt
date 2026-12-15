@@ -58,6 +58,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
@@ -120,14 +121,16 @@ internal fun AgendaIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     background: Color = Color.Transparent,
-    tint: Color = MaterialTheme.colorScheme.primary
+    tint: Color = MaterialTheme.colorScheme.primary,
+    enabled: Boolean = true,
+    iconSize: Dp = 32.dp
 ) {
     Box(
         modifier.size(48.dp).clip(CircleShape).background(background)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(painterResource(icon), label, Modifier.size(32.dp), tint = tint)
+        Icon(painterResource(icon), label, Modifier.size(iconSize), tint = tint)
     }
 }
 

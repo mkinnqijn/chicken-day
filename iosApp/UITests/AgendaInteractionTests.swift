@@ -51,6 +51,39 @@ final class AgendaInteractionTests: XCTestCase {
         recordScreenshot("widget-add-link-cold", app)
     }
 
+    func testQuickAddFollowsSoftwareKeyboard() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let add = element("添加新待办事项", in: app)
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let field = editorTitle(in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        let keyboard = app.keyboards.firstMatch
+        try XCTSkipUnless(keyboard.waitForExistence(timeout: 5), "Requires the software keyboard")
+        dismissKeyboardIntroduction(in: app)
+        let viewport = element("agenda-editor-scroll", in: app)
+        func assertDocked() {
+            // The scroll viewport includes the last row's padding. Compare live frames,
+            // including the candidate bar, without assuming a keyboard or phone size.
+            let docked = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard keyboard.exists, viewport.exists, !viewport.frame.isEmpty else { return false }
+                return abs(keyboard.frame.minY - viewport.frame.maxY) <= 2
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [docked], timeout: 6), .completed)
+        }
+        assertDocked()
+        recordScreenshot("quick-add-keyboard", app)
+        element("高级", in: app).tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
+        element("收起高级选项", in: app).tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        assertDocked()
+        element("取消", in: app).tap()
+    }
+
     func testAgendaNavigationAndAnimatedEditor() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
