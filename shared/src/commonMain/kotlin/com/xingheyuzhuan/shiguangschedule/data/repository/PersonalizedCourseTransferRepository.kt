@@ -74,9 +74,13 @@ class PersonalizedCourseTransferRepository(
                 courseConversionRepository.importCourseTable(tableId, table, bundle.showWeekends)
                 if (newWallpaper != null) {
                     val bytes = requireNotNull(wallpaper)
-                    files.openReadWrite(newWallpaper, mustCreate = true).use {
-                        it.write(0, bytes, 0, bytes.size)
-                        it.flush()
+                    // Okio's FileHandle isn't a Kotlin AutoCloseable on Native.
+                    val handle = files.openReadWrite(newWallpaper, mustCreate = true)
+                    try {
+                        handle.write(0, bytes, 0, bytes.size)
+                        handle.flush()
+                    } finally {
+                        handle.close()
                     }
                 }
                 styleSettingsRepository.applyCourseStyle(style.copy(background_image_path = newWallpaper?.toString().orEmpty()))

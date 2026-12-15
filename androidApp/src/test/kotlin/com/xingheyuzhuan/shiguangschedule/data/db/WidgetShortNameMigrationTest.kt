@@ -12,6 +12,8 @@ import com.xingheyuzhuan.shiguangschedule.data.db.widget.WidgetDatabaseConstruct
 import com.xingheyuzhuan.shiguangschedule.data.db.widget.WidgetCourse
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -27,22 +29,26 @@ import org.junit.Assert.assertNull
 class WidgetShortNameMigrationTest {
     @Test
     fun widgetCourseCacheIsReplacedAsOneDaoOperation() = runBlocking {
-        val db = Room.inMemoryDatabaseBuilder<WidgetDatabase>(org.robolectric.RuntimeEnvironment.getApplication()) {
-            WidgetDatabaseConstructor.initialize()
-        }.setDriver(AndroidSQLiteDriver()).build()
-        try {
-            val dao = db.widgetCourseDao()
-            val old = WidgetCourse("old", "旧缓存", "", "", "08:00", "09:00", false, "2026-10-03", 0)
-            val fresh = WidgetCourse("fresh", "最新课程", "教师", "教室", "15:25", "17:00", false, "2026-10-03", 1)
-            dao.insertAll(listOf(old))
+        // Match the Android widget database's single-thread query context: its Room 3
+        // transaction can suspend while the invalidation tracker holds a thread-owned lock.
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val db = Room.inMemoryDatabaseBuilder<WidgetDatabase>(org.robolectric.RuntimeEnvironment.getApplication()) {
+                WidgetDatabaseConstructor.initialize()
+            }.setDriver(AndroidSQLiteDriver()).setQueryCoroutineContext(dispatcher).build()
+            try {
+                val dao = db.widgetCourseDao()
+                val old = WidgetCourse("old", "旧缓存", "", "", "08:00", "09:00", false, "2026-10-03", 0)
+                val fresh = WidgetCourse("fresh", "最新课程", "教师", "教室", "15:25", "17:00", false, "2026-10-03", 1)
+                dao.insertAll(listOf(old))
 
-            dao.replaceAll(listOf(fresh))
-            assertEquals(listOf(fresh), dao.getAllWidgetCourses().first())
+                dao.replaceAll(listOf(fresh))
+                assertEquals(listOf(fresh), dao.getAllWidgetCourses().first())
 
-            dao.replaceAll(emptyList())
-            assertEquals(emptyList<WidgetCourse>(), dao.getAllWidgetCourses().first())
-        } finally {
-            db.close()
+                dao.replaceAll(emptyList())
+                assertEquals(emptyList<WidgetCourse>(), dao.getAllWidgetCourses().first())
+            } finally {
+                db.close()
+            }
         }
     }
 
