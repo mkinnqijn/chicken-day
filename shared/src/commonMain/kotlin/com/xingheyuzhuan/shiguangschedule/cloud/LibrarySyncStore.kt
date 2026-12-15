@@ -13,16 +13,17 @@ class LibrarySyncStore(
 ) : LocalSyncStore {
     override suspend fun backupBeforeFirstMerge() = backup()
 
-    override suspend fun snapshot(): Map<String, JsonObject> {
+    override suspend fun snapshot(): Map<String, JsonObject> = snapshotForSync().records
+
+    override suspend fun snapshotForSync(): LocalSyncSnapshot {
+        val unavailable = mutableSetOf<String>()
         val rows = courses.snapshot()
         val id = preferences.localSeedId()
         val hidden = if (id != null && "course_tables/$id" in rows) {
-            unusedSeedKeys(rows, id).also {
-                // Once published, an empty table is still a real table. Never hide it again.
-                if (it.isEmpty()) preferences.forgetLocalSeed(id)
-            }
+            unusedSeedKeys(rows, id).also { if (it.isEmpty()) preferences.forgetLocalSeed(id) }
         } else emptySet()
-        return (rows - hidden) + todos.snapshot() + preferences.snapshot()
+        val records = (rows - hidden) + todos.snapshot() + preferences.snapshot { unavailable.add(it) }
+        return LocalSyncSnapshot(records, unavailable)
     }
 
     override suspend fun apply(expected: Map<String, JsonObject>, changes: Map<String, JsonObject?>) {

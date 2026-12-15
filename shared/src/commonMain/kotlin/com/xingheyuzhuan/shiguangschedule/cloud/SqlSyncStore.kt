@@ -49,8 +49,8 @@ class SqlSyncStore private constructor(private val database: SyncSql, private va
             for (table in tables) {
                 for ((key, value) in resolved.toMap()) {
                     if (key.substringBefore('/') != table.name || value == null) continue
-                    val orphan = table.requiredReferences.any { field ->
-                        val parent = "${table.references.getValue(field)}/${value.getValue(field).jsonPrimitive.content}"
+                    val orphan = table.requiredParents(value).any { (field, kind) ->
+                        val parent = "$kind/${value.getValue(field).jsonPrimitive.content}"
                         if (parent in resolved) resolved[parent] == null else parent !in current.bodies
                     }
                     if (orphan) resolved.remove(key)
@@ -143,24 +143,55 @@ class SqlSyncStore private constructor(private val database: SyncSql, private va
             db.execute("CREATE TABLE IF NOT EXISTS chicken_local_ids (kind TEXT NOT NULL, local_id INTEGER NOT NULL, " +
                 "uuid TEXT NOT NULL, PRIMARY KEY (kind, local_id), UNIQUE (kind, uuid))")
             val saved = db.query("SELECT kind, local_id, uuid FROM chicken_local_ids").groupBy { it["kind"] }
+            val newOccurrences = mutableSetOf<Any>()
             for (table in tables.filter(SyncTable::autoId)) {
                 val stable = saved[table.name].orEmpty().associate {
                     it.getValue("local_id")!! to it.getValue("uuid") as String
                 }.toMutableMap()
-                for (row in rows.getValue(table)) {
+                val owner = stable.entries.associate { (id, uuid) -> uuid to id }.toMutableMap()
+                val items = rows.getValue(table)
+                val live = items.mapTo(mutableSetOf()) { it.getValue("id")!! }
+                val siblingCount = mutableMapOf<Pair<String, String>, Int>()
+                val ordered = if (table.name == "sub_todo_items") items.sortedBy { it["id"] as Long } else items
+                for (row in ordered) {
                     val id = row.getValue("id")!!
                     if (id in stable) continue
                     val series = row["seriesId"] as? String
                     val occurrence = row["occurrenceDate"] as? String
-                    val candidate = if (series != null && occurrence != null) {
-                        syncUuid("todo-occurrence", series, occurrence)
-                    } else Uuid.random().toString()
-                    // An old mapping can survive a hard delete of a recurring occurrence.
-                    db.execute("DELETE FROM chicken_local_ids WHERE kind = ? AND uuid = ?", listOf(table.name, candidate))
+                    val parent = row["parentId"]
+                    val seed = when {
+                        series != null && occurrence != null -> {
+                            newOccurrences.add(id)
+                            syncUuid("todo-occurrence", series, occurrence)
+                        }
+                        table.name == "sub_todo_items" && parent != null && parent in newOccurrences -> {
+                            // Only the initial children of a new occurrence are synthesized on
+                            // both devices. Keep intentional duplicate labels and all later edits.
+                            val parentUuid = localToCloud.getValue("todo_items").getValue(parent)
+                            val label = row.getValue("description") as String
+                            val key = parentUuid to label
+                            val position = siblingCount[key] ?: 0
+                            siblingCount[key] = position + 1
+                            syncUuid("todo-occurrence-child", parentUuid, label, position.toString())
+                        }
+                        else -> Uuid.random().toString()
+                    }
+                    // A shifted series may still own the UUID of a now-free date. Never
+                    // steal a live row's mapping (or emit a null identity for that row).
+                    var candidate = seed
+                    var collision = 0
+                    while (owner[candidate] in live) {
+                        candidate = syncUuid("occupied-occurrence", seed, (++collision).toString())
+                    }
+                    owner.remove(candidate)?.let { oldId ->
+                        db.execute("DELETE FROM chicken_local_ids WHERE kind = ? AND local_id = ?",
+                            listOf(table.name, oldId))
+                        stable.remove(oldId)
+                    }
                     db.execute("INSERT INTO chicken_local_ids (kind, local_id, uuid) VALUES (?, ?, ?)",
                         listOf(table.name, id, candidate))
-                    stable.entries.removeAll { it.value == candidate }
                     stable[id] = candidate
+                    owner[candidate] = id
                 }
                 localToCloud[table.name] = stable
             }
@@ -178,7 +209,7 @@ class SqlSyncStore private constructor(private val database: SyncSql, private va
                     val ref = referenceTable(table, column, row["targetType"] as? String)
                     val mapped = when {
                         value == null -> null
-                        column == "id" -> localToCloud.getValue(table.name)[value]
+                        column == "id" -> localToCloud.getValue(table.name).getValue(value)
                         ref == null -> value
                         value is String -> localToCloud[ref]?.get(value) ?: syncUuid(ref, value)
                         else -> localToCloud[ref]?.get(value)

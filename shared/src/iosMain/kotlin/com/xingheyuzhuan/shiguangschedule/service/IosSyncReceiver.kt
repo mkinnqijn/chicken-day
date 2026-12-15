@@ -22,7 +22,7 @@ import platform.UIKit.UIApplicationSignificantTimeChangeNotification
 
 private enum class RefreshReason { SYSTEM, COURSE_DATA, STYLE }
 
-@Single(createdAtStart = true)
+@Single
 internal class IosSyncReceiver(
     private val synchronizer: WidgetDataSynchronizer,
     private val styles: StyleSettingsRepository,
@@ -45,6 +45,7 @@ internal class IosSyncReceiver(
     }
 
     init {
+        synchronizer.startSync()
         systemChanges.trySend(Unit)
         scope.launch {
             merge(
@@ -53,8 +54,10 @@ internal class IosSyncReceiver(
                 styles.styleUpdatedFlow.map { RefreshReason.STYLE }
             ).collect { reason ->
                 outputLock.withLock {
-                    if (reason == RefreshReason.SYSTEM) runRefresh("widget cache") { synchronizer.syncNow(false) }
-                    runRefresh("widget export") { exporter.exportSnapshot() }
+                    runRefresh("widget export") {
+                        if (reason == RefreshReason.SYSTEM) synchronizer.syncNow(false)
+                        exporter.exportSnapshot(styleOnly = reason == RefreshReason.STYLE)
+                    }
                     if (reason != RefreshReason.STYLE) runRefresh("course reminders") { scheduler.rebuildNotifications() }
                 }
             }

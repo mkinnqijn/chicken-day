@@ -1,0 +1,22 @@
+<resources>
+    <string name="ios_agenda_editor_time">Time</string>
+    <string name="ios_agenda_all_day">All Day</string>
+    <string name="ios_agenda_time_range">Time Range</string>
+    <string name="ios_agenda_multi_day">Multi-day</string>
+    <string name="ios_agenda_start_date">Start date</string>
+    <string name="ios_agenda_due_morning">Due day 08:00</string>
+    <string name="ios_agenda_before_1_min">1 minute before</string>
+    <string name="ios_agenda_before_5_min">5 minutes before</string>
+    <string name="ios_agenda_before_30_min">30 minutes before</string>
+    <string name="ios_agenda_before_1_hour">1 hour before</string>
+    <string name="ios_agenda_before_2_hours">2 hours before</string>
+    <string name="ios_agenda_before_minutes">%1$s min before</string>
+    <string name="ios_agenda_before_days">%1$s days before · %2$s</string>
+    <string name="ios_agenda_on_due_date">Due day %1$s</string>
+    <string name="ios_agenda_custom_reminder">Custom reminder</string>
+    <string name="ios_agenda_promote_child">Make independent</string>
+    <string name="ios_agenda_child_promoting">Will make independent: %1$s</string>
+    <string name="ios_agenda_child_removing">Will delete: %1$s</string>
+    <string name="ios_agenda_child_undo">Undo</string>
+    <string name="ios_agenda_repeat_cycle">Repeat Cycle</string>
+</resources>

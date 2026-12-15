@@ -21,33 +21,24 @@ fun buildHomeTodoSections(
     option: SortOption,
     order: SortOrder
 ): HomeTodoSections {
-    val pinned = sortTodos(
-        list = list.filter { it.todoItem.isPinned && !it.todoItem.isCompleted },
-        option = option,
-        order = order,
-        type = TodoListType.INCOMPLETED
-    ) + sortTodos(
-        list = list.filter { it.todoItem.isPinned && it.todoItem.isCompleted },
-        option = option,
-        order = order,
-        type = TodoListType.COMPLETED
-    )
-    val incomplete = sortTodos(
-        list = list.filter { !it.todoItem.isPinned && !it.todoItem.isCompleted },
-        option = option,
-        order = order,
-        type = TodoListType.INCOMPLETED
-    )
-    val complete = sortTodos(
-        list = list.filter { !it.todoItem.isPinned && it.todoItem.isCompleted },
-        option = option,
-        order = order,
-        type = TodoListType.COMPLETED
-    )
+    val pinned = mutableListOf<TodoItemWithSubTodos>()
+    val pinnedDone = mutableListOf<TodoItemWithSubTodos>()
+    val incomplete = mutableListOf<TodoItemWithSubTodos>()
+    val complete = mutableListOf<TodoItemWithSubTodos>()
+    for (row in list) {
+        val item = row.todoItem
+        when {
+            item.isPinned && item.isCompleted -> pinnedDone.add(row)
+            item.isPinned -> pinned.add(row)
+            item.isCompleted -> complete.add(row)
+            else -> incomplete.add(row)
+        }
+    }
     return HomeTodoSections(
-        pinned = pinned,
-        incomplete = incomplete,
-        complete = complete
+        pinned = sortTodos(pinned, option, order, TodoListType.INCOMPLETED) +
+            sortTodos(pinnedDone, option, order, TodoListType.COMPLETED),
+        incomplete = sortTodos(incomplete, option, order, TodoListType.INCOMPLETED),
+        complete = sortTodos(complete, option, order, TodoListType.COMPLETED)
     )
 }
 
@@ -57,6 +48,7 @@ fun sortTodos(
     order: SortOrder,
     type: TodoListType
 ): List<TodoItemWithSubTodos> {
+    if (list.size < 2) return list
     if (type == TodoListType.COMPLETED) {
         return list.sortedWith { a, b ->
             val completedA = a.todoItem.completedDateTime
@@ -75,7 +67,7 @@ fun sortTodos(
     val currentSortOrder =
         SortOrder.entries.getOrElse(order.ordinal) { SortOrder.DESCENDING }
 
-    val collator = Collator.getInstance()
+    val collator by lazy(LazyThreadSafetyMode.NONE) { Collator.getInstance() }
     val comparator = Comparator<TodoItemWithSubTodos> { a, b ->
         val itemA = a.todoItem
         val itemB = b.todoItem

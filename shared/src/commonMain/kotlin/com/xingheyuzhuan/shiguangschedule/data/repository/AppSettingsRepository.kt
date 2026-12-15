@@ -77,6 +77,16 @@ class AppSettingsRepository(
         return getAppSettings().first()
     }
 
+    internal suspend fun storedCourseSelection(): String? =
+        dataStore.data.first()[AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID]
+
+    internal suspend fun setStoredCourseSelection(id: String?) {
+        dataStore.edit { prefs ->
+            if (id == null) prefs.remove(AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID)
+            else prefs[AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID] = id
+        }
+    }
+
     internal suspend fun markLocalCourseSeed(id: String) {
         dataStore.edit { it[AppSettingsModel.KEY_LOCAL_COURSE_SEED] = id }
     }
@@ -88,6 +98,29 @@ class AppSettingsRepository(
             if (prefs[AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID] == selected) {
                 prefs.remove(AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID)
             }
+        }
+    }
+
+    // Preserve absent keys during crash recovery; writing implicit defaults would sync new preferences.
+    internal suspend fun storedCourseAppearance(): StoredCourseAppearance {
+        val prefs = dataStore.data.first()
+        return StoredCourseAppearance(
+            prefs[AppSettingsModel.KEY_THEME_MODE], prefs[AppSettingsModel.KEY_USE_DYNAMIC_COLOR],
+            prefs[AppSettingsModel.KEY_CUSTOM_LIGHT_PRIMARY], prefs[AppSettingsModel.KEY_CUSTOM_DARK_PRIMARY],
+            prefs[AppSettingsModel.KEY_SHOW_NON_CURRENT_WEEK_COURSES]
+        )
+    }
+
+    internal suspend fun restoreCourseAppearance(appearance: StoredCourseAppearance) {
+        dataStore.edit { prefs ->
+            fun <T> restore(key: Preferences.Key<T>, value: T?) {
+                if (value == null) prefs.remove(key) else prefs[key] = value
+            }
+            restore(AppSettingsModel.KEY_THEME_MODE, appearance.theme)
+            restore(AppSettingsModel.KEY_USE_DYNAMIC_COLOR, appearance.dynamic)
+            restore(AppSettingsModel.KEY_CUSTOM_LIGHT_PRIMARY, appearance.light)
+            restore(AppSettingsModel.KEY_CUSTOM_DARK_PRIMARY, appearance.dark)
+            restore(AppSettingsModel.KEY_SHOW_NON_CURRENT_WEEK_COURSES, appearance.showOtherWeeks)
         }
     }
 
@@ -172,6 +205,11 @@ class AppSettingsRepository(
     /**
      * 核心周次偏移算法。
      */
+    internal fun quickActionWeek(date: LocalDate, start: LocalDate, firstDay: Int): Int? {
+        if (date < start) return null
+        return getWeekIndexAtDate(date, start.toString(), firstDay)
+    }
+
     fun getWeekIndexAtDate(
         targetDate: LocalDate,
         startDateStr: String?,

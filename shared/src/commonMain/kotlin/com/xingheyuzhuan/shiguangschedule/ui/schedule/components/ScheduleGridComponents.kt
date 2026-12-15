@@ -46,9 +46,6 @@ import androidx.compose.ui.unit.sp
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWithWeeks
 import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeSlot
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.MergedCourseBlock
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Clock
 
 /**
  * 课表项统一调度接口
@@ -87,7 +84,8 @@ data class ScheduleGridViewState(
     val showWeekends: Boolean,
     val todayIndex: Int,
     val firstDayOfWeek: Int,
-    val currentSectionIndex: Int = -1
+    val currentSectionIndex: Int = -1,
+    val currentHour: Int = -1
 )
 
 /**
@@ -303,20 +301,13 @@ fun TimeColumn(
     modifier: Modifier,
     lineColor: Color,
     currentSectionIndex: Int = -1,
+    currentHour: Int = -1,
     textColor: Color,
     subTextColor: Color,
     strokeWidthPx: Float,
     activeDragHour: Int? = null,
     activeDragMinuteStr: String? = null
 ) {
-    val currentHour = remember {
-        try {
-            Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).hour
-        } catch (e: Exception) {
-            -1
-        }
-    }
-
     Column(modifier.width(style.timeColumnWidth)) {
         for (index in 0 until maxGridSections) {
             val isCurrentHourActive = if (is24HourMode) {

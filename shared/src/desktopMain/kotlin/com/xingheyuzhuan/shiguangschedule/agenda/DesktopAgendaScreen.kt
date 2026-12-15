@@ -1,17 +1,8 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -61,11 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -78,13 +65,8 @@ import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodo
 import com.xingheyuzhuan.shiguangschedule.cloud.DesktopTodoDraft
 import com.xingheyuzhuan.shiguangschedule.service.requestCourseNotificationPermission
 import com.xingheyuzhuan.shiguangschedule.tool.selectFile
-import com.xingheyuzhuan.shiguangschedule.data.model.ScheduleGridStyle
-import com.xingheyuzhuan.shiguangschedule.ui.today.CalendarCourseCard
 import com.xingheyuzhuan.shiguangschedule.ui.theme.LocalIsDarkTheme
-import org.jetbrains.compose.resources.painterResource
-import org.jetbrains.compose.resources.stringArrayResource
-import com.xingheyuzhuan.shiguangschedule.ui.today.CalendarCoursesViewModel
-import com.xingheyuzhuan.shiguangschedule.ui.today.CourseDisplayModel
+import org.jetbrains.compose.resources.getString
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -103,19 +85,21 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.isoDayNumber
-import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
-import org.koin.compose.viewmodel.koinViewModel
 import kotlin.time.Clock
 import shiguangschedule.shared.generated.resources.*
 
-private data class AgendaEdit(val item: DesktopTodo?, val draft: DesktopTodoDraft, val recognized: EventItem? = null)
+private data class AgendaEdit(val item: DesktopTodo?, val draft: DesktopTodoDraft, val recognized: AgendaReviewItem<DesktopTodoDraft>? = null)
 
-internal data class DesktopOverviewActions(val onCourse: (String) -> Unit, val onBack: () -> Unit)
+internal data class DesktopOverviewActions(
+    val day: java.time.LocalDate,
+    val setDay: (java.time.LocalDate) -> Unit,
+    val search: String,
+    val open: (String) -> Unit,
+    val add: () -> Unit
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,7 +120,7 @@ internal fun DesktopAgendaScreen(
     val data by store.snapshot.collectAsState()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    var editRequest by remember { mutableStateOf<AgendaEdit?>(null) }
+    val editor = remember { AgendaEditorState<AgendaEdit>() }
     var askingDelete by remember { mutableStateOf<List<DesktopTodo>>(emptyList()) }
     var showTrash by rememberSaveable { mutableStateOf(false) }
     var groupId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -163,11 +147,12 @@ internal fun DesktopAgendaScreen(
     var showCompleted by rememberSaveable { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var extracted by remember { mutableStateOf<List<EventItem>>(emptyList()) }
+    var extracted by remember { mutableStateOf<List<AgendaReviewItem<DesktopTodoDraft>>>(emptyList()) }
     var extractionJob by remember { mutableStateOf<Job?>(null) }
     var extractionNotice by remember { mutableStateOf<String?>(null) }
-    var savingRecognition by remember { mutableStateOf(false) }
     var recognizedImageText by remember { mutableStateOf<String?>(null) }
+    var reviewSaving by remember { mutableStateOf(false) }
+    var reviewError by remember { mutableStateOf<String?>(null) }
     var mergeTitle by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())) }
     val today = now.date
@@ -177,10 +162,12 @@ internal fun DesktopAgendaScreen(
             now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
         }
     }
-    var dayKey by rememberSaveable { mutableStateOf(today.toString()) }
-    val day = LocalDate.parse(dayKey)
-    var monthKey by rememberSaveable { mutableStateOf(LocalDate(today.year, today.monthNumber, 1).toString()) }
-    val month = LocalDate.parse(monthKey)
+    val dayKey = overview?.day?.toString() ?: today.toString()
+    val filter = DesktopAgendaFilter(groupId, filterUngrouped, if (searching) query.trim() else "")
+    LaunchedEffect(overview?.day, filter, showTrash) {
+        selected = null
+        openSwipe = null
+    }
     val notifySelection by rememberUpdatedState(onSelectionModeChanged)
     LaunchedEffect(selected != null) { notifySelection(selected != null) }
     DisposableEffect(Unit) { onDispose { notifySelection(false) } }
@@ -192,7 +179,7 @@ internal fun DesktopAgendaScreen(
         if (item != null) {
             showTrash = false
             selected = null
-            editRequest = AgendaEdit(item, item.draft)
+            editor.request = AgendaEdit(item, item.draft)
             onRequestedTodoOpened()
         }
     }
@@ -228,51 +215,25 @@ internal fun DesktopAgendaScreen(
     }
 
     val visible = remember(data) { data.visibleTodos() }
-    val displayed = remember(data, visible, showTrash, groupId, filterUngrouped, overview, day, sort, descending, query, searching) {
-        val rows = if (showTrash) data.todos.filter(DesktopTodo::deleted) else visible
-        val filtered = rows.filter { row ->
-            when {
-                showTrash -> true
-                overview != null -> row.covers(dayKey)
-                searching -> row.title.contains(query.trim(), ignoreCase = true)
-                else -> if (filterUngrouped) row.draft.groupId == null else groupId == null || row.draft.groupId == groupId
-            }
-        }
-        sortAgendaRows(filtered, sort, descending)
-    }
-    var courses: List<CourseDisplayModel> = emptyList()
-    var courseStyle = ScheduleGridStyle()
-    if (overview != null) {
-        val courseViewModel: CalendarCoursesViewModel = koinViewModel()
-        val dayCourses by remember(courseViewModel, day) { courseViewModel.observeCourses(day) }.collectAsState(emptyList())
-        val gridStyle by courseViewModel.gridStyle.collectAsState()
-        courses = dayCourses
-        courseStyle = gridStyle
-        LaunchedEffect(day) {
-            if (store.prepareCalendar(day)) cloud.afterTodoEdit()
+    val displayed = remember(data, visible, showTrash, filter, overview?.day, overview?.search, sort, descending) {
+        when {
+            showTrash -> sortAgendaRows(data.todos.filter(DesktopTodo::deleted), sort, descending)
+            overview != null -> visible.filter { it.matchesOverview(dayKey, overview.search) }
+            else -> sortAgendaRows(visible.filter(filter::includes), sort, descending)
         }
     }
-
     val selectedRows = displayed.filter { it.id in selected.orEmpty() }
-    val byTime = remember(overview, courses, displayed, dayKey) {
-        if (overview == null) emptyList() else (
-            displayed.map { AgendaTimelineRow.Task(it, dayKey) } + courses.map { AgendaTimelineRow.Course(it) }
-        ).sortedWith(compareBy<AgendaTimelineRow> { it.time != null }.thenBy { it.time })
-    }
     val color = MaterialTheme.colorScheme
     val actionBackground = color.onBackground.copy(alpha = if (LocalIsDarkTheme.current) .1f else .05f)
         .compositeOver(color.background)
     fun openNew() {
-        editRequest = AgendaEdit(null, DesktopTodoDraft(
-            dueDate = if (overview != null) dayKey else today.toString(),
-            groupId = groupId.takeIf { overview == null && !filterUngrouped }
-        ))
+        editor.request = AgendaEdit(null, filter.newDraft(dayKey))
     }
     LaunchedEffect(addRequested) {
         if (addRequested) {
             showTrash = false
             selected = null
-            editRequest = AgendaEdit(null, DesktopTodoDraft(dueDate = requestedDate ?: today.toString()))
+            editor.request = AgendaEdit(null, filter.newDraft(requestedDate ?: dayKey))
             onAddOpened()
         }
     }
@@ -283,7 +244,13 @@ internal fun DesktopAgendaScreen(
         AgendaHomeCard(
             row, selected?.contains(row.id), today, now.time, overview == null && agendaPrefs.markToday, agendaPrefs.markOverdue,
             openSwipe, { openSwipe = it },
-            onOpen = { if (selected != null) toggleRow(row) else editRequest = AgendaEdit(row, row.draft) },
+            onOpen = {
+                when {
+                    selected != null -> toggleRow(row)
+                    overview != null -> overview.open("t-${row.id}")
+                    else -> editor.request = AgendaEdit(row, row.draft)
+                }
+            },
             onLongClick = { openSwipe = null; toggleRow(row) },
             onComplete = { state ->
                 change {
@@ -309,11 +276,12 @@ internal fun DesktopAgendaScreen(
                 openSwipe = null
                 change { store.setPinned(row.id, !row.draft.pinned) }
             },
-            showDate = overview == null || AgendaTimelineRow.Task(row, dayKey).time != null
+            showDate = overview == null || row.startTime != null && row.dueDate == dayKey ||
+                row.endTime != null && (row.endDate ?: row.dueDate) == dayKey
         )
     }
     Column(Modifier.fillMaxSize().background(color.background).statusBarsPadding()) {
-        Row(
+        if (overview == null || selected != null) Row(
             Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -331,20 +299,10 @@ internal fun DesktopAgendaScreen(
                     Text("最近删除", color = color.onSurface, style = MaterialTheme.typography.titleLarge)
                     AgendaIconButton(Res.drawable.agenda_square_dashed, "选择待办", { selected = emptySet() }, background = actionBackground)
                 }
-                overview != null -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AgendaIconButton(Res.drawable.agenda_back, "返回", overview.onBack,
-                            modifier = Modifier.rotate(180f), background = actionBackground)
-                        Text("${month.monthNumber}月", Modifier.clickable { dayKey = today.toString() }
-                            .padding(horizontal = 12.dp), color = color.onSurface,
-                            fontSize = 20.sp, fontWeight = FontWeight.Medium)
-                    }
-                    AgendaIconButton(Res.drawable.agenda_add_large, "添加新待办事项", ::openNew, background = actionBackground)
-                }
                 else -> {
                     Box {
                         Row(Modifier.background(actionBackground, CircleShape)) {
-                            AgendaIconButton(Res.drawable.agenda_magnifying_glass, "在全部待办事项中搜索", {
+                            AgendaIconButton(Res.drawable.agenda_magnifying_glass, "搜索当前列表", {
                                 openSwipe = null
                                 searching = true
                             })
@@ -384,6 +342,20 @@ internal fun DesktopAgendaScreen(
                         change { selectedRows.forEach { store.complete(it.id, false) } }
                         selected = null
                     }) { Text("取消完成") }
+                    Box {
+                        var flags by remember { mutableStateOf(false) }
+                        TextButton(enabled = selectedRows.isNotEmpty(), onClick = { flags = true }) { Text("标记") }
+                        DropdownMenu(expanded = flags, onDismissRequest = { flags = false }) {
+                            desktopFlagLabels.forEachIndexed { index, label ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    flags = false
+                                    val ids = selectedRows.map(DesktopTodo::id)
+                                    if (ids.isNotEmpty()) change { store.flagSelected(ids, index.toLong()) }
+                                    selected = null
+                                })
+                            }
+                        }
+                    }
                     TextButton(enabled = selectedRows.any { it.dueDate != null }, onClick = {
                         sendCalendar(selectedRows)
                     }) { Text("生成 ICS") }
@@ -400,7 +372,13 @@ internal fun DesktopAgendaScreen(
         }
         error?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = color.error) }
         notice?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall) }
-        LazyColumn(
+        if (overview != null) {
+            Box(Modifier.weight(1f)) {
+                com.xingheyuzhuan.shiguangschedule.windows.DayOverviewContent(
+                    cloud, overview.day, overview.setDay, overview.search, overview.open, overview.add, homeCard
+                )
+            }
+        } else LazyColumn(
             Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 104.dp)
@@ -410,29 +388,6 @@ internal fun DesktopAgendaScreen(
                     Box(Modifier.padding(horizontal = 12.dp)) {
                         AgendaTaskCard(row, selected?.contains(row.id), { if (selected != null) toggleRow(row) },
                             {}, { _, _ -> }, { change { store.restore(row.id) } }, { askingDelete = listOf(row) })
-                    }
-                }
-                overview != null -> {
-                    item("calendar") {
-                        AgendaCalendar(day, today, visible, { dayKey = it.toString() },
-                            { monthKey = it.toString() })
-                    }
-                    if (byTime.isEmpty()) item("empty") {
-                        Column(Modifier.fillMaxWidth().padding(top = 48.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Image(painterResource(Res.drawable.agenda_no_task_artwork), null,
-                                Modifier.size(115.dp), colorFilter = ColorFilter.tint(color.primary))
-                            Text("这一天没有安排", fontWeight = FontWeight.Medium, fontSize = 16.sp)
-                        }
-                    }
-                    items(byTime, key = { it.key }) { entry ->
-                        when (entry) {
-                            is AgendaTimelineRow.Task -> homeCard(entry.item)
-                            is AgendaTimelineRow.Course -> Box(Modifier.padding(horizontal = 12.dp)) {
-                                CalendarCourseCard(entry.model, courseStyle) { overview.onCourse(entry.model.course.id) }
-                            }
-                        }
                     }
                 }
                 else -> {
@@ -477,9 +432,10 @@ internal fun DesktopAgendaScreen(
                 val results = action()
                 if (results.isEmpty()) extractionNotice = "没有识别到可用的待办。"
                 else {
-                    editRequest = null
+                    editor.request = null
                     recognizedImageText = null
-                    extracted = results
+                    reviewError = null
+                    extracted = results.map { AgendaReviewItem(it.toDraft(data.groups), it.subTasks, it.isCompleted) }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -511,11 +467,12 @@ internal fun DesktopAgendaScreen(
         job.start()
     }
 
-    editRequest?.let { request ->
+    editor.request?.let { request ->
+        LaunchedEffect(request) { notice = null }
         val item = request.item?.let { old -> data.todos.firstOrNull { it.id == old.id } ?: old }
         DesktopAgendaEditor(item, request.draft, data.groups, today,
-            prefilledChildren = request.recognized?.subTasks.orEmpty(),
-            onCompleteChild = { id, checked -> change { store.completeChild(id, checked) } },
+            prefilledChildren = request.recognized?.children.orEmpty(),
+            saving = editor.saving, saveError = error.takeIf { editor.failed },
             onExtractText = { text ->
                 extract { AiTodoExtractor().extractFromText(text, data.groups.map { it.name }).items }
             },
@@ -534,57 +491,74 @@ internal fun DesktopAgendaScreen(
             onReadImageLocally = ::readImageLocally,
             onDraftFromLocalText = { text ->
                 recognizedImageText = null
-                editRequest = AgendaEdit(null, agendaDraftFromText(text, today))
+                editor.request = AgendaEdit(null, agendaDraftFromText(text, today))
             },
             onDismiss = {
-                extractionJob?.cancel()
-                extractionJob = null
-                extractionNotice = null
-                recognizedImageText = null
-                editRequest = null
+                if (!editor.saving) {
+                    extractionJob?.cancel()
+                    extractionJob = null
+                    extractionNotice = null
+                    recognizedImageText = null
+                    editor.request = null
+                }
             },
-            onSendCalendar = request.item?.takeIf { it.dueDate != null }?.let { row -> { sendCalendar(listOf(row)) } },
+            onSendCalendar = item?.takeUnless { it.deleted }?.let { row ->
+                { draft, edits -> sendCalendar(listOf(row.forCalendar(draft, edits))) }
+            },
             calendarNotice = notice,
             onSave = { draft, children, repeatScope ->
                 extractionJob?.cancel()
                 extractionJob = null
                 extractionNotice = null
                 recognizedImageText = null
-                editRequest = null
-                savingRecognition = request.recognized != null
-                scope.launch {
-                    try {
-                        changeAndRefresh {
-                            val id = store.save(request.item?.id, draft, children, repeatScope)
-                            request.recognized?.let { original ->
-                                if (original.isCompleted) store.complete(id, true)
-                                extracted = extracted.toMutableList().also { it.remove(original) }
-                            }
+                editor.save(scope, request, onFailure = {
+                    error = if (editor.request === request) "保存失败，内容已保留，请检查后重试。" else "待办已保存，后续刷新失败。"
+                }) { committed ->
+                    error = null
+                    cloud.exclusive {
+                        store.saveEditor(request.item?.id, draft, children, repeatScope, request.recognized?.completed == true) {
+                            committed()
+                            request.recognized?.let { original -> extracted = extracted.filterNot { it === original } }
                         }
-                        if (draft.reminder != null && !requestCourseNotificationPermission()) {
-                            error = "请在系统设置中允许通知。"
-                        }
-                    } finally {
-                        savingRecognition = false
+                        cloud.afterTodoEdit()
                     }
+                    if (draft.reminder != null && !requestCourseNotificationPermission()) error = "请在系统设置中允许通知。"
                 }
             })
     }
-    if (extracted.isNotEmpty() && editRequest == null && !savingRecognition) {
-        ModalBottomSheet(onDismissRequest = { extracted = emptyList() },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), sheetMaxWidth = 580.dp) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text("核对识别结果", style = MaterialTheme.typography.titleLarge)
-                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-                    extracted.forEach { event ->
-                        TextButton({ editRequest = AgendaEdit(null, event.toDraft(data.groups), event) }) {
-                            Text(listOf(event.title, event.date, event.location.orEmpty()).filter(String::isNotBlank).joinToString(" · "))
+    if (extracted.isNotEmpty() && editor.request == null && !editor.saving) {
+        AgendaReviewDialog(extracted, reviewSaving, reviewError,
+            label = { draft ->
+                listOfNotNull(draft.title, draft.dueDate, draft.startTime, draft.endTime,
+                    draft.location.takeIf(String::isNotBlank), data.groups.firstOrNull { it.id == draft.groupId }?.name)
+                    .joinToString(" · ")
+            },
+            update = { if (!reviewSaving) { extracted = it; reviewError = null } },
+            open = { if (!reviewSaving) editor.request = AgendaEdit(null, it.draft, it) },
+            confirm = {
+                if (reviewSaving || extracted.isEmpty()) return@AgendaReviewDialog
+                val batch = extracted
+                reviewSaving = true
+                reviewError = null
+                scope.launch {
+                    try {
+                        cloud.exclusive {
+                            store.saveReviewed(batch) { extracted = emptyList() }
+                            cloud.afterTodoEdit()
                         }
+                        if (batch.any { it.draft.reminder != null } && !requestCourseNotificationPermission()) {
+                            error = "请在系统设置中允许通知。"
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        if (extracted.isNotEmpty()) reviewError = getString(Res.string.agenda_review_save_failed)
+                        else error = getString(Res.string.agenda_review_refresh_failed)
+                    } finally {
+                        reviewSaving = false
                     }
                 }
-                TextButton({ extracted = emptyList() }) { Text("关闭") }
-            }
-        }
+            })
     }
     mergeTitle?.let { title ->
         AlertDialog(onDismissRequest = { mergeTitle = null }, title = { Text("合并为子待办") }, text = {
@@ -671,106 +645,6 @@ private fun AgendaTaskCard(
                 }
             }
         }
-    }
-}
-
-private sealed interface AgendaTimelineRow {
-    val key: String
-    val time: String?
-    data class Task(val item: DesktopTodo, val day: String) : AgendaTimelineRow {
-        override val key get() = "todo/${item.id}"
-        override val time get() = item.startTime.takeIf { item.dueDate == day } ?: item.endTime.takeIf { item.endDate == day }
-    }
-    data class Course(val model: CourseDisplayModel) : AgendaTimelineRow {
-        override val key get() = "course/${model.course.id}"
-        override val time get() = model.startTime
-    }
-}
-
-@Composable
-private fun AgendaCalendar(
-    selected: LocalDate,
-    today: LocalDate,
-    todos: List<DesktopTodo>,
-    onSelect: (LocalDate) -> Unit,
-    onMonthChange: (LocalDate) -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val days = stringArrayResource(Res.array.week_days_short_names)
-    val initialMonth = remember { LocalDate(today.year, today.monthNumber, 1) }
-    val pager = rememberPagerState(initialPage = 500) { 1000 }
-    LaunchedEffect(selected) {
-        val target = 500 + (selected.year - initialMonth.year) * 12 + selected.monthNumber - initialMonth.monthNumber
-        if (target in 0..999 && pager.currentPage != target) pager.animateScrollToPage(target)
-    }
-    LaunchedEffect(pager.currentPage) {
-        onMonthChange(initialMonth.plus(pager.currentPage - 500, DateTimeUnit.MONTH))
-    }
-
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(24.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
-        ) {
-            days.forEach { day ->
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(day, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.onSurface.copy(alpha = .5f))
-                }
-            }
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val singleRow = (maxWidth - 24.dp - 48.dp) / 7
-            val density = LocalDensity.current
-            val rowOffset = with(density) { (singleRow + 8.dp).toPx() }
-            val limit = rowOffset * 5
-            var drag by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-            val change = rememberDraggableState { delta -> drag = (drag + delta).coerceIn(0f, limit) }
-            val expandedHeight = with(density) { drag.toDp() }
-            HorizontalPager(
-                state = pager,
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                pageSpacing = 24.dp,
-                modifier = Modifier.height(singleRow + expandedHeight).clipToBounds()
-                    .draggable(change, Orientation.Vertical, onDragStopped = {
-                        drag = if (drag > limit / 2f) limit else 0f
-                    }),
-                verticalAlignment = Alignment.Top
-            ) { page ->
-                val month = initialMonth.plus(page - 500, DateTimeUnit.MONTH)
-                val first = month.plus(1 - month.dayOfWeek.isoDayNumber, DateTimeUnit.DAY)
-                val dates = remember(first) { List(42) { first.plus(it, DateTimeUnit.DAY) } }
-                val selectedRow = (dates.indexOf(selected).coerceAtLeast(0) / 7)
-                val weeks = dates.chunked(7)
-                val firstRow = if (drag == 0f) selectedRow else 0
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (week in weeks.drop(firstRow)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (date in week) {
-                                val picked = date == selected
-                                val background = when {
-                                    picked -> colors.primary
-                                    date == today -> colors.onSurface.copy(alpha = .05f).compositeOver(colors.background)
-                                    else -> Color.Transparent
-                                }
-                                Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp).clip(CircleShape)
-                                    .background(background).clickable { onSelect(date) }, contentAlignment = Alignment.Center
-                                ) {
-                                    Text(date.dayOfMonth.toString(), fontSize = 14.sp, color = when {
-                                        picked -> colors.onPrimary
-                                        date.month == month.month -> colors.onSurface
-                                        else -> colors.onSurface.copy(alpha = .5f)
-                                    })
-                                    if (!picked && todos.any { it.covers(date.toString()) }) {
-                                        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(4.dp)
-                                            .background(colors.primary, CircleShape))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -903,7 +777,7 @@ private fun AgendaGroupEditor(
         text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("分组名称") }) },
         confirmButton = {
             TextButton(
-                enabled = name.isNotBlank() && groups.none { it.id != group?.id && it.name == name.trim() },
+                enabled = name.isNotBlank(),
                 onClick = { save(group, name.trim()); editing = false }
             ) { Text("保存") }
         },

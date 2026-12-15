@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun AgendaSheet(
-    groups: Boolean, dismiss: () -> Unit,
+    groups: Boolean, dismiss: () -> Unit, canDismiss: Boolean = true,
     content: @Composable (closeAfter: (() -> Unit) -> Unit) -> Unit
 ) {
     val progress = remember { Animatable(1f) }
@@ -40,7 +40,7 @@ internal fun AgendaSheet(
     var drag by remember { mutableFloatStateOf(0f) }
     val scrim by animateFloatAsState(if (ready && !closing) .4f else 0f, tween(200))
     val close: (() -> Unit) -> Unit = { after ->
-        if (!closing) {
+        if (!closing && canDismiss) {
             closing = true
             keyboard?.hide()
             scope.launch {
@@ -62,7 +62,7 @@ internal fun AgendaSheet(
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .navigationBarsPadding()) {
                 Box(Modifier.fillMaxWidth().height(28.dp).draggable(
-                    enabled = !closing, orientation = Orientation.Vertical,
+                    enabled = !closing && canDismiss, orientation = Orientation.Vertical,
                     state = rememberDraggableState { drag = (drag + it).coerceAtLeast(0f) },
                     onDragStopped = { speed ->
                         if (drag > with(density) { 48.dp.toPx() } || speed > with(density) { 500.dp.toPx() }) close(dismiss)

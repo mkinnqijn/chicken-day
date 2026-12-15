@@ -324,6 +324,7 @@ fun QuickDeleteScreen(
     // 原生风格的日期范围选择对话框
     if (showDateRangePicker) {
         DateRangePickerModal(
+            semesterStart = uiState.semesterStartDate,
             onDismiss = { showDateRangePicker = false },
             onConfirm = { start, end ->
                 viewModel.setDateRange(start, end)
@@ -426,10 +427,16 @@ fun FilterBottomSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DateRangePickerModal(
+    semesterStart: LocalDate? = null,
     onDismiss: () -> Unit,
     onConfirm: (LocalDate, LocalDate) -> Unit
 ) {
-    val state = rememberDateRangePickerState()
+    val state = rememberDateRangePickerState(selectableDates = remember(semesterStart) {
+        object : androidx.compose.material3.SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) =
+                semesterStart == null || utcTimeMillis.toLocalDate() >= semesterStart
+        }
+    })
 
     DatePickerDialog(
         onDismissRequest = onDismiss,
@@ -521,5 +528,5 @@ fun DeletePreviewCard(
  */
 private fun Long.toLocalDate(): LocalDate =
     Instant.fromEpochMilliseconds(this)
-        .toLocalDateTime(TimeZone.currentSystemDefault())
+        .toLocalDateTime(TimeZone.UTC)
         .date

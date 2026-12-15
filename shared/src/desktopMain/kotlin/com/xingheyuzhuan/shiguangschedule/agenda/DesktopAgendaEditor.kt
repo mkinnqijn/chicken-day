@@ -1,6 +1,10 @@
 package com.xingheyuzhuan.shiguangschedule.agenda
 
 import androidx.compose.ui.input.key.*
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material3.SheetValue
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.focusRequester
@@ -74,9 +78,10 @@ internal fun DesktopAgendaEditor(
     today: LocalDate,
     prefilledChildren: List<String> = emptyList(),
     onDismiss: () -> Unit,
-    onSendCalendar: (() -> Unit)?,
+    onSendCalendar: ((DesktopTodoDraft, AgendaChildEdits) -> Unit)?,
     calendarNotice: String? = null,
-    onCompleteChild: (Long, Boolean) -> Unit,
+    saving: Boolean = false,
+    saveError: String? = null,
     onExtractText: (String) -> Unit,
     onExtractImage: () -> Unit,
     showRecognition: Boolean = item == null,
@@ -86,7 +91,7 @@ internal fun DesktopAgendaEditor(
     extractionNotice: String? = null,
     onReadImageLocally: (() -> Unit)? = null,
     onDraftFromLocalText: ((String) -> Unit)? = null,
-    onSave: (DesktopTodoDraft, Map<Long?, List<String>>, DesktopRepeatScope) -> Unit
+    onSave: (DesktopTodoDraft, AgendaChildEdits, DesktopRepeatScope) -> Unit
 ) {
     var draft by remember(initial) { mutableStateOf(initial) }
     var frequency by remember(initial) { mutableStateOf(initial.rule?.frequency) }
@@ -102,9 +107,10 @@ internal fun DesktopAgendaEditor(
             ?: if (initial.reminder?.mode == "BeforeDueDate") 0 else 10).toString())
     }
     var reminderTime by remember(initial) { mutableStateOf(initial.reminder?.time ?: agendaMorningReminderTime) }
-    var children by remember(item?.id) {
-        mutableStateOf(item?.children.orEmpty().associate { it.id to it.description })
-    }
+    val initialChildren = remember(item?.id) { item?.children.orEmpty() }
+    var children by remember(item?.id) { mutableStateOf(initialChildren.associate { it.id to it.description }) }
+    var checked by remember(item?.id) { mutableStateOf(emptyMap<Long, Boolean>()) }
+    var promoted by remember(item?.id) { mutableStateOf(emptySet<Long>()) }
     var additionalChildren by remember(item?.id, prefilledChildren) { mutableStateOf(prefilledChildren.joinToString("\n")) }
     var advance by remember(item?.id, showRecognition) { mutableStateOf(!showRecognition) }
     var flags by remember { mutableStateOf(false) }
@@ -146,7 +152,7 @@ internal fun DesktopAgendaEditor(
         else -> true
     }
 
-    val canSave = draft.title.isNotBlank() && validRange && validRepeat && validReminder
+    val canSave = !saving && draft.title.isNotBlank() && validRange && validRepeat && validReminder
     val repeat = frequency?.takeIf { validRepeat }?.let { selected ->
         AgendaRecurrence(selected, anchor, requireNotNull(step),
             weekdays.takeIf { selected == AgendaFrequency.Weekly }.orEmpty(),
@@ -154,6 +160,16 @@ internal fun DesktopAgendaEditor(
             months.agendaInts(1..12).takeIf { selected == AgendaFrequency.Yearly }.orEmpty(), ruleEnd, count,
             initial.rule?.createsNextOnCompletion ?: true)
     }
+    fun childEdits() = AgendaChildEdits(
+        buildMap {
+            for (child in initialChildren) {
+                val name = children.getValue(child.id)
+                if (child.id in promoted || name != child.description) put(child.id, listOf(name))
+            }
+            put(null, additionalChildren.lines())
+        },
+        checked, promoted
+    )
     fun save(scope: DesktopRepeatScope) {
         if (canSave) {
             val reminder = reminderMode?.let {
@@ -162,10 +178,8 @@ internal fun DesktopAgendaEditor(
                     reminderClock?.toString().takeIf { _ -> it == "BeforeDueDate" },
                     persistent = persistent, strong = strong)
             }
-            val childEdits = children.mapKeys { it.key as Long? }.mapValues { listOf(it.value) } +
-                (null to additionalChildren.lines())
             onSave(draft.copy(dueDate = startDate?.toString(), endDate = endDate?.toString(),
-                startTime = startTime?.toString(), endTime = endTime?.toString(), rule = repeat, reminder = reminder), childEdits, scope)
+                startTime = startTime?.toString(), endTime = endTime?.toString(), rule = repeat, reminder = reminder), childEdits(), scope)
         }
     }
     fun confirmSave() {
@@ -177,8 +191,10 @@ internal fun DesktopAgendaEditor(
     LaunchedEffect(recognizedImageText) {
         if (recognizedImageText != null) textToExtract = recognizedImageText
     }
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, sheetMaxWidth = 580.dp,
+    val busy by rememberUpdatedState(saving)
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden || !busy })
+    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = sheet, sheetMaxWidth = 580.dp,
         containerColor = colors.background) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).imePadding().testTag("agenda-editor-sheet")
             .onPreviewKeyEvent {
@@ -228,12 +244,14 @@ internal fun DesktopAgendaEditor(
             }
             Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
-                AgendaIconButton(Res.drawable.agenda_cross, "取消", onDismiss, background = colors.surface)
+                AgendaIconButton(Res.drawable.agenda_cross, "取消", { if (!busy) onDismiss() }, background = colors.surface)
                 Text(if (item == null) "新建待办事项" else "待办详情", style = MaterialTheme.typography.titleLarge)
                 AgendaIconButton(Res.drawable.agenda_checkmark, "完成", ::confirmSave,
                     background = if (canSave) colors.primary else colors.surface,
                     tint = if (canSave) colors.onPrimary else colors.onSurfaceVariant)
             }
+            if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (saveError != null) Text(saveError, color = colors.error)
             Column(Modifier.heightIn(max = 620.dp).testTag("agenda-editor-form").verticalScroll(rememberScrollState())
                 .padding(top = 8.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -262,7 +280,7 @@ internal fun DesktopAgendaEditor(
                 if (flags) AgendaChoices("标记") {
                     for (flag in 0L..7L) FilterChip(draft.flag == flag,
                         { draft = draft.copy(flag = flag); flags = false },
-                        { Text(listOf("无", "红", "橙", "黄", "绿", "蓝", "紫", "灰")[flag.toInt()]) })
+                        { Text(desktopFlagLabels[flag.toInt()]) })
                 }
                 if (!advance && item == null) {
                     Row {
@@ -278,7 +296,8 @@ internal fun DesktopAgendaEditor(
                 }
                 if (advance) {
                     if (onSendCalendar != null) {
-                        TextButton(onSendCalendar) { Text("生成 ICS 并打开日历应用") }
+                        TextButton(enabled = !saving && validRange && startDate != null && draft.title.isNotBlank(),
+                            onClick = { onSendCalendar(draft, childEdits()) }) { Text("生成 ICS 并打开日历应用") }
                         calendarNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     }
                     if (showRecognition && onReadImageLocally != null) {
@@ -387,14 +406,32 @@ internal fun DesktopAgendaEditor(
                     }
                 }
                 if (advance || item != null) {
-                    for ((id, text) in children) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AgendaCheckbox(item?.children?.firstOrNull { it.id == id }?.completed == true) { state ->
-                                onCompleteChild(id, state)
+                    for (child in initialChildren) {
+                        val id = child.id
+                        val text = children.getValue(id)
+                        val promote = id in promoted
+                        val canPromote = !saving && text.isNotBlank()
+                        fun changePromotion() {
+                            promoted = if (promote) promoted - id else promoted + id
+                        }
+                        Row(Modifier.fillMaxWidth().pointerInput(id, canPromote, promote) {
+                            if (canPromote) {
+                                var distance = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { distance = 0f },
+                                    onDragEnd = { if (distance < -56.dp.toPx() && !promote) changePromotion() }
+                                ) { _, delta -> distance += delta }
+                            }
+                        }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AgendaCheckbox(checked[id] ?: child.completed, enabled = !saving) { state ->
+                                checked = if (state == child.completed) checked - id else checked + (id to state)
                             }
                             Box(Modifier.weight(1f)) {
-                                AgendaField("子待办（清空可移除）", text) { children = children + (id to it) }
+                                if (promote) Text("保存后提升：$text", color = colors.primary)
+                                else AgendaField("子待办（清空可移除）", text) { children = children + (id to it) }
+                            }
+                            TextButton(enabled = canPromote, onClick = ::changePromotion) {
+                                Text(if (promote) "撤销提升" else "提升")
                             }
                         }
                     }

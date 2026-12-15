@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.service
 
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -58,18 +59,31 @@ class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
             val notificationManager = context.getSystemService<NotificationManager>()
             if (audioManager == null || notificationManager == null) return
             if (!notificationManager.isNotificationPolicyAccessGranted) return
+            val prefs = context.getSharedPreferences("course_mode_owner", Context.MODE_PRIVATE)
+            val owned = prefs.getString("mode", null)
+            if (owned != null && (!enableMode || owned != modeType.name)) {
+                if (owned == AutoControlMode.DND.name &&
+                    notificationManager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                    notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+                if (owned == AutoControlMode.SILENT.name && audioManager.ringerMode == AudioManager.RINGER_MODE_SILENT)
+                    audioManager.ringerMode = prefs.getInt("ringer", AudioManager.RINGER_MODE_NORMAL)
+                prefs.edit().clear().apply()
+            }
+            if (!enableMode || owned == modeType.name) return
             when (modeType) {
                 AutoControlMode.DND -> {
-                    notificationManager.setInterruptionFilter(
-                        if (enableMode) NotificationManager.INTERRUPTION_FILTER_PRIORITY
-                        else NotificationManager.INTERRUPTION_FILTER_ALL
-                    )
+                    if (notificationManager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) return
+                    notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
                 }
                 AutoControlMode.SILENT -> {
-                    audioManager.ringerMode = if (enableMode) AudioManager.RINGER_MODE_SILENT
-                    else AudioManager.RINGER_MODE_NORMAL
+                    val previous = audioManager.ringerMode
+                    if (previous == AudioManager.RINGER_MODE_SILENT ||
+                        notificationManager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) return
+                    audioManager.ringerMode = AudioManager.RINGER_MODE_SILENT
+                    prefs.edit().putInt("ringer", previous).apply()
                 }
             }
+            prefs.edit().putString("mode", modeType.name).apply()
         }
     }
 
@@ -95,19 +109,14 @@ class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    val appSettings = appSettingsRepository.getAppSettingsOnce()
-                    val modeToUse = appSettings.autoControlMode
-                    val isCompatMode = appSettings.compatWearableSync
-
                     if (!dndAction.isNullOrEmpty()) {
-                        when (dndAction) {
-                            DND_ACTION_START -> toggleMode(ctx, true, modeToUse)
-                            DND_ACTION_END -> {
-                                toggleMode(ctx, false, modeToUse)
-                                DndSchedulerWorker.enqueueWork(ctx)
-                            }
-                        }
+                        // The scheduler restores app-owned silence even when a settings read fails.
+                        DndSchedulerWorker.enqueueWork(ctx)
                     } else {
+                        if (ctx.isLibraryProtected()) return@launch
+                        val appSettings = appSettingsRepository.getAppSettingsOnce()
+                        if (!appSettings.reminderEnabled) return@launch
+                        val isCompatMode = appSettings.compatWearableSync
                         val courseName = intent?.getStringExtra(EXTRA_COURSE_NAME).takeUnless { it.isNullOrEmpty() }
                             ?: ctx.getString(R.string.notification_unknown_course)
 
@@ -117,7 +126,9 @@ class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
                         val courseIdString = intent?.getStringExtra(EXTRA_COURSE_ID)
 
                         if (!courseIdString.isNullOrEmpty()) {
-                            showNotification(ctx, slotId, courseName, position, teacher, isCompatMode)
+                            showNotification(
+                                ctx, slotId, courseIdFromAlarmRow(courseIdString), courseName, position, teacher, isCompatMode
+                            )
                             removeAlarmIdFromPrefs(ctx, courseIdString)
                             syncAndUpdateAllWidgets(ctx)
                         }
@@ -134,6 +145,7 @@ class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
     private fun showNotification(
         context: Context,
         notificationId: Int,
+        courseId: String,
         name: String,
         position: String,
         teacher: String,
@@ -199,7 +211,10 @@ class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
             .addAction(0, closeActionText, dismissPI)
             .setContentIntent(
                 PendingIntent.getActivity(
-                    context, 0, Intent(context, MainActivity::class.java),
+                    context, notificationId, Intent(context, MainActivity::class.java).apply {
+                        action = MainActivity.OPEN_COURSE_SCHEDULE
+                        putExtra(EXTRA_COURSE_ID, courseId)
+                    },
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             )

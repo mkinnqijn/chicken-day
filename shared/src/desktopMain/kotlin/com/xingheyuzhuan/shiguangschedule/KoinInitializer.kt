@@ -19,10 +19,6 @@ import org.koin.plugin.module.dsl.startKoin
 @ComponentScan("com.xingheyuzhuan.shiguangschedule")
 class DesktopAppModule {
     @Single
-    @Named("WidgetCacheDays")
-    fun provideWidgetCacheDays(): Int = 35
-
-    @Single
     @Named("AppVersionCode")
     fun provideAppVersionCode(): Int = 100
 

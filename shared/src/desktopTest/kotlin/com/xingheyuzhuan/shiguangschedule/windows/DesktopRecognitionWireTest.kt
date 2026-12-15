@@ -80,14 +80,14 @@ class DesktopRecognitionWireTest {
                     }
                 }
                 fun openEditor() = onNodeWithContentDescription("添加新待办事项").performClick()
-                fun awaitReview() = waitUntilAtLeastOneExists(hasText("核对识别结果"), 15_000)
+                fun awaitReview() = waitUntilAtLeastOneExists(hasTestTag("agenda-review-list"), 15_000)
                 openEditor()
                 val textInput = onNodeWithTag("agenda-recognition-input")
                 textInput.performTextInput("合成待办文字")
                 onNodeWithText("提取").performClick()
                 awaitReview()
                 assertTrue(store.snapshot.value.todos.isEmpty())
-                onNodeWithText("关闭").performClick()
+                onNodeWithTag("agenda-review-close").performClick()
 
                 openEditor()
                 val dir = Files.createDirectories(Path.of("build", "reports", "windows-screens"))

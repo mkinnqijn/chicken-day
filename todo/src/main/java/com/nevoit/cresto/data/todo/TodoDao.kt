@@ -46,6 +46,9 @@ interface TodoDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(items: List<TodoItem>)
 
+    @Query("UPDATE todo_items SET generatedFromTodoId = :parent WHERE id = :child")
+    suspend fun setImportedParent(child: Int, parent: Int)
+
     // Updates an existing todo item.
     @Update
     suspend fun updateTodo(item: TodoItem)
@@ -66,6 +69,9 @@ interface TodoDao {
 
     @Query("DELETE FROM repeat_rules WHERE id = :id")
     suspend fun deleteRepeatRuleById(id: String)
+
+    @Query("DELETE FROM repeat_rules WHERE id = :id AND NOT EXISTS (SELECT 1 FROM todo_items WHERE repeatRuleId = :id)")
+    suspend fun deleteUnreferencedRule(id: String)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertTodoGroup(group: TodoGroup): Long
@@ -188,6 +194,9 @@ interface TodoDao {
     @Query("SELECT * FROM repeat_rules ORDER BY id ASC")
     fun getAllRepeatRules(): Flow<List<RepeatRule>>
 
+    @Query("SELECT seriesId, occurrenceDate FROM todo_items WHERE seriesId IS NOT NULL AND occurrenceDate IS NOT NULL")
+    fun getOccupiedCalendarSlots(): Flow<List<CalendarSlot>>
+
     @Transaction
     @Query("SELECT * FROM todo_items WHERE seriesId = :seriesId ORDER BY occurrenceDate ASC, id ASC")
     suspend fun getTodosBySeriesIdSnapshot(seriesId: String): List<TodoItemWithSubTodos>
@@ -284,9 +293,12 @@ interface TodoDao {
     )
 
     @Query(
-        "UPDATE todo_items SET isPinned = :isPinned WHERE id = :id AND deletedAt IS NULL"
+        """UPDATE todo_items SET isPinned = :isPinned,
+            occurrenceEditedAt = CASE WHEN generatedFromTodoId IS NOT NULL
+                THEN COALESCE(occurrenceEditedAt, :editedAt) ELSE occurrenceEditedAt END
+            WHERE id = :id AND deletedAt IS NULL AND isPinned <> :isPinned"""
     )
-    suspend fun updatePinned(id: Int, isPinned: Boolean)
+    suspend fun updatePinned(id: Int, isPinned: Boolean, editedAt: LocalDateTime)
 
     @Query("SELECT COUNT(*) FROM todo_items WHERE id IN (:ids) AND isCompleted = 1 AND deletedAt IS NULL")
     suspend fun getCompletedCountByIds(ids: List<Int>): Int
@@ -424,8 +436,8 @@ interface TodoDao {
     suspend fun getReminderTodosSnapshot(): List<TodoItem>
 
     @Transaction
-    @Query("SELECT * FROM todo_items WHERE deletedAt IS NULL ORDER BY id ASC")
-    suspend fun getAllTodosWithSubTodosSnapshot(): List<TodoItemWithSubTodos>
+    @Query("SELECT * FROM todo_items ORDER BY id ASC")
+    suspend fun getBackupTodosWithSubTodos(): List<TodoItemWithSubTodos>
 
     @Query("SELECT * FROM sub_todo_items ORDER BY id ASC")
     suspend fun getAllSubTodosSnapshot(): List<SubTodoItem>

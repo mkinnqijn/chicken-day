@@ -68,6 +68,15 @@ android {
             )
             signingConfig = signingConfigs.getByName("debug")
         }
+
+        // The downloadable build keeps the existing test app's package and signing identity.
+        create("optimized") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            signingConfig = signingConfigs.getByName("persistentDevDebug")
+        }
     }
 
     compileOptions {
@@ -89,6 +98,9 @@ android {
         buildConfig = true
     }
 
+    // Test migrations against the exact historical Room schema, without shipping fixtures in the APK.
+    sourceSets.getByName("test").resources.srcDir(rootProject.file("todo/schemas"))
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
@@ -105,6 +117,7 @@ dependencies {
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.17")
+    testImplementation(crestoLibs.mmkv)
     testImplementation(libs.androidx.room3.runtime)
     testImplementation(libs.androidx.sqlite.framework)
     testImplementation(libs.androidx.datastore.preferences)

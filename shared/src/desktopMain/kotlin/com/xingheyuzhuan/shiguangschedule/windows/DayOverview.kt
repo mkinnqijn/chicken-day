@@ -28,7 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xingheyuzhuan.shiguangschedule.cloud.*
 import com.xingheyuzhuan.shiguangschedule.ui.today.*
-import kotlinx.coroutines.launch
+import com.xingheyuzhuan.shiguangschedule.agenda.DesktopAgendaScreen
+import com.xingheyuzhuan.shiguangschedule.agenda.DesktopOverviewActions
+import com.xingheyuzhuan.shiguangschedule.agenda.matchesOverview
 import org.koin.compose.viewmodel.koinViewModel
 import java.time.LocalDate
 import java.time.YearMonth
@@ -51,15 +53,26 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
 
 @Composable internal fun DayOverview(cloud: DesktopCloudSync, day: LocalDate,
     setDay: (LocalDate)->Unit, search: String, open: (String)->Unit, add: ()->Unit) {
+    DesktopAgendaScreen(cloud, {}, overview = DesktopOverviewActions(day, setDay, search, open, add))
+}
+
+@Composable internal fun DayOverviewContent(cloud: DesktopCloudSync, day: LocalDate,
+    setDay: (LocalDate)->Unit, search: String, open: (String)->Unit, add: ()->Unit,
+    agendaCard: @Composable (DesktopTodo) -> Unit) {
     val store by cloud.todos.snapshot.collectAsState()
     val courseVm: CalendarCoursesViewModel = koinViewModel()
-    val courses by remember(day) { courseVm.observeCourses(kotlinx.datetime.LocalDate.parse(day.toString())) }.collectAsState(emptyList())
+    val courses by key(courseVm, day) {
+        remember { courseVm.observeCourses(kotlinx.datetime.LocalDate.parse(day.toString())) }.collectAsState(emptyList())
+    }
     val gridStyle by courseVm.gridStyle.collectAsState()
     val coursesByKey = remember(courses) { courses.associateBy { "c-${it.course.id}" } }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(day) { if (cloud.todos.prepareCalendar(kotlinx.datetime.LocalDate.parse(day.toString()))) cloud.afterTodoEdit() }
     val active = remember(store) { store.visibleTodos() }
-    val rows = dayRows(day.toString(), active, courses).filter { it.title.contains(search,true) || it.detail.contains(search,true) }
+    val rows = remember(day, active, courses, search) {
+        dayRows(day.toString(), active, courses).filter {
+            it.todo?.matchesOverview(day.toString(), search) ?: (it.title.contains(search, true) || it.detail.contains(search, true))
+        }
+    }
     var expansion by rememberSaveable { mutableStateOf(0f) }
     val gridTravel = with(LocalDensity.current) { (overviewWeekHeight * 5).toPx() }
     val nestedScroll = remember(gridTravel) {
@@ -107,9 +120,7 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
                 if (course != null) {
                     CalendarCourseCard(course, gridStyle) { open(row.key) }
                 } else {
-                    DayItem(row, false, { open(row.key) }) { task ->
-                        scope.launch { cloud.exclusive { cloud.todos.complete(task.id, !task.completed); cloud.afterTodoEdit() } }
-                    }
+                    agendaCard(requireNotNull(row.todo))
                 }
             }
             if (rows.isEmpty()) item {

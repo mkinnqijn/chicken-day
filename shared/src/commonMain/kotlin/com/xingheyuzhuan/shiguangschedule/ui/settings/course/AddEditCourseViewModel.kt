@@ -11,6 +11,7 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepositor
 import com.xingheyuzhuan.shiguangschedule.data.repository.TimeScheduleRepository
 import com.xingheyuzhuan.shiguangschedule.navigation.AddEditCourseChannel
 import com.xingheyuzhuan.shiguangschedule.navigation.PresetCourseData
+import com.xingheyuzhuan.shiguangschedule.ui.schedule.courseDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -86,20 +88,23 @@ class AddEditCourseViewModel(
             val styleFlow = styleSettingsRepository.styleFlow
             val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
 
-            val timeSlotsFlow = appSettingsFlow.flatMapLatest { settings ->
+            // A grid tap can target a different timetable than today's (e.g. summer hours).
+            val presetWeek = initialPresetData?.presetWeeks?.singleOrNull()
+            val presetDay = initialPresetData?.day
+            val slotsAndConfig = appSettingsFlow.flatMapLatest { settings ->
                 val tid = settings.currentCourseTableId
-                timeScheduleRepository.observeEffectiveTimeSlots(tid, today)
-            }
-
-            val courseConfigFlow = appSettingsFlow.flatMapLatest { settings ->
-                val tid = settings.currentCourseTableId
-                appSettingsRepository.getCourseTableConfigFlow(tid)
+                appSettingsRepository.getCourseTableConfigFlow(tid).flatMapLatest { config ->
+                    val presetDate = if (presetWeek != null && presetDay != null) {
+                        config?.courseDate(presetWeek, presetDay)
+                    } else null
+                    timeScheduleRepository.observeEffectiveTimeSlots(tid, presetDate ?: today)
+                        .map { slots -> slots to config }
+                }
             }
 
             combine(
-                timeSlotsFlow,
+                slotsAndConfig,
                 appSettingsFlow,
-                courseConfigFlow,
                 styleFlow,
                 if (courseId != null) {
                     appSettingsFlow.flatMapLatest { settings ->
@@ -116,7 +121,7 @@ class AddEditCourseViewModel(
                 } else {
                     flowOf(emptyList())
                 }
-            ) { timeSlots, appSettings, courseConfig, currentStyle, relatedCourseWithWeeks ->
+            ) { (timeSlots, courseConfig), appSettings, currentStyle, relatedCourseWithWeeks ->
                 _uiState.update { currentState ->
                     val totalWeeks = courseConfig?.semesterTotalWeeks ?: 20
                     val currentColorMaps = currentStyle.courseColorMaps
@@ -287,11 +292,7 @@ class AddEditCourseViewModel(
             val tableId = state.currentCourseTableId.orEmpty()
             val currentSchemeDbIds = state.schemes.mapNotNull { it.dbId }.toSet()
 
-            (originalDbIds - currentSchemeDbIds).forEach { idToRemove ->
-                courseTableRepository.deleteCourse(createEmptyCourseForDelete(idToRemove, tableId))
-            }
-
-            state.schemes.forEach { scheme ->
+            val schemes = state.schemes.map { scheme ->
                 val course = Course(
                     id = scheme.dbId ?: Uuid.random().toString(),
                     courseTableId = tableId,
@@ -308,41 +309,40 @@ class AddEditCourseViewModel(
                     customEndTime = if (scheme.isCustomTime) scheme.customEndTime else null,
                     colorInt = scheme.colorIndex
                 )
-                courseTableRepository.upsertCourse(course, scheme.weeks.toList())
+                course to scheme.weeks.toList()
             }
-            _uiEvent.send(UiEvent.SaveSuccess)
+            editCourses(UiEvent.SaveSuccess) {
+                courseTableRepository.saveCourseSchemes((originalDbIds - currentSchemeDbIds).toList(), schemes)
+            }
         }
     }
 
-    fun onDelete() {
+    internal fun deletionPlan(): CourseDeletionPlan? = originalDbIds.takeIf { it.isNotEmpty() }?.let {
+        CourseDeletionPlan(initialName, courseId, it.toSet())
+    }
+
+    internal fun onDelete(plan: CourseDeletionPlan, scope: CourseDeletionScope) {
+        val ids = plan.idsFor(scope)
+        if (ids.isEmpty() || plan != deletionPlan()) return
         viewModelScope.launch {
-            val tableId = uiState.value.currentCourseTableId.orEmpty()
-            originalDbIds.forEach { id ->
-                courseTableRepository.deleteCourse(createEmptyCourseForDelete(id, tableId))
-            }
-            _uiEvent.send(UiEvent.DeleteSuccess)
+            editCourses(UiEvent.DeleteSuccess) { courseTableRepository.deleteCoursesByIds(ids) }
+        }
+    }
+
+    private suspend fun editCourses(success: UiEvent, action: suspend () -> Unit) {
+        try {
+            action()
+            _uiEvent.send(success)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            _uiEvent.send(UiEvent.WriteFailed(failure.message ?: failure.toString()))
         }
     }
 
     fun onCancel() {
         viewModelScope.launch { _uiEvent.send(UiEvent.Cancel) }
     }
-
-    private fun createEmptyCourseForDelete(id: String, tableId: String) = Course(
-        id = id,
-        courseTableId = tableId,
-        name = "",
-        teacher = "",
-        position = "",
-        remark = null,
-        day = 1,
-        startSection = null,
-        endSection = null,
-        isCustomTime = false,
-        customStartTime = null,
-        customEndTime = null,
-        colorInt = 0
-    )
 
     private fun schemeComparator() = compareBy<CourseScheme>(
         { it.day },
@@ -351,6 +351,7 @@ class AddEditCourseViewModel(
 }
 
 sealed interface UiEvent {
+    data class WriteFailed(val message: String) : UiEvent
     data object SaveSuccess : UiEvent
     data object DeleteSuccess : UiEvent
     data object Cancel : UiEvent

@@ -19,6 +19,7 @@ import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xingheyuzhuan.shiguangschedule.agenda.*
 import com.xingheyuzhuan.shiguangschedule.cloud.*
+import com.xingheyuzhuan.shiguangschedule.data.db.widget.WidgetCourse
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
 import com.xingheyuzhuan.shiguangschedule.data.model.*
 import com.xingheyuzhuan.shiguangschedule.data.repository.*
@@ -29,6 +30,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import org.koin.mp.KoinPlatform
+import org.koin.compose.viewmodel.koinViewModel
+import com.xingheyuzhuan.shiguangschedule.ui.settings.course.AddEditCourseViewModel
 import org.jetbrains.skia.Image
 import java.awt.Frame
 import java.awt.Dimension
@@ -86,25 +89,50 @@ fun runWindows(args: Array<String>) {
         com.sun.jna.platform.win32.Shell32.INSTANCE.SetCurrentProcessExplicitAppUserModelID(com.sun.jna.WString("ChickenDay.Desktop"))
         initKoin()
         val koin = KoinPlatform.getKoin()
-        val cloud = DesktopCloudSync(DesktopTodoStore(koin.get<AppStorage>().getDatabasePath("todo_database")))
-        koin.get<WidgetDataSynchronizer>().startSync()
+        val recovery = DesktopImportRecovery(dataRoot)
+        // A native import may contain a course-only import. Replay that inner journal first.
+        val cloud = if (recovery.recoverCourses { koin.recoverCourseImports() }) {
+            DesktopCloudSync(DesktopTodoStore(koin.get<AppStorage>().getDatabasePath("todo_database")), recovery)
+        } else null
+        if (recovery.available) koin.get<WidgetDataSynchronizer>().startSync()
         val commands = Channel<String>(Channel.UNLIMITED)
         instance.listen { commands.trySend(it) }
         val iconUrl = requireNotNull(WindowsPrefs::class.java.getResource("/chicken.png"))
         val logo = Image.makeFromEncoded(iconUrl.readBytes()).toComposeImageBitmap()
         application {
+            val warning by recovery.warning.collectAsState()
+            if (cloud == null || warning != null) {
+                // Never start the tray, widget, command handlers or mutating screens in safe mode.
+                Window(onCloseRequest = ::exitApplication, title = "鸡的一日 · 导入恢复",
+                    icon = BitmapPainter(logo), state = rememberWindowState(width = 640.dp, height = 520.dp)) {
+                    val frame = window
+                    LaunchedEffect(frame) {
+                        for (ignored in commands) {
+                            frame.extendedState = Frame.NORMAL
+                            frame.toFront()
+                        }
+                    }
+                    DesktopRecoveryNotice(checkNotNull(warning), dataRoot, ::exitApplication)
+                }
+                return@application
+            }
             DisposableEffect(cloud) {
                 val events = WindowsSyncEvents(cloud::setAwake, cloud::requestSync)
                 onDispose { events.close() }
             }
-            val appSettings by remember { koin.get<AppSettingsRepository>().getAppSettings() }.collectAsState(AppSettingsModel())
+            val loadedSettings by remember { koin.get<AppSettingsRepository>().getAppSettings() }.collectAsState(null)
+            val appSettings = loadedSettings ?: AppSettingsModel()
             val prefVersion by WindowsPrefs.changes.collectAsState()
             val scope = rememberCoroutineScope()
             val stack = remember { mutableStateListOf<Destination>(Destination.TodaySchedule) }
-            fun go(target: Destination) {
+            val courseExit = remember { DesktopCourseExit() }
+            fun navigate(target: Destination) {
                 if (target.isMainScreen) stack.clear()
                 if (stack.lastOrNull()!=target) stack.add(target)
             }
+            fun go(target: Destination) = courseExit.leave { navigate(target) }
+            fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+            fun backFromWindow() = courseExit.leave(::pop)
             var day by remember { mutableStateOf(LocalDate.now()) }
             var today by remember { mutableStateOf(LocalDate.now()) }
             var systemDark by remember { mutableStateOf(NativeWindow.systemDark()) }
@@ -119,32 +147,42 @@ fun runWindows(args: Array<String>) {
             var newDate by remember { mutableStateOf<String?>(null) }
             var taskId by remember { mutableStateOf<Long?>(null) }
             var searchRequested by remember { mutableStateOf(false) }
+            var pendingCompletion by remember { mutableStateOf<Long?>(null) }
             var file by remember { mutableStateOf<File?>(null) }
             var bring by remember { mutableIntStateOf(0) }
             var options by remember { mutableStateOf(false) }
             var mainWindow: Frame? by remember { mutableStateOf(null) }
-            val quit = { mainWindow?.let { NativeWindow.save(it,"main") }; exitApplication() }
             fun show() { visible = true; bring++ }
+            val quit: () -> Unit = {
+                if (courseExit.dirty()) show()
+                courseExit.leave { mainWindow?.let { NativeWindow.save(it,"main") }; exitApplication() }
+            }
             fun openRow(key: String, fromOverview: Boolean = false) {
                 val target = windowsRowDestination(key) ?: return
                 show()
-                if (target == Destination.TodaySchedule) {
-                    if (fromOverview && stack.last() == Destination.DayPlan) stack.add(target)
-                    else go(target)
-                    taskId = key.drop(2).toLong()
-                } else go(target)
+                courseExit.leave {
+                    if (target == Destination.TodaySchedule) {
+                        if (fromOverview && stack.last() == Destination.DayPlan) stack.add(target)
+                        else navigate(target)
+                        taskId = key.drop(2).toLong()
+                    } else navigate(target)
+                }
             }
             fun add(date: LocalDate) {
-                newDate = date.toString()
                 show()
-                go(Destination.TodaySchedule)
-                newTask = true
+                courseExit.leave {
+                    newDate = date.toString()
+                    navigate(Destination.TodaySchedule)
+                    newTask = true
+                }
             }
             fun addFromPage() = add(if (stack.last() == Destination.DayPlan) day else today)
             fun search() {
                 show()
-                go(Destination.TodaySchedule)
-                searchRequested = true
+                courseExit.leave {
+                    navigate(Destination.TodaySchedule)
+                    searchRequested = true
+                }
             }
             val dispatch: (String)->Unit = { value ->
                 when(value) {
@@ -162,7 +200,7 @@ fun runWindows(args: Array<String>) {
                             val id=fields[2]
                             when(fields[0]) {
                                 "open" -> if(fields[1]=="todo") openRow("t-$id") else openRow("c-"+id.removeSuffix("-"+id.takeLast(10)))
-                                "complete" -> if(fields[1]=="todo") id.toLongOrNull()?.let { scope.launch { cloud.exclusive { cloud.todos.complete(it,true); cloud.afterTodoEdit() } } }
+                                "complete" -> if(fields[1]=="todo") id.toLongOrNull()?.let { pendingCompletion = it; show() }
                                 "snooze" -> WindowsPrefs.put("snooze."+fields[1]+"/"+id,Instant.now().plusSeconds(600).epochSecond.toString())
                             }
                         }
@@ -192,13 +230,28 @@ fun runWindows(args: Array<String>) {
                 }
             }
             val snap by cloud.todos.snapshot.collectAsState()
-            val courses by remember(today) { koin.get<WidgetRepository>().getWidgetCoursesByDateRange(today.minusDays(1).toString(),today.plusDays(32).toString()) }.collectAsState(emptyList())
-            LaunchedEffect(today) { withContext(Dispatchers.IO) { cloud.todos.prepareCalendar(kotlinx.datetime.LocalDate.parse(today.toString())); koin.get<WidgetDataSynchronizer>().syncNow() } }
+            val courses by key(today) {
+                val date = today
+                remember(date) {
+                    flow<List<WidgetCourse>?> {
+                        cloud.todos.prepareCalendar(kotlinx.datetime.LocalDate.parse(date.toString()))
+                        koin.get<WidgetDataSynchronizer>().syncNow()
+                        emitAll(koin.get<WidgetRepository>().getWidgetCoursesByDateRange(
+                            date.minusDays(1).toString(), date.plusDays(32).toString()))
+                    }.retryWhen { cause, _ ->
+                        emit(null)
+                        Reminders.error.value = cause.message.orEmpty()
+                        delay(60_000)
+                        true
+                    }.flowOn(Dispatchers.IO)
+                }.collectAsState(null)
+            }
             val zone = java.time.ZoneId.systemDefault()
-            val reminders = remember(snap,courses,appSettings,prefVersion,today,zone) {
-                Reminders.wanted(snap.visibleTodos(),courses,appSettings,zone=zone)
+            val reminders = remember(snap, courses, loadedSettings, prefVersion, today, zone) {
+                Reminders.whenLoaded(snap, courses, loadedSettings, zone)
             }
             LaunchedEffect(reminders) {
+                if (reminders == null) return@LaunchedEffect
                 delay(650)
                 withContext(Dispatchers.IO) {
                     do {
@@ -213,7 +266,7 @@ fun runWindows(args: Array<String>) {
                 state=state,title="鸡的一日",icon=BitmapPainter(logo),visible=visible,onPreviewKeyEvent={ event ->
                     if (windowsWindowShortcut(event, ::addFromPage, ::search, ::go)) true
                     else if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && stack.size > 1) {
-                        stack.removeAt(stack.lastIndex)
+                        if (courseExit.awaitingConfirmation) courseExit.stay() else backFromWindow()
                         true
                     } else false
                 }) {
@@ -254,20 +307,38 @@ fun runWindows(args: Array<String>) {
                                 Column(Modifier.weight(1f)) {
                                     Row(Modifier.fillMaxWidth().background(scheme.surface).padding(horizontal=14.dp,vertical=5.dp),
                                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                        if(stack.size>1) TextButton({stack.removeAt(stack.lastIndex)}) { Text("‹ 返回") }
+                                        if(stack.size>1) TextButton(::backFromWindow) { Text("‹ 返回") }
                                         Text(windowsTabs[stack.first()] ?: "鸡的一日",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=19.sp)
                                         TextButton({search()}) { Text("搜索") }
                                         Button(::addFromPage) { Text("＋ 新增事项") }
                                     }
-                                    DesktopPage(dest, cloud, day, { day = it }, "", { openRow(it, fromOverview = true) },
-                                        ::addFromPage, ::go, { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-                                        newTask, newDate, { newTask = false }, taskId, { taskId = null },
-                                        if (searchRequested) 1L else 0L, { options = true }, { searchRequested = false })
+                                    CompositionLocalProvider(LocalDesktopCourseExit provides courseExit) {
+                                        DesktopPage(dest, cloud, day, { day = it }, "", { openRow(it, fromOverview = true) },
+                                            ::addFromPage, ::go, ::pop, // in-screen back already checks unsaved edits
+                                            newTask, newDate, { newTask = false }, taskId, { taskId = null },
+                                            if (searchRequested) 1L else 0L, { options = true }, { searchRequested = false })
+                                    }
+                                    DesktopCourseExitDialog(courseExit)
                                 }
                             }
                         }
                     }
                     if(options) DesktopOptions(cloud,{options=false},{Hotkeys.start { currentDispatch(it) }},{showWidget(true)})
+                    pendingCompletion?.let { id ->
+                        val item = cloud.todos.snapshot.collectAsState().value.visibleTodos().firstOrNull { it.id == id }
+                        if (item != null) androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { pendingCompletion = null },
+                            title = { androidx.compose.material3.Text("完成待办？") },
+                            text = { androidx.compose.material3.Text(item.title) },
+                            confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                                pendingCompletion = null
+                                scope.launch { cloud.exclusive { cloud.todos.complete(id, true); cloud.afterTodoEdit() } }
+                            }) { androidx.compose.material3.Text("确认") } },
+                            dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingCompletion = null }) {
+                                androidx.compose.material3.Text("取消")
+                            } }
+                        )
+                    }
                     file?.let { selected-> ImportPrompt(selected,cloud){file=null} }
                 }
             }
@@ -294,6 +365,15 @@ fun runWindows(args: Array<String>) {
         val child=remember { object : ViewModelStoreOwner { override val viewModelStore=ViewModelStore() } }
         DisposableEffect(child) { onDispose { child.viewModelStore.clear() } }
         CompositionLocalProvider(LocalViewModelStoreOwner provides child) {
+            val exit = LocalDesktopCourseExit.current
+            if (dest is Destination.AddEditCourse && exit != null) {
+                // Resolve against the same keyed owner as AddEditCourseScreen.
+                val editor = koinViewModel<AddEditCourseViewModel>()
+                DisposableEffect(exit, editor) {
+                    exit.dirty = editor::hasUnsavedChanges
+                    onDispose { exit.dirty = { false }; exit.stay() }
+                }
+            }
             ScreenContent(dest,go,back,root,{},agenda={
                 DesktopAgendaScreen(cloud,{},requestedTodoId=id,onRequestedTodoOpened=opened,addRequested=newTask,requestedDate=newDate,
                     onAddOpened=added,searchRequested=searchSignal, onSearchOpened=onSearchOpened)

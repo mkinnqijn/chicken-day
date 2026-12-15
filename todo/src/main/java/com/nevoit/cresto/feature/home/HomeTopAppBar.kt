@@ -120,6 +120,7 @@ fun BoxScope.HomeTopAppBar(
         remember { Animatable(if (isSelectionModeActive) 0f else targetBlurRadius) }
 
     LaunchedEffect(isSelectionModeActive) {
+        if (!isComposed && !isSelectionModeActive) return@LaunchedEffect
         if (isSelectionModeActive) {
             isComposed = true
             scope.launch { topBarAlphaAnimation.animateTo(1f, tween(300)) }
@@ -171,6 +172,7 @@ fun BoxScope.HomeTopAppBar(
     val cardBackground = AppColors.cardBackground
 
     LaunchedEffect(isSearchBoxOpen) {
+        if (!isSearchBoxComposed && !isSearchBoxOpen) return@LaunchedEffect
         if (isSearchBoxOpen) {
             isSearchBoxComposed = true
             hapticController.performHapticFeedback(HapticFeedbackType.ContextClick)

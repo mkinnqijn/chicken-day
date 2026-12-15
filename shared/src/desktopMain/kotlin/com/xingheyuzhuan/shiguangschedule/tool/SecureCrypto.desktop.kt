@@ -10,7 +10,7 @@ import java.util.Base64
 actual class SecureCrypto actual constructor() {
     private val session = dataRoot.resolve("session.dpapi")
     internal fun readCloudSession(): String? = if (Files.exists(session))
-        Crypt32Util.cryptUnprotectData(Files.readAllBytes(session)).decodeToString() else null
+        runCatching { Crypt32Util.cryptUnprotectData(Files.readAllBytes(session)).decodeToString() }.getOrNull() else null
     internal fun writeCloudSession(value: String?) {
         if (value == null) Files.deleteIfExists(session)
         else atomicWrite(session) { Files.write(it, Crypt32Util.cryptProtectData(value.encodeToByteArray())) }
@@ -18,6 +18,8 @@ actual class SecureCrypto actual constructor() {
     actual fun encrypt(data: String): CryptoResult? = runCatching {
         CryptoResult(Base64.getEncoder().encodeToString(Crypt32Util.cryptProtectData(data.encodeToByteArray())), "DPAPI")
     }.getOrNull()
+    actual fun discard(reference: CryptoResult) = Unit
+
     actual fun decrypt(encryptedData: String, ivString: String): String? = runCatching {
         require(ivString == "DPAPI")
         Crypt32Util.cryptUnprotectData(Base64.getDecoder().decode(encryptedData)).decodeToString()

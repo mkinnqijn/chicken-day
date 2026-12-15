@@ -81,7 +81,9 @@ fun OverdueWidgetCountMenuHost(content: @Composable ((Rect) -> Unit) -> Unit) {
     val backdrop = rememberLayerBackdrop { drawContent() }
 
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+        Box(Modifier.fillMaxSize().then(
+            if (menuState.isVisible || menuState.items.isNotEmpty()) Modifier.layerBackdrop(backdrop) else Modifier
+        )) {
             content { anchor ->
                 val items = (SettingsManager.WIDGET_OVERDUE_MIN_ITEMS..SettingsManager.WIDGET_OVERDUE_MAX_ITEMS).map { count ->
                     SelectiveMenuItemData(
@@ -99,7 +101,8 @@ fun OverdueWidgetCountMenuHost(content: @Composable ((Rect) -> Unit) -> Unit) {
         GlasenseMenu(
             menuState = menuState,
             backdrop = backdrop,
-            onDismiss = { menuState = menuState.copy(isVisible = false) }
+            onDismiss = { menuState = menuState.copy(isVisible = false) },
+            onHidden = { menuState = MenuState() }
         )
     }
 }

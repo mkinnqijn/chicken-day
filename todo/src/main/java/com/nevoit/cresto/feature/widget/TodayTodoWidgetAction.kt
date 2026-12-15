@@ -1,6 +1,7 @@
 package com.nevoit.cresto.feature.widget
 
 import android.content.Context
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.content.Intent
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
@@ -17,6 +18,7 @@ class ToggleWidgetTodoCompletionAction : ActionCallback {
         glanceId: GlanceId,
         parameters: ActionParameters
     ) {
+        if (context.isLibraryProtected()) return
         val todoId = parameters[WidgetTodoIdKey] ?: return
         val shouldComplete = parameters[WidgetTodoCompletedKey] ?: return
         val koin = GlobalContext.get()
@@ -61,7 +63,7 @@ class HideCompletedTodoFromWidgetAction : ActionCallback {
         val completionToken = parameters[WidgetTodoCompletionTokenKey] ?: return
         updateAppWidgetState(context, glanceId) { state ->
             state[WidgetHiddenCompletedKey] =
-                state[WidgetHiddenCompletedKey].orEmpty() + completionToken
+                recentWidgetHiddenTokens(state[WidgetHiddenCompletedKey].orEmpty() + completionToken)
         }
         TodayTodoWidget.update(context, glanceId)
     }

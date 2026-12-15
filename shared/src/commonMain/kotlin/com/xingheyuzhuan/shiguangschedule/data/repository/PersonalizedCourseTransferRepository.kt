@@ -1,6 +1,5 @@
 package com.xingheyuzhuan.shiguangschedule.data.repository
 
-import androidx.room3.withWriteTransaction
 import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
 import com.xingheyuzhuan.shiguangschedule.data.model.AppThemeMode
@@ -10,9 +9,6 @@ import com.xingheyuzhuan.shiguangschedule.data.model.PersonalizedCourseFile
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleGridStyleProto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -69,48 +65,26 @@ class PersonalizedCourseTransferRepository(
             val wallpaper = bundle.wallpaper?.let { encoded ->
                 requireNotNull(encoded.decodeBase64()).toByteArray().also(::requireWallpaper)
             }
-            val oldStyle = styleSettingsRepository.getStyleProto()
-            val oldAppearance = CourseAppearance.fromSettings(appSettingsRepository.getAppSettingsOnce())
             val newWallpaper = wallpaper?.let { appStorage.filesDir / "wallpaper_${Uuid.random()}.jpg" }
-            currentCoroutineContext().ensureActive()
-
-            // Finish the write or its rollback even if the user leaves the import screen.
-            withContext<Unit>(NonCancellable) {
-                var appStyleAttempted = false
-                var appAppearanceAttempted = false
-                try {
-                    if (newWallpaper != null) {
-                        files.write(newWallpaper, mustCreate = true) { write(requireNotNull(wallpaper)) }
-                    }
-                    database.withWriteTransaction<Unit> {
-                        require(database.courseTableDao().getCourseTableById(tableId) != null)
-                        courseConversionRepository.importCourseTable(tableId, table, bundle.showWeekends)
-                        appStyleAttempted = true
-                        styleSettingsRepository.applyCourseStyle(style.copy(background_image_path = newWallpaper?.toString().orEmpty()))
-                        appAppearanceAttempted = true
-                        appSettingsRepository.applyCourseAppearance(bundle.appearance)
-                    }
-                } catch (error: Exception) {
-                    if (appAppearanceAttempted) {
-                        runCatching { appSettingsRepository.applyCourseAppearance(oldAppearance) }
-                            .exceptionOrNull()?.let(error::addSuppressed)
-                    }
-                    val restoredStyle = runCatching {
-                        if (appStyleAttempted) styleSettingsRepository.applyCourseStyle(oldStyle)
-                    }
-                    restoredStyle.exceptionOrNull()?.let(error::addSuppressed)
-                    if (restoredStyle.isSuccess && newWallpaper != null) {
-                        runCatching { files.delete(newWallpaper) }
-                            .exceptionOrNull()?.let(error::addSuppressed)
-                    }
-                    throw error
-                }
-
-                oldStyle.background_image_path.orEmpty().takeIf(String::isNotBlank)?.toPath()?.let { path ->
-                    if (path.parent == appStorage.filesDir && path.name.startsWith("wallpaper_")) {
-                        runCatching { files.delete(path) }
+            CourseImportJournal(database, appSettingsRepository, styleSettingsRepository).write(
+                selection = false, style = true, personalized = true,
+                filesDir = appStorage.filesDir, newWallpaper = newWallpaper
+            ) {
+                require(database.courseTableDao().getCourseTableById(tableId) != null)
+                courseConversionRepository.importCourseTable(tableId, table, bundle.showWeekends)
+                if (newWallpaper != null) {
+                    val bytes = requireNotNull(wallpaper)
+                    // Okio's FileHandle isn't a Kotlin AutoCloseable on Native.
+                    val handle = files.openReadWrite(newWallpaper, mustCreate = true)
+                    try {
+                        handle.write(0, bytes, 0, bytes.size)
+                        handle.flush()
+                    } finally {
+                        handle.close()
                     }
                 }
+                styleSettingsRepository.applyCourseStyle(style.copy(background_image_path = newWallpaper?.toString().orEmpty()))
+                appSettingsRepository.applyCourseAppearance(bundle.appearance)
             }
         }
     }

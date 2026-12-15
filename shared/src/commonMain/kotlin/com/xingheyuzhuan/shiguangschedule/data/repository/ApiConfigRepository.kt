@@ -48,23 +48,10 @@ class ApiConfigRepository(
         val encryptedPassword = preferences[ApiKeys.WebDav.ENCRYPTED_PASSWORD]
         val ivString = preferences[ApiKeys.WebDav.CRYPTO_IV]
 
-        if (!baseUrl.isNullOrBlank() && !username.isNullOrBlank() &&
-            !encryptedPassword.isNullOrBlank() && !ivString.isNullOrBlank()
-        ) {
-            val decryptedPassword = secureCrypto.decrypt(encryptedPassword, ivString)
-
-            if (decryptedPassword != null) {
-                WebDavConfig(
-                    baseUrl = baseUrl,
-                    username = username,
-                    password = decryptedPassword,
-                    rootPath = rootPath
-                )
-            } else {
-                null
-            }
-        } else {
-            null
+        if (baseUrl.isNullOrBlank() || username.isNullOrBlank()) null else {
+            val password = if (encryptedPassword != null && ivString != null)
+                secureCrypto.decrypt(encryptedPassword, ivString) else null
+            WebDavConfig(baseUrl, username, password.orEmpty(), rootPath)
         }
     }
 
@@ -72,28 +59,45 @@ class ApiConfigRepository(
      * 保存或更新 WebDAV 配置
      */
     suspend fun saveWebDavConfig(config: WebDavConfig) {
-        val cryptoResult = secureCrypto.encrypt(config.password) ?: return
+        val cryptoResult = requireNotNull(secureCrypto.encrypt(config.password)) { "Password could not be stored" }
+        var previous: com.xingheyuzhuan.shiguangschedule.tool.CryptoResult? = null
 
-        dataStore.edit { preferences ->
-            preferences[ApiKeys.WebDav.BASE_URL] = config.baseUrl.trim()
-            preferences[ApiKeys.WebDav.USERNAME] = config.username.trim()
-            preferences[ApiKeys.WebDav.ROOT_PATH] = config.rootPath.trim()
-            preferences[ApiKeys.WebDav.ENCRYPTED_PASSWORD] = cryptoResult.encryptedData
-            preferences[ApiKeys.WebDav.CRYPTO_IV] = cryptoResult.iv
+        try {
+            dataStore.edit { preferences ->
+                previous = storedReference(preferences)
+                preferences[ApiKeys.WebDav.BASE_URL] = config.baseUrl.trim()
+                preferences[ApiKeys.WebDav.USERNAME] = config.username.trim()
+                preferences[ApiKeys.WebDav.ROOT_PATH] = config.rootPath.trim()
+                preferences[ApiKeys.WebDav.ENCRYPTED_PASSWORD] = cryptoResult.encryptedData
+                preferences[ApiKeys.WebDav.CRYPTO_IV] = cryptoResult.iv
+            }
+        } catch (failure: Exception) {
+            secureCrypto.discard(cryptoResult)
+            throw failure
         }
+        previous?.takeIf { it != cryptoResult }?.let(secureCrypto::discard)
     }
 
     /**
      * 清除 WebDAV 配置
      */
+    private fun storedReference(prefs: Preferences): com.xingheyuzhuan.shiguangschedule.tool.CryptoResult? {
+        val data = prefs[ApiKeys.WebDav.ENCRYPTED_PASSWORD] ?: return null
+        val iv = prefs[ApiKeys.WebDav.CRYPTO_IV] ?: return null
+        return com.xingheyuzhuan.shiguangschedule.tool.CryptoResult(data, iv)
+    }
+
     suspend fun clearWebDavConfig() {
+        var previous: com.xingheyuzhuan.shiguangschedule.tool.CryptoResult? = null
         dataStore.edit { preferences ->
+            previous = storedReference(preferences)
             preferences.remove(ApiKeys.WebDav.BASE_URL)
             preferences.remove(ApiKeys.WebDav.USERNAME)
             preferences.remove(ApiKeys.WebDav.ROOT_PATH)
             preferences.remove(ApiKeys.WebDav.ENCRYPTED_PASSWORD)
             preferences.remove(ApiKeys.WebDav.CRYPTO_IV)
         }
+        previous?.let(secureCrypto::discard)
     }
 
     /**
@@ -101,7 +105,7 @@ class ApiConfigRepository(
      */
     suspend fun createWebDavClient(explicitConfig: WebDavConfig? = null): WebDavClient? {
         val finalConfig = explicitConfig ?: webDavConfigFlow.firstOrNull()
-        return finalConfig?.let {
+        return finalConfig?.takeIf { it.password.isNotEmpty() }?.let {
             WebDavClient(config = it)
         }
     }

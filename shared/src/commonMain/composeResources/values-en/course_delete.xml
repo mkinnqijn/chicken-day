@@ -1,0 +1,5 @@
+<resources>
+    <string name="course_delete_opened_scheme_scope">Delete only the opened schedule (all its weeks)</string>
+    <string name="course_delete_same_name_scope">Delete all %1$d schedules for “%2$s” in this timetable</string>
+    <string name="course_delete_scope_warning">Deletion cannot be undone. Unsaved changes will be discarded.</string>
+</resources>

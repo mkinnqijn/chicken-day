@@ -13,6 +13,29 @@ import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 class IosTodoSyncTest {
+    @Test fun deletedSeriesIsDormantAndRestoringItRetainsEditsOnUndo() = runBlocking {
+        val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "ios-rule-recovery-${Uuid.random()}"
+        FileSystem.SYSTEM.createDirectories(dir)
+        try {
+            val store = IosTodoStore((dir / "agenda.sqlite").toString())
+            val day = LocalDate.parse("2026-12-15")
+            val weekly = AgendaRecurrence(AgendaFrequency.Weekly, day)
+            val id = store.save(null, IosTodoDraft("练习", day.toString(), rule = weekly))
+            store.deleteSeries(id)
+            assertTrue(!store.prepareCalendar(LocalDate.parse("2026-12-22")))
+            assertTrue(store.snapshot.value.visibleTodos().isEmpty())
+            store.restore(id)
+            assertEquals(weekly, store.snapshot.value.todos.single().rule)
+            store.complete(id, true)
+            val next = store.snapshot.value.todos.single { it.id != id }
+            store.setPinned(next.id, true)
+            store.complete(id, false)
+            assertTrue(store.snapshot.value.todos.single { it.id == next.id }.draft.pinned)
+        } finally {
+            FileSystem.SYSTEM.deleteRecursively(dir)
+        }
+    }
+
     @Test
     fun singleOccurrenceEditAndDisableLeaveTheSeriesIntactAcrossSync() = runBlocking {
         val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "chicken-occurrence-${Uuid.random()}"
@@ -135,6 +158,49 @@ class IosTodoSyncTest {
             source.refresh()
             assertEquals("2026-11-30", source.snapshot.value.todos.single().dueDate)
             assertTrue(source.snapshot.value.todos.single().completed)
+        } finally {
+            FileSystem.SYSTEM.deleteRecursively(dir)
+        }
+    }
+
+    @Test
+    fun undoOnlyRemovesAGeneratedOccurrenceWithUntouchedChildren() = runBlocking {
+        val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "chicken-child-undo-${Uuid.random()}"
+        FileSystem.SYSTEM.createDirectories(dir)
+        val store = IosTodoStore((dir / "agenda.sqlite").toString())
+        try {
+            val day = LocalDate.parse("2026-12-01")
+            val original = store.save(null, IosTodoDraft("读书", day.toString(),
+                rule = AgendaRecurrence(AgendaFrequency.Daily, day)), mapOf(null to listOf("第1章")))
+            store.complete(original, true)
+            val untouched = store.snapshot.value.todos.single { it.id != original }
+            store.completeChild(untouched.children.single().id, false) // Replaying the same value is not an edit.
+            store.complete(original, false)
+            assertEquals(original, store.snapshot.value.todos.single().id)
+
+            store.complete(original, true)
+            val next = store.snapshot.value.todos.single { it.id != original }
+            val child = next.children.single().id
+            store.completeChild(child, true)
+            store.complete(original, false)
+            store.complete(original, true)
+            val restored = store.snapshot.value.visibleTodos().single { !it.completed }
+            assertEquals(next.id, restored.id)
+            assertTrue(restored.children.single().completed)
+
+            store.completeChild(child, false)
+            store.complete(original, false)
+            assertEquals(next.id, store.snapshot.value.todos.single { it.id != original }.id)
+
+            // Simulate a checked child received from an older client without the edit marker.
+            store.complete(original, true)
+            store.transaction { sql ->
+                sql.execute("UPDATE todo_items SET occurrenceEditedAt=NULL WHERE id=?", listOf(next.id))
+                sql.execute("UPDATE sub_todo_items SET isCompleted=1 WHERE id=?", listOf(child))
+            }
+            store.complete(original, false)
+            val legacy = store.snapshot.value.todos.single { it.id == next.id }
+            assertTrue(legacy.children.single().completed)
         } finally {
             FileSystem.SYSTEM.deleteRecursively(dir)
         }

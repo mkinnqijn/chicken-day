@@ -148,7 +148,7 @@ internal fun AgendaSearch(query: String, onChange: (String) -> Unit, close: () -
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             cursorBrush = SolidColor(color.primary),
             decorationBox = { input ->
-                if (query.isEmpty()) Text("在全部待办事项中搜索", fontSize = 16.sp, color = color.onSurfaceVariant)
+                if (query.isEmpty()) Text("搜索当前列表", fontSize = 16.sp, color = color.onSurfaceVariant)
                 input()
             }
         )

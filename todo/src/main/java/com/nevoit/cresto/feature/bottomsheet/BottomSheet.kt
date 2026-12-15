@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import com.nevoit.cresto.util.rememberRequestTodoNotificationPermission
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -122,6 +123,7 @@ fun BottomSheet(
 
     val density = LocalDensity.current
     val context = LocalContext.current
+    val requestTodoNotifications = rememberRequestTodoNotificationPermission()
 
     val uiState by aiViewModel.uiState.collectAsState()
     val windowInfo = LocalWindowInfo.current
@@ -641,7 +643,10 @@ fun BottomSheet(
                             isGroupBottomSheetVisible = true
                         },
                         reminderConfig = reminderConfig,
-                        onReminderConfigChange = { reminderConfig = it },
+                        onReminderConfigChange = {
+                            reminderConfig = it
+                            if (it != null) requestTodoNotifications()
+                        },
                         reminderPersistent = reminderPersistent,
                         reminderStrong = reminderStrong,
                         onReminderPersistentChange = { reminderPersistent = it },
@@ -661,6 +666,7 @@ fun BottomSheet(
                         onRequestCustomReminder = { bounds ->
                             onRequestCustomReminder(bounds, isAllDayEnabled) { config ->
                                 reminderConfig = config.compatibleWithAllDay(isAllDayEnabled)
+                                if (reminderConfig != null) requestTodoNotifications()
                             }
                         },
                         navigateToBasic = {

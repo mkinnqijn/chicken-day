@@ -5,7 +5,6 @@ import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Update
-import androidx.room3.Transaction
 import androidx.room3.Delete
 import kotlinx.coroutines.flow.Flow
 
@@ -14,17 +13,23 @@ import kotlinx.coroutines.flow.Flow
  */
 @Dao
 interface CourseTableDao {
-    @Query("SELECT EXISTS(SELECT 1 FROM course_tables)")
-    suspend fun hasTables(): Boolean
+    @Query("SELECT COUNT(*) FROM course_tables")
+    suspend fun countTables(): Int
 
-    @Insert
-    suspend fun insertSeed(table: CourseTable, config: CourseTableConfig, times: TimeTable, slots: List<TimeSlot>)
+    @Query("""
+        DELETE FROM time_tables WHERE id = :id AND name IS NULL
+        AND NOT EXISTS (SELECT 1 FROM course_tables WHERE id = :id)
+        AND NOT EXISTS (SELECT 1 FROM course_time_bindings WHERE targetId = :id)
+        AND NOT EXISTS (SELECT 1 FROM time_table_combos WHERE baseTimeTableId = :id)
+        AND NOT EXISTS (SELECT 1 FROM time_table_combo_rules WHERE targetTimeTableId = :id)
+    """)
+    suspend fun deleteUnusedExclusiveTimeTable(id: String)
 
-    // A concurrent cloud pull must see either the full seed or none of it.
-    @Transaction
-    suspend fun seedIfEmpty(table: CourseTable, config: CourseTableConfig, times: TimeTable, slots: List<TimeSlot>) {
-        if (!hasTables()) insertSeed(table, config, times, slots)
-    }
+    @Query("SELECT id FROM course_tables")
+    suspend fun getTableIds(): List<String>
+
+    @Query("DELETE FROM course_tables")
+    suspend fun deleteAll()
 
     /**
      * 获取所有课表，并按创建时间倒序排列。

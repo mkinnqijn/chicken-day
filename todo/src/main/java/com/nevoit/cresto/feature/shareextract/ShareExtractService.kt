@@ -1,6 +1,7 @@
 package com.nevoit.cresto.feature.shareextract
 
 import android.app.Service
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.content.Intent
 import android.net.Uri
 import android.os.IBinder
@@ -29,6 +30,10 @@ class ShareExtractService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (isLibraryProtected()) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (!isExtracting.compareAndSet(false, true)) {
             ShareExtractNotifications.showProgress(this, ShareExtractPhase.Starting)
             stopSelf(startId)

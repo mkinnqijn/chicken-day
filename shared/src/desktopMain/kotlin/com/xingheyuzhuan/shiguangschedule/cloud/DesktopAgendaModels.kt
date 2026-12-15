@@ -7,7 +7,8 @@ import kotlinx.datetime.LocalDate
 
 internal data class DesktopAgendaSnapshot(
     val todos: List<DesktopTodo> = emptyList(),
-    val groups: List<DesktopAgendaGroup> = emptyList()
+    val groups: List<DesktopAgendaGroup> = emptyList(),
+    val loaded: Boolean = false
 ) {
     fun visibleTodos(): List<DesktopTodo> {
         val active = todos.filterNot(DesktopTodo::deleted)

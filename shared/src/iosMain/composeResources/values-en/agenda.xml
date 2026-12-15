@@ -174,4 +174,7 @@
     <string name="ios_agenda_ai_http_error">The model request failed (HTTP %1$d).</string>
     <string name="ios_agenda_ai_bad_response">The model returned an invalid to-do format. Try again.</string>
     <string name="ios_agenda_ai_no_results">The model did not find any usable to-dos.</string>
+    <string name="ios_agenda_quick_none">None</string>
+    <string name="ios_agenda_quick_next_week">Next week</string>
+    <string name="ios_agenda_quick_custom">Custom</string>
 </resources>

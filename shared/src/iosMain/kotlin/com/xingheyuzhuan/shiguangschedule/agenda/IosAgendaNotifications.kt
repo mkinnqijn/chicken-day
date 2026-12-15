@@ -3,6 +3,7 @@ package com.xingheyuzhuan.shiguangschedule.agenda
 import com.xingheyuzhuan.shiguangschedule.cloud.IosTodo
 import com.xingheyuzhuan.shiguangschedule.cloud.agendaDate
 import com.xingheyuzhuan.shiguangschedule.service.iosNotificationQueueLock
+import com.xingheyuzhuan.shiguangschedule.service.iosReminderSlots
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDateTime
@@ -38,7 +39,7 @@ internal class IosAgendaNotifications {
         }
         val zone = TimeZone.currentSystemDefault()
         val now = Clock.System.now()
-        val slots = (64 - (pending.size - previous.size)).coerceIn(0, 32)
+        val slots = iosReminderSlots(pending.size - previous.size)
         val eligible = rows.filter { !it.completed && !it.deleted && it.draft.reminder != null }
         val existingSnoozes = if (authorized) previous.filter { request ->
             request.identifier.endsWith("-snooze") && eligible.any { request.identifier == snoozeId(it.id) }

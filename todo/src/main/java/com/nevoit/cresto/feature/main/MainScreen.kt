@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -85,6 +86,8 @@ import com.nevoit.cresto.ui.components.glasense.MenuState
 import com.nevoit.cresto.ui.components.glasense.PopupDirection
 import com.nevoit.cresto.ui.components.packed.CustomReminderPopup
 import com.nevoit.cresto.ui.components.packed.DueDatePicker
+import com.nevoit.cresto.ui.components.packed.LocalTodoClock
+import com.nevoit.cresto.ui.components.packed.rememberTodoClock
 import com.nevoit.cresto.ui.components.packed.TimePicker
 import com.nevoit.cresto.ui.components.packed.TodoReminderConfig
 import com.nevoit.cresto.ui.modifier.pressIndentShaderEffect
@@ -224,10 +227,6 @@ fun MainScreen(
     }
 
     val bottomSheetState by viewModel.bottomSheetState.collectAsState()
-    val homeGroups by viewModel.homeGroups.collectAsState()
-    val homeGroupTodoCounts by viewModel.homeGroupTodoCounts.collectAsState()
-    val recentlyDeletedCount by viewModel.recentlyDeletedCount.collectAsState()
-    val selectedHomeGroupFilter by viewModel.homeGroupFilter.collectAsState()
 
     var isDatePickerVisible by remember { mutableStateOf(false) }
     var dateButtonBounds by remember { mutableStateOf(Rect.Zero) }
@@ -298,6 +297,7 @@ fun MainScreen(
     }
     LaunchedEffect(isSelectionModeActive) {
         onSelectionModeChanged(isSelectionModeActive)
+        if (!isComposed && !isSelectionModeActive) return@LaunchedEffect
         if (isSelectionModeActive) {
             isComposed = true
             scope.launch { bottomBarAlphaAnimation.animateTo(1f, tween(300)) }
@@ -325,6 +325,10 @@ fun MainScreen(
     val flagMenu = rememberFlagMenuItems(onFlagSelected = viewModel::flagSelectedItems)
     var flagButtonBounds by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
+    val pendingAiTodos = if (calendarContent == null) RecognitionEvents.pendingTodos.collectAsState().value else null
+    // Keep recording during the menu exit transition, then detach the full-screen layer.
+    val needsOverlay = menuState.isVisible || menuState.items.isNotEmpty() ||
+        dialogState.isVisible || pendingAiTodos != null
     val superBackdrop = rememberLayerBackdrop {
         drawRect(
             color = surfaceColor,
@@ -333,7 +337,7 @@ fun MainScreen(
         )
         drawContent()
     }
-    val glassModifier = if (liquidGlass) Modifier.glass(
+    val glassModifier = if (!isComposed) Modifier else if (liquidGlass) Modifier.glass(
         backdrop = backdrop,
         shape = Capsule(),
         onDrawSurface = { drawRect(color = floatingBarColor) }
@@ -368,21 +372,23 @@ fun MainScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(superBackdrop)
+                .then(if (needsOverlay) Modifier.layerBackdrop(superBackdrop) else Modifier)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .layerBackdrop(backdrop)
+                    .then(if (isComposed) Modifier.layerBackdrop(backdrop) else Modifier)
             ) {
-                if (calendarContent != null) {
-                    calendarContent(viewModel)
-                } else {
-                    HomeScreen(
-                        showMenu = showMenu,
-                        viewModel = viewModel,
-                        onOpenGroupBottomSheet = { isGroupBottomSheetVisible = true }
-                    )
+                CompositionLocalProvider(LocalTodoClock provides rememberTodoClock()) {
+                    if (calendarContent != null) {
+                        calendarContent(viewModel)
+                    } else {
+                        HomeScreen(
+                            showMenu = showMenu,
+                            viewModel = viewModel,
+                            onOpenGroupBottomSheet = { isGroupBottomSheetVisible = true }
+                        )
+                    }
                 }
             }
 
@@ -614,6 +620,10 @@ fun MainScreen(
             }
 
             if (isGroupBottomSheetVisible) {
+                val selectedHomeGroupFilter by viewModel.homeGroupFilter.collectAsState()
+                val recentlyDeletedCount by viewModel.recentlyDeletedCount.collectAsState()
+                val homeGroupTodoCounts by viewModel.homeGroupTodoCounts.collectAsState()
+                val homeGroups by viewModel.homeGroups.collectAsState()
                 GroupBottomSheet(
                     groups = homeGroups,
                     groupTodoCounts = homeGroupTodoCounts,
@@ -673,17 +683,17 @@ fun MainScreen(
         GlasenseMenu(
             menuState = menuState,
             backdrop = superBackdrop,
-            onDismiss = dismissMenu
+            onDismiss = dismissMenu,
+            onHidden = { menuState = MenuState() }
         )
 
-        GlasenseDialog(
+        if (dialogState.isVisible) GlasenseDialog(
             dialogState = dialogState,
             backdrop = superBackdrop,
             onDismiss = { dismissDialog() }
         )
 
         if (calendarContent == null) {
-            val pendingAiTodos by RecognitionEvents.pendingTodos.collectAsState()
             pendingAiTodos?.let { pendingTodos ->
                 AiTodoReviewContainer(
                     backdrop = superBackdrop,

@@ -13,10 +13,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-import kotlinx.datetime.until
 import org.jetbrains.compose.resources.StringResource
 import org.koin.core.annotation.KoinViewModel
 import shiguangschedule.shared.generated.resources.Res
@@ -55,6 +53,7 @@ data class QuickDeleteUiState(
     // 预览数据
     val affectedCourses: List<AffectedCourseItem> = emptyList(),
     val semesterStartDate: LocalDate? = null,
+    val firstDayOfWeek: Int = 1,
     val isLoading: Boolean = false,
     val errorMessage: UiTextRes? = null,
     val successMessage: UiTextRes? = null
@@ -90,6 +89,7 @@ class QuickDeleteViewModel(
                 _uiState.update { it.copy(
                     allCourseTables = allTables,
                     selectedCourseTable = selectedTable,
+                    firstDayOfWeek = courseConfig?.firstDayOfWeek ?: 1,
                     semesterStartDate = semesterStartDate
                 ) }
             } catch (_: Exception) {
@@ -173,10 +173,9 @@ class QuickDeleteViewModel(
                 state.endDate?.let { end ->
                     var curr: LocalDate = start
                     while (curr <= end) {
-                        val daysBetween = semesterStart.until(curr, DateTimeUnit.DAY)
-                        val w = (daysBetween / 7).toInt() + 1
+                        val w = appSettingsRepository.quickActionWeek(curr, semesterStart, state.firstDayOfWeek)
                         val d = curr.dayOfWeek.ordinal + 1
-                        queryPairs.add(w to d)
+                        if (w != null) queryPairs.add(w to d)
                         curr = curr.plus(DatePeriod(days = 1))
                     }
                 }

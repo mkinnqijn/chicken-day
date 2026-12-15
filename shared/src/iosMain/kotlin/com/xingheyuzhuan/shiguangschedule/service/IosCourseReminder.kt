@@ -28,7 +28,7 @@ internal fun takePendingCourseReminders(
     reminders: List<IosCourseReminder>,
     otherPendingCount: Int
 ): List<IosCourseReminder> {
-    val available = (64 - otherPendingCount.coerceAtLeast(0)).coerceAtLeast(0)
+    val available = iosReminderSlots(otherPendingCount)
     return reminders.sortedWith(
         compareBy<IosCourseReminder> { it.fireAt }.thenBy { it.course.id }
     ).take(available)

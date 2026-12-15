@@ -18,8 +18,8 @@ import shiguangschedule.shared.generated.resources.Res
 import shiguangschedule.shared.generated.resources.course_teacher_prefix
 import kotlin.time.Clock
 import kotlin.time.Instant
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 
 /**
  * 课表数据转换与 ICS 日历生成工具类（基于 Kotlin Multiplatform）
@@ -111,7 +111,8 @@ object IcsExportTool {
         semesterTotalWeeks: Int,
         firstDayOfWeekInt: Int,
         alarmMinutes: Int? = null,
-        skippedDates: Set<String>? = null
+        skippedDates: Set<String>? = null,
+        timeZone: TimeZone = TimeZone.currentSystemDefault()
     ): String {
         val ics = StringBuilder()
 
@@ -121,14 +122,6 @@ object IcsExportTool {
         ics.append("PRODID:-//ShiGuangSchedule//ZH\r\n")
         ics.append("CALSCALE:GREGORIAN\r\n")
         ics.append("METHOD:PUBLISH\r\n")
-        ics.append("BEGIN:VTIMEZONE\r\n")
-        ics.append("TZID:Asia/Shanghai\r\n")
-        ics.append("BEGIN:STANDARD\r\n")
-        ics.append("DTSTART:19700101T000000Z\r\n")
-        ics.append("TZOFFSETFROM:+0800\r\n")
-        ics.append("TZOFFSETTO:+0800\r\n")
-        ics.append("END:STANDARD\r\n")
-        ics.append("END:VTIMEZONE\r\n")
 
         val dtStampStr = formatDateTimeUtc(Clock.System.now())
 
@@ -136,10 +129,10 @@ object IcsExportTool {
             courses, getTimeSlotsForDate, semesterStartDate, semesterTotalWeeks, firstDayOfWeekInt, skippedDates
         ) { course, start, end, _ ->
             ics.append("BEGIN:VEVENT\r\n")
-            ics.append("UID:${generateUid()}@shiguangschedule.com\r\n")
+            ics.append("UID:${escapeText(course.id)}-${start.date}@shiguangschedule.com\r\n")
             ics.append("DTSTAMP:$dtStampStr\r\n")
-            ics.append("DTSTART;TZID=Asia/Shanghai:${formatDateTimeLocal(start)}\r\n")
-            ics.append("DTEND;TZID=Asia/Shanghai:${formatDateTimeLocal(end)}\r\n")
+            ics.append("DTSTART:${formatDateTimeUtc(start.toInstant(timeZone))}\r\n")
+            ics.append("DTEND:${formatDateTimeUtc(end.toInstant(timeZone))}\r\n")
             ics.append("SUMMARY:${escapeText(course.name)}\r\n")
 
             if (course.position.isNotBlank()) {
@@ -165,33 +158,8 @@ object IcsExportTool {
         return ics.toString()
     }
 
-    /**
-     * 格式化本地时间为 ICS 标准字符串格式（YYYYMMDD'T'HHMMSS）
-     */
-    private fun formatDateTimeLocal(dateTime: LocalDateTime): String {
-        val y = dateTime.year.toString().padStart(4, '0')
-        val m = dateTime.month.number.toString().padStart(2, '0')
-        val d = dateTime.day.toString().padStart(2, '0')
-        val h = dateTime.hour.toString().padStart(2, '0')
-        val min = dateTime.minute.toString().padStart(2, '0')
-        val s = dateTime.second.toString().padStart(2, '0')
-        return "${y}${m}${d}T${h}${min}${s}"
-    }
-
-    /**
-     * 格式化 UTC 时间戳为 ICS 标准格式
-     */
-    private fun formatDateTimeUtc(instant: Instant): String {
-        return instant.toString().replace("-", "").replace(":", "").substringBefore(".") + "Z"
-    }
-
-    /**
-     * 生成唯一的事件标识符 UUID 串（基于 Kotlin 标准库 Uuid API）
-     */
-    @OptIn(ExperimentalUuidApi::class)
-    private fun generateUid(): String {
-        return Uuid.random().toString()
-    }
+    private fun formatDateTimeUtc(instant: Instant): String =
+        instant.toString().removeSuffix("Z").substringBefore(".").replace("-", "").replace(":", "") + "Z"
 
     /**
      * 转义 ICS 格式中的特殊字符

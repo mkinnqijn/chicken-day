@@ -6,7 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -37,9 +36,8 @@ actual fun PlatformGeneralSettingsSection(
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
-        if (!isGranted) {
-            ToastManager.show(permissionDeniedMessage)
-        }
+        if (isGranted) viewModel.updateReminderEnabled(true)
+        else ToastManager.show(permissionDeniedMessage)
     }
 
     // 监听生命周期：每次页面重新回到前台
@@ -54,13 +52,6 @@ actual fun PlatformGeneralSettingsSection(
 
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
-    // 页面首次挂载时在 Android 13+ 平台上按需发起通知权限申请
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission(context)) {
-            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
@@ -79,7 +70,12 @@ actual fun PlatformGeneralSettingsSection(
         uiState = uiState,
         currentModeText = currentModeText,
         onReminderToggle = { isEnabled ->
-            viewModel.updateReminderEnabled(isEnabled)
+            when {
+                !isEnabled -> viewModel.updateReminderEnabled(false)
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission(context) ->
+                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else -> viewModel.updateReminderEnabled(true)
+            }
         },
         onCompatWearableToggle = { isEnabled ->
             viewModel.updateCompatWearableSync(isEnabled)

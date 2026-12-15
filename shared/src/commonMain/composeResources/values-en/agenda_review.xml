@@ -1,0 +1,9 @@
+<resources>
+    <string name="agenda_review_title">Review extracted to-dos</string>
+    <string name="agenda_review_completion">Completion of item %1$d</string>
+    <string name="agenda_review_remove">Remove</string>
+    <string name="agenda_review_add_all">Add all (%1$d)</string>
+    <string name="agenda_review_close">Close</string>
+    <string name="agenda_review_refresh_failed">Saved, but could not refresh the list.</string>
+    <string name="agenda_review_save_failed">Unable to save. Review the retained candidates and try again.</string>
+</resources>

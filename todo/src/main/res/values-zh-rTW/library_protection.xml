@@ -1,0 +1,6 @@
+<resources>
+    <string name="library_protected">已保護本機資料</string>
+    <string name="library_incompatible">本機日程資料庫為 v%1$d，本版支援 v%2$d 至 v%3$d。已暫停同步，請直接安裝相容版本，請勿解除安裝或清除應用程式資料。</string>
+    <string name="library_cannot_open">無法讀取或升級日程資料庫，已暫停同步。請檢查剩餘空間並重新啟動應用程式，請勿解除安裝或清除資料。</string>
+    <string name="library_incomplete_restore">上次課表匯入尚未復原，已暫停同步。請檢查剩餘空間並重新啟動應用程式，請勿解除安裝或清除資料。</string>
+</resources>

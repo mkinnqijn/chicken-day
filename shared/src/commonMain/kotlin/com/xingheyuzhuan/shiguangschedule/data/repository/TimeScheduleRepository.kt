@@ -15,7 +15,10 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeTableDao
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -40,28 +43,51 @@ class TimeScheduleRepository(
     /**
      * 实时观察指定课表在特定日期的生效节次列表
      */
-    @OptIn(ExperimentalCoroutinesApi::class)
     fun observeEffectiveTimeSlots(
         courseTableId: String,
         targetDate: LocalDate = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-    ): Flow<List<TimeSlot>> {
-        val exclusiveSlotsFlow = timeSlotDao.getTimeSlotsByTimeTableId(courseTableId)
+    ): Flow<List<TimeSlot>> = observeEffectiveTimeSlotsForDates(courseTableId, setOf(targetDate))
+        .map { it.getValue(targetDate) }
 
-        return courseTimeBindingDao.observeBindingByCourseTableId(courseTableId).flatMapLatest { binding ->
-            if (binding == null) {
-                exclusiveSlotsFlow
-            } else {
-                when (binding.targetType) {
-                    TargetType.SINGLE -> timeSlotDao.getTimeSlotsByTimeTableId(binding.targetId)
-                    TargetType.COMBO -> observeComboEffectiveTimeSlots(
-                        comboId = binding.targetId,
-                        targetDate = targetDate,
-                        exclusiveSlotsFlow = exclusiveSlotsFlow
-                    )
+    /** Select rules by calendar day, but subscribe once per window, not once per day. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal fun observeEffectiveTimeSlotsForDates(
+        courseTableId: String,
+        dates: Set<LocalDate>
+    ): Flow<Map<LocalDate, List<TimeSlot>>> =
+        courseTimeBindingDao.observeBindingByCourseTableId(courseTableId)
+            .distinctUntilChanged()
+            .flatMapLatest { binding ->
+                if (binding == null || binding.targetType == TargetType.SINGLE) {
+                    val target = binding?.targetId ?: courseTableId
+                    if (target == courseTableId) flowOf(TimeSlotSelection(courseTableId))
+                    else timeTableDao.observeTimeTableById(target).map {
+                        TimeSlotSelection(it?.id ?: courseTableId)
+                    }
+                } else {
+                    combine(
+                        timeTableComboDao.getComboByIdFlow(binding.targetId),
+                        timeTableComboDao.getRulesByComboId(binding.targetId)
+                    ) { combo, rules -> combo to rules }.flatMapLatest { (combo, rules) ->
+                        val base = combo?.baseTimeTableId
+                        when {
+                            combo == null -> flowOf(TimeSlotSelection(courseTableId))
+                            base == null || base == courseTableId ->
+                                flowOf(TimeSlotSelection.forDates(courseTableId, rules, dates))
+                            else -> timeTableDao.observeTimeTableById(base).map {
+                                TimeSlotSelection.forDates(it?.id ?: courseTableId, rules, dates)
+                            }
+                        }
+                    }
                 }
             }
-        }
-    }
+            .distinctUntilChanged()
+            .flatMapLatest { selection ->
+                timeSlotDao.observeTimeSlotsByTableIds(selection.tableIds).map { slots ->
+                    selection.resolve(dates, slots)
+                }
+            }
+            .distinctUntilChanged()
 
     /**
      * 单次获取指定课表在特定日期的生效节次列表
@@ -74,13 +100,18 @@ class TimeScheduleRepository(
             ?: return timeSlotDao.getTimeSlotsOnceByTimeTableId(tableId)
 
         if (binding.targetType == TargetType.SINGLE) {
-            return timeSlotDao.getTimeSlotsOnceByTimeTableId(binding.targetId)
+            val target = if (binding.targetId == tableId || timeTableDao.getTimeTableById(binding.targetId) != null)
+                binding.targetId else tableId
+            return timeSlotDao.getTimeSlotsOnceByTimeTableId(target)
         }
 
         val combo = timeTableComboDao.getComboById(binding.targetId)
+            ?: return timeSlotDao.getTimeSlotsOnceByTimeTableId(tableId)
         val rules = timeTableComboDao.getRuleListByComboId(binding.targetId)
 
-        val comboBaseTableId = combo?.baseTimeTableId ?: tableId
+        val comboBaseTableId = combo.baseTimeTableId?.takeIf {
+            it == tableId || timeTableDao.getTimeTableById(it) != null
+        } ?: tableId
         val comboBaseSlots = timeSlotDao.getTimeSlotsOnceByTimeTableId(comboBaseTableId)
 
         val matchedTargetId = matchComboTargetTableId(rules, date)
@@ -101,84 +132,6 @@ class TimeScheduleRepository(
             "course_time_bindings", "time_tables", "time_slots", "time_table_combos", "time_table_combo_rules"
         )
 
-    /**
-     * 观察组合作息计算后的生效节次数据
-     */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private fun observeComboEffectiveTimeSlots(
-        comboId: String,
-        targetDate: LocalDate,
-        exclusiveSlotsFlow: Flow<List<TimeSlot>>
-    ): Flow<List<TimeSlot>> {
-        return combine(
-            timeTableComboDao.getComboByIdFlow(comboId),
-            timeTableComboDao.getRulesByComboId(comboId)
-        ) { combo, rules ->
-            val matchedTargetId = matchComboTargetTableId(rules, targetDate)
-            Triple(combo?.baseTimeTableId, matchedTargetId, combo)
-        }.flatMapLatest { (baseTableId, matchedTargetId, _) ->
-            val comboBaseSlotsFlow = if (baseTableId != null) {
-                timeSlotDao.getTimeSlotsByTimeTableId(baseTableId)
-            } else {
-                exclusiveSlotsFlow
-            }
-
-            when {
-                matchedTargetId == null || matchedTargetId == baseTableId -> comboBaseSlotsFlow
-                else -> combine(
-                    comboBaseSlotsFlow,
-                    timeSlotDao.getTimeSlotsByTimeTableId(matchedTargetId)
-                ) { comboBaseSlots, targetSlots ->
-                    alignTimeSlots(
-                        baseSlots = comboBaseSlots,
-                        targetSlots = targetSlots,
-                        targetTableId = matchedTargetId
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * 节次对齐算法：以 baseSlots 结构为基准骨架，将 targetSlots 的时间配置对齐过去
-     */
-    private fun alignTimeSlots(
-        baseSlots: List<TimeSlot>,
-        targetSlots: List<TimeSlot>,
-        targetTableId: String
-    ): List<TimeSlot> {
-        if (baseSlots.isEmpty()) return targetSlots
-        if (targetSlots.isEmpty()) return baseSlots
-
-        val targetMap = targetSlots.associateBy { it.number }
-
-        return baseSlots.map { baseSlot ->
-            val targetSlot = targetMap[baseSlot.number]
-            if (targetSlot != null) {
-                baseSlot.copy(
-                    startTime = targetSlot.startTime,
-                    endTime = targetSlot.endTime,
-                    alias = targetSlot.alias,
-                    timeTableId = targetTableId
-                )
-            } else {
-                baseSlot
-            }
-        }
-    }
-
-    /**
-     * 匹配日期对应的组合作息规则
-     */
-    private fun matchComboTargetTableId(
-        rules: List<TimeTableComboRule>,
-        targetDate: LocalDate
-    ): String? {
-        if (rules.isEmpty()) return null
-        val currentDateStr = targetDate.toString()
-        return rules.firstOrNull { currentDateStr in it.startDate..it.endDate }?.targetTimeTableId
-    }
-
     // 基础作息与节次 CRUD
 
     fun getTimeTableById(timeTableId: String): Flow<TimeTable?> {
@@ -196,12 +149,14 @@ class TimeScheduleRepository(
      * 保存专属作息及其关联的节次列表
      */
     suspend fun saveExclusiveTimeTable(timeTable: TimeTable, timeSlots: List<TimeSlot>) {
-        database.withWriteTransaction {
-            timeTableDao.insertOrUpdate(timeTable)
-            timeSlotDao.deleteTimeSlotsGreaterThan(timeTable.id, timeSlots.size)
-            if (timeSlots.isNotEmpty()) {
-                timeSlotDao.insertAll(timeSlots)
-            }
+        database.withWriteTransaction { writeExclusiveTimeTable(timeTable, timeSlots) }
+    }
+
+    internal suspend fun writeExclusiveTimeTable(timeTable: TimeTable, timeSlots: List<TimeSlot>) {
+        timeTableDao.insertOrUpdate(timeTable)
+        timeSlotDao.deleteTimeSlotsGreaterThan(timeTable.id, timeSlots.size)
+        if (timeSlots.isNotEmpty()) {
+            timeSlotDao.insertAll(timeSlots)
         }
     }
 
