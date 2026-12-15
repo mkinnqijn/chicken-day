@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +76,7 @@ import com.nevoit.glasense.core.component.Text
 import com.nevoit.glasense.core.modifier.cachedClip
 import com.nevoit.glasense.theme.GlasenseTheme
 import com.nevoit.glasense.theme.tokens.Springs
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -90,8 +92,8 @@ private data class ReviewTodoItem(
 fun AiTodoReviewContainer(
     backdrop: Backdrop,
     pendingTodos: PendingAiTodos,
-    onDismiss: () -> Unit,
-    onInsert: (List<EventItem>) -> Unit
+    onDismiss: suspend () -> Boolean,
+    onInsert: suspend (List<EventItem>) -> Boolean
 ) {
     val reviewItems = remember(pendingTodos) {
         mutableStateListOf<ReviewTodoItem>().apply {
@@ -115,6 +117,8 @@ fun AiTodoReviewContainer(
             .calculateBottomPadding()
 
     var isReady by remember { mutableStateOf(false) }
+    var isFinishing by remember { mutableStateOf(false) }
+    var showAgain by remember { mutableIntStateOf(0) }
 
     val liteMode = LocalThemeSettings.current.liteMode
 
@@ -125,7 +129,7 @@ fun AiTodoReviewContainer(
     val scrimAlpha = remember { Animatable(0f) }
     val buttonScale = remember { Animatable(1.4f) }
 
-    LaunchedEffect(isReady) {
+    LaunchedEffect(isReady, showAgain) {
         if (isReady) {
             launch {
                 blurRadius.animateTo(
@@ -168,71 +172,22 @@ fun AiTodoReviewContainer(
     val scope = rememberCoroutineScope()
 
     BackHandler { }
-    fun dismiss() {
+    fun finish(action: suspend () -> Boolean) {
+        if (isFinishing) return
+        isFinishing = true
         scope.launch {
-            blurRadius.animateTo(
-                targetValue = 0f,
-                animationSpec = Springs.smooth(300, 0.0, 0.0001f)
-            )
-            onDismiss()
-        }
-        scope.launch {
-            scale.animateTo(
-                targetValue = 1.4f,
-                animationSpec = tween(200, 0, EaseInQuad)
-            )
-        }
-        scope.launch {
-            buttonScale.animateTo(
-                targetValue = 1.4f,
-                animationSpec = tween(200, 0, EaseInQuad)
-            )
-        }
-        scope.launch {
-            alpha.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(200)
-            )
-        }
-        scope.launch {
-            scrimAlpha.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(300)
-            )
-        }
-    }
-
-    fun insert() {
-        scope.launch {
-            blurRadius.animateTo(
-                targetValue = 0f,
-                animationSpec = Springs.smooth(300, 0.0, 0.0001f)
-            )
-            onInsert(reviewItems.map { it.eventItem })
-        }
-        scope.launch {
-            scale.animateTo(
-                targetValue = 1.4f,
-                animationSpec = tween(200, 0, EaseInQuad)
-            )
-        }
-        scope.launch {
-            buttonScale.animateTo(
-                targetValue = 1.4f,
-                animationSpec = tween(200, 0, EaseInQuad)
-            )
-        }
-        scope.launch {
-            alpha.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(200)
-            )
-        }
-        scope.launch {
-            scrimAlpha.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(300)
-            )
+            coroutineScope {
+                launch { blurRadius.animateTo(0f, Springs.smooth(300, 0.0, 0.0001f)) }
+                launch { scale.animateTo(1.4f, tween(200, 0, EaseInQuad)) }
+                launch { buttonScale.animateTo(1.4f, tween(200, 0, EaseInQuad)) }
+                launch { alpha.animateTo(0f, tween(200)) }
+                launch { scrimAlpha.animateTo(0f, tween(300)) }
+            }
+            if (!action()) {
+                // A failed save keeps the user's edited candidate list available for retry.
+                isFinishing = false
+                showAgain++
+            }
         }
     }
     Box(
@@ -363,22 +318,22 @@ fun AiTodoReviewContainer(
                                 isDueTodayMarkerEnabled = isDueTodayMarkerEnabled,
                                 isOverdueMarkerEnabled = isOverdueMarkerEnabled,
                                 onCheckedChange = { isCompleted ->
-                                    val itemIndex =
-                                        reviewItems.indexOfFirst { it.id == reviewItem.id }
-                                    if (itemIndex >= 0) {
-                                        reviewItems[itemIndex] =
-                                            reviewItems[itemIndex].copy(
-                                                eventItem = reviewItems[itemIndex].eventItem.copy(
-                                                    isCompleted = isCompleted
+                                    if (!isFinishing) {
+                                        val itemIndex = reviewItems.indexOfFirst { it.id == reviewItem.id }
+                                        if (itemIndex >= 0) {
+                                            reviewItems[itemIndex] =
+                                                reviewItems[itemIndex].copy(
+                                                    eventItem = reviewItems[itemIndex].eventItem.copy(
+                                                        isCompleted = isCompleted
+                                                    )
                                                 )
-                                            )
+                                        }
                                     }
                                 },
                                 onDelete = {
-                                    val itemIndex =
-                                        reviewItems.indexOfFirst { it.id == reviewItem.id }
-                                    if (itemIndex >= 0) {
-                                        reviewItems.removeAt(itemIndex)
+                                    if (!isFinishing) {
+                                        val itemIndex = reviewItems.indexOfFirst { it.id == reviewItem.id }
+                                        if (itemIndex >= 0) reviewItems.removeAt(itemIndex)
                                     }
                                 },
                                 modifier = Modifier
@@ -405,9 +360,9 @@ fun AiTodoReviewContainer(
                 .align(Alignment.TopCenter)
         ) {
             GlasenseButton(
-                enabled = true,
+                enabled = !isFinishing,
                 shape = CircleShape,
-                onClick = { dismiss() },
+                onClick = { finish(onDismiss) },
                 modifier = Modifier.size(48.dp),
                 colors = AppButtonColors.action().copy(
                     containerColor = Color.White.copy(alpha = 0.1f),
@@ -421,9 +376,12 @@ fun AiTodoReviewContainer(
                 )
             }
             GlasenseButton(
-                enabled = true,
+                enabled = !isFinishing,
                 shape = CircleShape,
-                onClick = { insert() },
+                onClick = {
+                    val reviewed = reviewItems.map { it.eventItem }
+                    finish { onInsert(reviewed) }
+                },
                 modifier = Modifier
                     .size(48.dp)
                     .align(Alignment.CenterEnd),

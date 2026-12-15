@@ -8,14 +8,22 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.awt.Desktop
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 internal data class DesktopCalendarExport(val file: java.nio.file.Path, val count: Int, val opened: Boolean)
 
 internal class DesktopAgendaCalendarExporter(
     private val directory: java.nio.file.Path = dataRoot,
+    private val automaticEnabled: () -> Boolean = { WindowsPrefs.getBoolean("calendar.auto", false) },
     private val openFile: (java.nio.file.Path) -> Unit = { Desktop.getDesktop().open(it.toFile()) }
 ) {
-    val automatic get() = WindowsPrefs.getBoolean("calendar.auto", false)
+    val automatic get() = automaticEnabled()
     fun setAutomatic(enabled: Boolean) { WindowsPrefs.putBoolean("calendar.auto", enabled) }
     fun refresh(rows: List<DesktopTodo>) { if (automatic) write(rows, "日程.ics") }
     fun send(rows: List<DesktopTodo>): DesktopCalendarExport? {
@@ -64,5 +72,27 @@ internal class DesktopAgendaCalendarExporter(
         }
         lines += "END:VCALENDAR"
         return directory.resolve(name).also { path -> atomicWrite(path) { Files.writeString(it,lines.joinToString("\r\n",postfix="\r\n")) } }
+    }
+}
+
+/** The optional ICS file is a projection of the committed agenda, not a database operation. */
+internal class DesktopAgendaAutoCalendar(private val write: (List<DesktopTodo>) -> Unit) {
+    private val mutex = Mutex()
+    private val mutableWarning = MutableStateFlow<String?>(null)
+    val warning = mutableWarning.asStateFlow()
+
+    suspend fun refresh(currentRows: () -> List<DesktopTodo>): Boolean = mutex.withLock {
+        // Read the latest snapshot after acquiring the lock, and don't catch failures reading it.
+        val rows = currentRows()
+        try {
+            withContext(Dispatchers.IO) { write(rows) }
+            mutableWarning.value = null
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            mutableWarning.value = "自动日历文件未更新，待办数据不受影响。"
+            false
+        }
     }
 }

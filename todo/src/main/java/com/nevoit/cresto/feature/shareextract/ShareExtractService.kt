@@ -1,17 +1,16 @@
 package com.nevoit.cresto.feature.shareextract
 
 import android.app.Service
-import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.content.Intent
 import android.net.Uri
 import android.os.IBinder
 import androidx.core.content.IntentCompat
 import com.nevoit.cresto.R
 import com.nevoit.cresto.data.todo.TodoRepository
-import com.nevoit.cresto.data.todo.reminder.TodoAlarmScheduler
-import com.nevoit.cresto.feature.recognition.AiExtractSource
-import com.nevoit.cresto.feature.recognition.toRecognitionErrorMessage
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import com.nevoit.cresto.feature.recognition.RecognitionEvents
+import com.nevoit.cresto.feature.recognition.toRecognitionErrorMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,77 +18,71 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
-import java.util.concurrent.atomic.AtomicBoolean
 
 class ShareExtractService : Service() {
+    private data class Request(val text: String, val images: List<Uri>)
 
     private val todoRepository: TodoRepository by inject()
-    private val alarmScheduler: TodoAlarmScheduler by inject()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val queue = ShareExtractQueue<Request>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (isLibraryProtected()) {
-            stopSelf(startId)
+            stopSelfResult(startId)
             return START_NOT_STICKY
         }
-        if (!isExtracting.compareAndSet(false, true)) {
-            ShareExtractNotifications.showProgress(this, ShareExtractPhase.Starting)
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-
-        val sharedText = intent?.getStringExtra(EXTRA_SHARED_TEXT).orEmpty()
-        val imageUris = intent?.let {
-            IntentCompat.getParcelableArrayListExtra(it, EXTRA_IMAGE_URIS, Uri::class.java)
-        }
-            .orEmpty()
-
-        serviceScope.launch {
-            try {
-                ShareExtractNotifications.showProgress(
-                    this@ShareExtractService,
-                    ShareExtractPhase.Starting
-                )
-                val repository = ShareExtractRepository(
-                    context = this@ShareExtractService,
-                    todoRepository = todoRepository,
-                    alarmScheduler = alarmScheduler
-                )
-                val items = withContext(Dispatchers.IO) {
-                    repository.extract(
-                        sharedText = sharedText,
-                        imageUris = imageUris
-                    ) { phase ->
-                        ShareExtractNotifications.showProgress(this@ShareExtractService, phase)
-                    }
-                }
-
-                if (RecognitionEvents.isMainUiOpen() &&
-                    RecognitionEvents.emitPendingTodos(items, AiExtractSource.Share)
-                ) {
-                    ShareExtractNotifications.cancel(this@ShareExtractService)
-                } else {
-                    ShareExtractNotifications.showProgress(
-                        this@ShareExtractService,
-                        ShareExtractPhase.Importing
-                    )
-                    val count = withContext(Dispatchers.IO) {
-                        repository.insertExtractedTodos(items)
-                    }
-                    ShareExtractNotifications.showSuccess(this@ShareExtractService, count)
-                }
-            } catch (e: Exception) {
-                val errorMessage = e.toRecognitionErrorMessage(getString(R.string.share_extract_failed))
-                ShareExtractNotifications.showFailure(this@ShareExtractService, errorMessage)
-            } finally {
-                isExtracting.set(false)
-                stopSelf(startId)
-            }
-        }
-
+        val request = Request(
+            text = intent?.getStringExtra(EXTRA_SHARED_TEXT).orEmpty(),
+            images = intent?.let {
+                IntentCompat.getParcelableArrayListExtra(it, EXTRA_IMAGE_URIS, Uri::class.java)
+            }.orEmpty()
+        )
+        if (queue.submit(startId, request)) serviceScope.launch { drainQueue() }
         return START_NOT_STICKY
+    }
+
+    private suspend fun drainQueue() {
+        val repository = ShareExtractRepository(context = this, todoRepository = todoRepository)
+        var completedReview = false
+        var lastError: String? = null
+        try {
+            while (true) {
+                val request = queue.poll() ?: break
+                try {
+                    ShareExtractNotifications.showProgress(this, ShareExtractPhase.Starting)
+                    val items = withContext(Dispatchers.IO) {
+                        repository.extract(request.text, request.images) { phase ->
+                            ShareExtractNotifications.showProgress(this@ShareExtractService, phase)
+                        }
+                    }
+                    // Publish a review only after it has been saved locally. Notification
+                    // permission and the currently shown screen never control persistence.
+                    RecognitionEvents.stageSharedReview(this, items)
+                    completedReview = true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    lastError = failure.toRecognitionErrorMessage(getString(R.string.share_extract_failed))
+                }
+            }
+
+            if (completedReview) {
+                if (RecognitionEvents.isMainUiOpen()) {
+                    ShareExtractNotifications.cancel(this)
+                } else {
+                    ShareExtractNotifications.showReadyForReview(this, hadFailure = lastError != null)
+                }
+            } else {
+                lastError?.let { ShareExtractNotifications.showFailure(this, it) }
+                    ?: ShareExtractNotifications.cancel(this)
+            }
+            if (RecognitionEvents.isMainUiOpen()) lastError?.let(RecognitionEvents::emitError)
+        } finally {
+            // Do not stop between requests; their temporary URI grants belong to this service.
+            stopSelfResult(queue.latestStartId)
+        }
     }
 
     override fun onDestroy() {
@@ -100,7 +93,5 @@ class ShareExtractService : Service() {
     companion object {
         const val EXTRA_SHARED_TEXT = "com.nevoit.cresto.extra.SHARED_TEXT"
         const val EXTRA_IMAGE_URIS = "com.nevoit.cresto.extra.IMAGE_URIS"
-
-        private val isExtracting = AtomicBoolean(false)
     }
 }

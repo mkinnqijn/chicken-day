@@ -29,13 +29,24 @@ struct AgendaWidgetCompletionIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        let result: String
         #if WIDGET_EXTENSION
-        if Int64(todoID) != nil { throw CocoaError(.featureUnsupported) }
+        // If the app process cannot run the intent, the extension cannot write its database.
+        result = "failed"
         #else
-        guard let id = Int64(todoID), id > 0 else { return .result() }
-        try await MainViewControllerKt.changeWidgetTodoCompletion(id: id, completed: completed, token: completionToken)
+        guard let id = Int64(todoID), id > 0 else { throw AgendaWidgetCompletionIssue.staleRequest }
+        result = try await MainViewControllerKt.changeWidgetTodoCompletion(id: id, completed: completed, token: completionToken)
         #endif
-        return .result()
+        if result == "updated" {
+            if AgendaWidgetCompletionIssue.record(nil) {
+                WidgetCenter.shared.reloadTimelines(ofKind: AgendaWidgetCompletionIssue.kind)
+            }
+            return .result()
+        }
+        let issue = AgendaWidgetCompletionIssue(rawValue: result) ?? .failed
+        AgendaWidgetCompletionIssue.record(issue)
+        WidgetCenter.shared.reloadTimelines(ofKind: AgendaWidgetCompletionIssue.kind)
+        throw issue
     }
 }
 
@@ -45,6 +56,55 @@ struct AgendaWidgetCompletionIntent: AppIntent {
 @available(*, deprecated)
 extension AgendaWidgetCompletionIntent: ForegroundContinuableIntent {}
 #endif
+
+// Shared only as a short-lived status. Do not replace the last readable snapshot
+// or persist the task's ID or title when an output fails.
+enum AgendaWidgetCompletionIssue: String, LocalizedError {
+    case savedWidgetStale, staleRequest, failed
+
+    static let kind = "TodayTodoWidget"
+    private static let key = "agenda-widget-completion-issue"
+    private static let duration: TimeInterval = 300
+
+    var messageKey: String {
+        switch self {
+        case .savedWidgetStale: return "已保存，组件未更新"
+        case .staleRequest: return "操作已过期"
+        case .failed: return "未能更新待办"
+        }
+    }
+
+    var errorDescription: String? { NSLocalizedString(messageKey, comment: "Agenda widget completion") }
+
+    private static var defaults: UserDefaults? {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "ScheduleAppGroup") as? String,
+              !group.isEmpty,
+              FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil
+        else { return nil }
+        return UserDefaults(suiteName: group)
+    }
+
+    @discardableResult
+    static func record(_ issue: Self?, at now: Date = Date()) -> Bool {
+        guard let defaults else { return false }
+        if let issue {
+            defaults.set(["issue": issue.rawValue, "timestamp": now.timeIntervalSince1970], forKey: key)
+            return true
+        }
+        guard defaults.object(forKey: key) != nil else { return false }
+        defaults.removeObject(forKey: key)
+        return true
+    }
+
+    static func load(at now: Date) -> (issue: Self, expiresAt: Date)? {
+        guard let payload = defaults?.dictionary(forKey: key),
+              let value = payload["issue"] as? String, let issue = Self(rawValue: value),
+              let timestamp = payload["timestamp"] as? TimeInterval else { return nil }
+        let age = now.timeIntervalSince1970 - timestamp
+        guard age >= 0, age < duration else { return nil }
+        return (issue, Date(timeIntervalSince1970: timestamp + duration))
+    }
+}
 
 // This source belongs to both targets. Only the app owns the Koin graph,
 // account, sync checkpoint and databases. Share a short-lived receipt, not

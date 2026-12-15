@@ -2,6 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.windows
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.nio.file.Files
@@ -19,14 +20,30 @@ internal class DesktopImportRecovery(private val root: Path) {
     val warning = problem.asStateFlow()
     val available get() = problem.value == null
 
-    fun checkWritable() = check(available) { "导入恢复尚未完成，已暂停编辑和同步。" }
+    fun checkWritable() = check(available) { "数据恢复尚未完成，已暂停编辑和同步。" }
 
     fun recoverCourses(restore: () -> Unit): Boolean = try {
         restore()
         true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: Exception) {
         problem.value = "上次课表导入未完成，恢复日志仍保存在课表数据库内。请保留应用数据，确认磁盘可写且空间充足后重启重试。"
         false
+    }
+
+    suspend fun checkTodoDatabase(open: suspend () -> Unit): Boolean {
+        if (!available) return false
+        return try {
+            open()
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            problem.value = "待办数据库无法打开，已暂停编辑和同步。请保留应用数据，排查后重启。\n" +
+                error.message.orEmpty()
+            false
+        }
     }
 
     fun begin(archive: Path) {
@@ -52,6 +69,8 @@ internal class DesktopImportRecovery(private val root: Path) {
             restore(checkedEntries(root.resolve("backups").resolve(name)))
             finish()
             true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             problem.value = reason
             false

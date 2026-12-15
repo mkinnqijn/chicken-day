@@ -1,11 +1,8 @@
 package com.nevoit.cresto.feature.home
 
-import android.app.Activity
 import android.content.Intent
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -188,19 +185,6 @@ fun BoxScope.HomeScreen(
         }
     }
 
-    val launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val deleteId = result.data?.getIntExtra("extra_delete_id", -1) ?: -1
-            if (deleteId != -1) {
-                scope.launch {
-                    delay(300.milliseconds)
-                    viewModel.deleteById(deleteId)
-                }
-            }
-        }
-    }
     if (isSelectionModeActive) {
         BackHandler { viewModel.clearSelections() }
     }
@@ -293,7 +277,7 @@ fun BoxScope.HomeScreen(
                             val intent = Intent(context, DetailActivity::class.java).apply {
                                 putExtra(EXTRA_TODO_ID, item.todoItem.id)
                             }
-                            launcher.launch(intent)
+                            context.startActivity(intent)
                         },
                         onCompleted = onTodoCompleted,
                         onCheckedChange = { isChecked ->
@@ -342,7 +326,7 @@ fun BoxScope.HomeScreen(
                     val intent = Intent(context, DetailActivity::class.java).apply {
                         putExtra(EXTRA_TODO_ID, item.todoItem.id)
                     }
-                    launcher.launch(intent)
+                    context.startActivity(intent)
                 },
                 onCompleted = onTodoCompleted,
                 onCheckedChange = { isChecked ->
@@ -388,7 +372,7 @@ fun BoxScope.HomeScreen(
                             val intent = Intent(context, DetailActivity::class.java).apply {
                                 putExtra(EXTRA_TODO_ID, item.todoItem.id)
                             }
-                            launcher.launch(intent)
+                            context.startActivity(intent)
                         },
                         onCompleted = onTodoCompleted,
                         onCheckedChange = { isChecked ->

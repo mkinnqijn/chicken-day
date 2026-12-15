@@ -16,7 +16,7 @@ struct ShiguangWidgetBundle: WidgetBundle {
 }
 
 private enum AgendaWidgetStorage {
-    static let kind = "TodayTodoWidget"
+    static let kind = AgendaWidgetCompletionIssue.kind
 
     static var defaults: UserDefaults? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "ScheduleAppGroup") as? String,
@@ -67,6 +67,7 @@ private struct TodoEntry: TimelineEntry {
     let date: Date
     let sections: [AgendaWidgetSection]
     var unavailable = false
+    var completionIssue: AgendaWidgetCompletionIssue? = nil
 }
 
 private struct TodoProvider: TimelineProvider {
@@ -94,32 +95,44 @@ private struct TodoProvider: TimelineProvider {
         let now = Date()
         completion(context.isPreview ? placeholder(in: context) : entry(
             for: now, payload: AgendaWidgetStorage.payload(), calendar: WidgetDate.calendar(),
-            hiddenTokens: AgendaWidgetStorage.hiddenTokens(at: now)
+            hiddenTokens: AgendaWidgetStorage.hiddenTokens(at: now),
+            completionIssue: AgendaWidgetCompletionIssue.load(at: now)?.issue
         ))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<TodoEntry>) -> Void) {
         let calendar = WidgetDate.calendar()
         let now = Date()
+        let issue = AgendaWidgetCompletionIssue.load(at: now)
         guard let payload = AgendaWidgetStorage.payload() else {
-            let unavailable = TodoEntry(date: now, sections: [], unavailable: true)
-            completion(Timeline(entries: [unavailable], policy: .after(now.addingTimeInterval(15 * 60))))
+            var entries = [TodoEntry(date: now, sections: [], unavailable: true, completionIssue: issue?.issue)]
+            if let issue { entries.append(TodoEntry(date: issue.expiresAt, sections: [], unavailable: true)) }
+            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(15 * 60))))
             return
         }
-        let entries = AgendaWidgetSection.timeline(
-            after: now, payload: payload, calendar: calendar,
-            hiddenCompletionTokens: AgendaWidgetStorage.hiddenTokens(at: now)
-        ).map { TodoEntry(date: $0.date, sections: $0.sections) }
+        let hiddenTokens = AgendaWidgetStorage.hiddenTokens(at: now)
+        var entries = AgendaWidgetSection.timeline(
+            after: now, payload: payload, calendar: calendar, hiddenCompletionTokens: hiddenTokens
+        ).map { snapshot in
+            let currentIssue = issue.flatMap { snapshot.date < $0.expiresAt ? $0.issue : nil }
+            return TodoEntry(date: snapshot.date, sections: snapshot.sections, completionIssue: currentIssue)
+        }
         let refresh = entries.last?.date ?? now.addingTimeInterval(15 * 60)
+        if let issue, issue.expiresAt < refresh, !entries.contains(where: { $0.date == issue.expiresAt }) {
+            entries.append(entry(for: issue.expiresAt, payload: payload, calendar: calendar, hiddenTokens: hiddenTokens))
+            entries.sort { $0.date < $1.date }
+        }
         completion(Timeline(entries: entries, policy: .after(refresh)))
     }
 
     private func entry(for date: Date, payload: AgendaWidgetPayload?, calendar: Calendar,
-                       hiddenTokens: Set<String>) -> TodoEntry {
-        guard let todo = payload else { return TodoEntry(date: date, sections: [], unavailable: true) }
+                       hiddenTokens: Set<String>, completionIssue: AgendaWidgetCompletionIssue? = nil) -> TodoEntry {
+        guard let todo = payload else {
+            return TodoEntry(date: date, sections: [], unavailable: true, completionIssue: completionIssue)
+        }
         return TodoEntry(date: date, sections: AgendaWidgetSection.make(items: todo.items, at: date,
                          calendar: calendar, showOverdue: todo.showOverdue, overdueLimit: todo.overdueLimit,
-                         hiddenCompletionTokens: hiddenTokens))
+                         hiddenCompletionTokens: hiddenTokens), completionIssue: completionIssue)
     }
 }
 
@@ -207,7 +220,7 @@ private struct TodoWidgetView: View {
 
     private var header: some View {
         HStack(spacing: 0) {
-            Text("待办事项")
+            Text(WidgetLanguage.text(entry.completionIssue?.messageKey ?? "待办事项"))
                 .font(.system(size: large ? 22 : 19, weight: .bold))
                 .minimumScaleFactor(0.75)
                 .foregroundStyle(Color.primary)

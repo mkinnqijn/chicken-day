@@ -15,6 +15,8 @@ internal data class SyncTable(
     val requiredReferences: Set<String> = emptySet()
 ) {
     val fixedRequiredParents = requiredReferences.associateWith { references.getValue(it) }
+    // A generated task may outlive its source. Its provenance is not a live relationship.
+    val fixedParents = references - "generatedFromTodoId"
 }
 
 // Wire field names are frozen independently of future Room schema revisions.
@@ -106,6 +108,29 @@ internal fun SyncTable.requiredParents(body: JsonObject): Map<String, String> {
     return fixedRequiredParents + ("targetId" to kind)
 }
 
+private fun SyncTable.parents(body: JsonObject): Map<String, String> =
+    if (name == "course_time_bindings") requiredParents(body) else fixedParents
+
+private val syncTableByName = allSyncTables.associateBy { it.name }
+
+/** Keep every ancestor still needed by a surviving row. A successful reparent frees the old parent. */
+internal fun referencedDeletes(
+    current: Map<String, JsonObject>, projected: Map<String, JsonObject?>, deleting: Set<String>
+): Set<String> {
+    if (deleting.isEmpty()) return emptySet()
+    val held = mutableSetOf<String>()
+    fun visit(key: String, row: JsonObject) {
+        val table = syncTableByName[key.substringBefore('/')] ?: return
+        for ((field, kind) in table.parents(row)) {
+            val id = row.text(field) ?: continue
+            val parent = "$kind/$id"
+            if (parent in deleting && held.add(parent)) visit(parent, current.getValue(parent))
+        }
+    }
+    for ((key, row) in current) if (key !in deleting) visit(key, projected[key] ?: row)
+    return held
+}
+
 private fun JsonObject.text(field: String) = this[field]?.jsonPrimitive?.contentOrNull
 
 /**
@@ -181,22 +206,18 @@ internal fun reconcileOfflineOccurrences(
 internal fun normalizeRelations(
     target: MutableMap<String, JsonObject>,
     conflicts: MutableMap<String, JsonObject>,
-    deleted: Set<String>
+    deleted: Set<String>,
+    anchor: Map<String, JsonObject> = emptyMap()
 ): Set<String> {
     val removedParents = deleted.toMutableSet()
     val deferred = mutableSetOf<String>()
     // Batches can arrive separately. Absence alone does not establish a deletion.
     for (table in allSyncTables) {
-        val nullable = when (table.name) {
-            "time_table_combos" -> listOf("baseTimeTableId")
-            "todo_items" -> listOf("groupId", "repeatRuleId")
-            else -> emptyList()
-        }
         for ((key, body) in target.filterKeys { it.substringBefore('/') == table.name }) {
             val required = table.requiredParents(body)
-            val missing = (required.keys + nullable).mapNotNull { field ->
-                val id = body[field]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val parent = "${required[field] ?: table.references.getValue(field)}/$id"
+            val missing = table.parents(body).mapNotNull { (field, kind) ->
+                val id = body.text(field) ?: return@mapNotNull null
+                val parent = "$kind/$id"
                 (field to parent).takeIf { parent !in target }
             }
             if (missing.any { (field, parent) -> field in required && parent in removedParents }) {
@@ -208,6 +229,12 @@ internal fun normalizeRelations(
                 target.remove(key)
                 deferred.add(key)
             } else if (missing.isNotEmpty()) {
+                // An optional link created concurrently with a deletion must also be
+                // recoverable. A pre-existing link can simply take the normal fallback.
+                if (missing.any { (field, _) -> body[field] != anchor[key]?.get(field) }) {
+                    conflicts.getOrPut(key) { JsonObject(mapOf("local" to body,
+                        "reason" to JsonPrimitive("missing_parent"))) }
+                }
                 target[key] = JsonObject(body + missing.associate { (field, _) -> field to JsonNull })
             }
         }

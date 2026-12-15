@@ -106,9 +106,7 @@
     <string name="overdue_marker">Overdue Marker</string>
     <string name="add_a_marker_to_overdue_todos_on_the_next_day">Add a marker to overdue todos on the next day.</string>
     <string name="advanced">Advanced</string>
-    <string name="share_extract_started">Extracting shared content…</string>
-    <string name="share_extract_success">Imported %1$d todo(s)</string>
-    <string name="share_extract_success_title">Shared content imported</string>
+    <string name="share_extract_started">Extracting shared content. Open Agenda to review when it’s ready.</string>
     <string name="share_extract_failed">Shared extraction failed</string>
     <string name="share_extract_no_supported_content">No supported shared content found</string>
     <string name="share_extract_notification_channel_name">Shared extraction</string>
@@ -117,7 +115,6 @@
     <string name="share_extract_progress_starting">Preparing shared content…</string>
     <string name="share_extract_progress_reading">Reading shared image…</string>
     <string name="share_extract_progress_ai">Extracting todos with AI…</string>
-    <string name="share_extract_progress_importing">Importing todos…</string>
     <string name="ready">Ready</string>
     <string name="disabled">Disabled</string>
     <string name="boost_your_experience_with_intelligent_cresto_function_calling">Boost your experience with intelligent Cresto function calling.</string>
@@ -406,4 +403,9 @@
     <string name="recognition_failed">Recognition failed</string>
     <string name="share_to_chicken_day">Share to 鸡的一日</string>
     <string name="widget_cloud_sync">Sync with cloud</string>
+    <string name="todo_detail_delete_failed">Couldn’t delete this to-do. Try again.</string>
+    <string name="share_extract_review_title">Shared to-dos ready to review</string>
+    <string name="share_extract_review_message">Open Agenda to review before saving.</string>
+    <string name="ai_todo_review_action_failed">Couldn’t finish this review. Try again.</string>
+    <string name="share_extract_review_partial">Some shares couldn’t be processed. Open Agenda to review the rest.</string>
 </resources>

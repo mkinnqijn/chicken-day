@@ -5,10 +5,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import com.nevoit.cresto.data.todo.TodoItem
-import com.nevoit.cresto.data.todo.reminderDateTime
 import com.nevoit.cresto.feature.detail.DetailActivity
+import kotlinx.coroutines.CancellationException
 import com.nevoit.cresto.util.NotificationPermissionCompat
 import java.time.ZoneId
 
@@ -16,12 +17,10 @@ class TodoAlarmScheduler(
     context: Context
 ) {
     private val appContext = context.applicationContext
-    private val alarmManager = appContext.getSystemService(AlarmManager::class.java)
+    private val alarmManager = requireNotNull(appContext.getSystemService(AlarmManager::class.java))
 
     fun schedule(todo: TodoItem) {
-        if (todo.id <= 0 || todo.isCompleted) return
-
-        val reminderDateTime = todo.reminderDateTime() ?: return
+        val reminderDateTime = todo.activeReminderTime() ?: return
         val triggerAtMillis = reminderDateTime
             .atZone(ZoneId.systemDefault())
             .toInstant()
@@ -32,8 +31,28 @@ class TodoAlarmScheduler(
     }
 
     fun snooze(todo: TodoItem, delayMillis: Long = DEFAULT_SNOOZE_DELAY_MILLIS) {
-        if (todo.id <= 0 || todo.isCompleted) return
+        if (todo.activeReminderTime() == null) return
         scheduleAt(todo, System.currentTimeMillis() + delayMillis)
+    }
+
+    /**
+     * Reconcile only reminders changed by a committed write. Unrelated edits and
+     * empty cloud merges must not replace an already snoozed alarm.
+     */
+    suspend fun reconcile(changes: List<TodoReminderChange>, loadTodo: suspend (Int) -> TodoItem?) {
+        for (change in changes) {
+            try {
+                val todo = loadTodo(change.id)
+                // Another write can win after the original transaction has committed.
+                if (todo?.activeReminderTime() != change.current) continue
+                if (change.previous != null) cancel(change.id)
+                todo?.let(::schedule)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w("TodoAlarmScheduler", "Could not update a stored reminder", failure)
+            }
+        }
     }
 
     private fun scheduleAt(todo: TodoItem, triggerAtMillis: Long) {
@@ -101,11 +120,7 @@ class TodoAlarmScheduler(
         val intent = Intent(appContext, TodoAlarmReceiver::class.java).apply {
             this.action = ACTION_TODO_REMINDER
             putExtra(EXTRA_REMINDER_TODO_ID, todo.id)
-            putExtra(EXTRA_REMINDER_TODO_TITLE, todo.title)
-            putExtra(EXTRA_REMINDER_TODO_NOTES, todo.notes)
-            putExtra(EXTRA_REMINDER_FALLBACK_TEXT, todo.buildReminderNotificationText(appContext))
-            putExtra(EXTRA_REMINDER_PERSISTENT, todo.reminderPersistent)
-            putExtra(EXTRA_REMINDER_STRONG, todo.reminderStrong)
+            putExtra(EXTRA_REMINDER_BASE_TIME, todo.activeReminderTime()?.toString())
         }
 
         return PendingIntent.getBroadcast(
@@ -147,10 +162,6 @@ class TodoAlarmScheduler(
 
 const val ACTION_TODO_REMINDER = "com.nevoit.cresto.action.TODO_REMINDER"
 const val EXTRA_REMINDER_TODO_ID = "extra_reminder_todo_id"
-const val EXTRA_REMINDER_TODO_TITLE = "extra_reminder_todo_title"
-const val EXTRA_REMINDER_TODO_NOTES = "extra_reminder_todo_notes"
-const val EXTRA_REMINDER_FALLBACK_TEXT = "extra_reminder_fallback_text"
-const val EXTRA_REMINDER_PERSISTENT = "extra_reminder_persistent"
-const val EXTRA_REMINDER_STRONG = "extra_reminder_strong"
+internal const val EXTRA_REMINDER_BASE_TIME = "extra_reminder_base_time"
 
 private const val DEFAULT_SNOOZE_DELAY_MILLIS = 10 * 60 * 1000L

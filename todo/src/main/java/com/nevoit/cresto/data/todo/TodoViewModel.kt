@@ -12,6 +12,7 @@ import com.nevoit.cresto.data.utils.EventItem
 import com.tencent.mmkv.MMKV
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -402,7 +403,12 @@ class TodoViewModel(
     }
 
     fun updateSeries(item: TodoItem) = viewModelScope.launch {
-        repository.updateSeriesFromOccurrence(item)
+        // The user may leave details as soon as the change is visible in Room.
+        // Once an edit has started, finish its reminder updates even on teardown.
+        withContext(NonCancellable) {
+            val changes = repository.updateSeriesFromOccurrence(item)
+            alarmScheduler.reconcile(changes, repository::getTodoByIdSnapshot)
+        }
     }
 
     fun updatePinned(id: Int, isPinned: Boolean) = viewModelScope.launch {
@@ -414,14 +420,12 @@ class TodoViewModel(
         repository.delete(item)
     }
 
-    fun deleteSeries(item: TodoItem) = viewModelScope.launch {
-        repository.deleteSeries(item).forEach { alarmScheduler.cancel(it.id) }
-    }
-
-    fun deleteById(id: Int) {
-        viewModelScope.launch {
-            alarmScheduler.cancel(id)
-            repository.deleteById(id)
+    suspend fun deleteFromDetail(item: TodoItem, entireSeries: Boolean) = withContext(NonCancellable) {
+        if (entireSeries) {
+            repository.deleteSeries(item).forEach { alarmScheduler.cancel(it.id) }
+        } else {
+            repository.deleteById(item.id)
+            alarmScheduler.cancel(item.id)
         }
     }
 
@@ -448,17 +452,13 @@ class TodoViewModel(
         repository.deleteSubTodo(item)
     }
 
-    fun insertAiGeneratedTodos(aiItems: List<EventItem>) {
-        viewModelScope.launch {
+    suspend fun insertAiGeneratedTodos(aiItems: List<EventItem>) {
+        repository.insertAiGeneratedTodosWithSubTasks(aiItems).forEach { todo ->
             try {
-                repository.insertAiGeneratedTodosWithSubTasks(aiItems).forEach { todo ->
-                    if (!todo.isCompleted) {
-                        alarmScheduler.schedule(todo)
-                    }
-                }
-
-            } catch (e: Exception) {
-                println("Error inserting AI-generated todos: ${e.message}")
+                alarmScheduler.schedule(todo)
+            } catch (failure: Exception) {
+                // The batch is already committed. A notification error must not cause re-import.
+                android.util.Log.w("TodoViewModel", "Could not schedule a recognized reminder", failure)
             }
         }
     }

@@ -181,7 +181,14 @@ class SyncEngine(private val checkpoint: SyncCheckpoint, private val local: Loca
                 state = state.copy(refreshPending = false)
                 checkpoint.write(state)
             }
-            if (plan.batches.isEmpty() && pendingDeleteConflicts.isEmpty()) return@withLock state.conflictCount
+            if (plan.batches.isEmpty()) {
+                if (pendingDeleteConflicts.isEmpty()) return@withLock state.conflictCount
+                // A deferred reparent may need the old parent until a later batch supplies
+                // the new one. Keep the old anchor and wait rather than retrying eight times.
+                if (plan.deferred.isNotEmpty() &&
+                    referencedDeletes(plan.expected, plan.target, removed).containsAll(pendingDeleteConflicts.keys)
+                ) return@withLock state.conflictCount
+            }
         }
         error("Cloud data changed during sync. Retry shortly.")
     }
@@ -226,7 +233,7 @@ class SyncEngine(private val checkpoint: SyncCheckpoint, private val local: Loca
         }
         reconcileOfflineOccurrences(state.anchor, snapshot, known, target, conflictsByKey.keys)
         val deleted = known.filterValues { it.body == null }.keys + (state.anchor.keys - snapshot.keys)
-        val deferred = normalizeRelations(target, conflictsByKey, deleted - unavailable) + unavailable
+        val deferred = normalizeRelations(target, conflictsByKey, deleted - unavailable, state.anchor) + unavailable
         val changes = (keys - deferred).mapNotNull { key ->
             val remote = known[key]
             val body = target[key]

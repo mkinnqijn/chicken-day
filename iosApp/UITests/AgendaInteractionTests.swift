@@ -39,7 +39,7 @@ final class AgendaInteractionTests: XCTestCase {
         app.launch()
         element("课表", "课程表", "Courses", in: app).tap()
         XCTAssertTrue(element("添加新待办事项", "Add a new to-do", in: app).waitForNonExistence(timeout: 10))
-        app.open(url)
+        openWarmWidgetLink(url, in: app)
         let editor = element("新建待办事项", "New to-do", in: app)
         XCTAssertTrue(editor.waitForExistence(timeout: 15))
         recordScreenshot("widget-add-link", app)
@@ -152,7 +152,7 @@ final class AgendaInteractionTests: XCTestCase {
                 XCTAssertEqual(detailTitle.value as? String, title)
             }
             element("课表", "课程表", "Courses", in: app).tap()
-            app.open(url)
+            openWarmWidgetLink(url, in: app)
             XCTAssertTrue(details.waitForExistence(timeout: 15))
             assertDetailTitle()
             app.terminate()
@@ -160,10 +160,171 @@ final class AgendaInteractionTests: XCTestCase {
             XCTAssertTrue(details.waitForExistence(timeout: 15))
             assertDetailTitle()
             recordScreenshot("todo-details-cold-link", app)
-            app.open(try XCTUnwrap(URL(string: "chickenday://agenda?todo=9223372036854775807")))
+            detailTitle.tap()
+            dismissKeyboardIntroduction(in: app)
+            app.typeText(" UNSAVED")
+            let draft = try XCTUnwrap(detailTitle.value as? String)
+            XCTAssertTrue(draft.contains("UNSAVED"))
+            let missing = try XCTUnwrap(URL(string: "chickenday://agenda?todo=9223372036854775807"))
+            openWarmWidgetLink(missing, in: app)
+            // Observe through asynchronous ID lookup rather than checking the already-open form once.
+            let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: details)
+            closed.isInverted = true
+            XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 3), .completed,
+                           "An invalid widget link cannot close the current editor")
+            let restoredTitle = editorTitle(in: app)
+            XCTAssertTrue(restoredTitle.waitForExistence(timeout: 10))
+            XCTAssertEqual(restoredTitle.value as? String, draft, "Unsaved text must survive the invalid system link")
+            element("取消", "Cancel", in: app).tap()
             XCTAssertTrue(details.waitForNonExistence(timeout: 10))
             XCTAssertTrue(add.waitForExistence(timeout: 10))
         }
+    }
+
+    @available(iOS 16.4, *)
+    func testWidgetDetailsCannotReplaceAnOpenDraftOrReuseItForAnIdenticalTask() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        openAgenda(in: app)
+        let title = "WidgetRoute-" + String(UUID().uuidString.prefix(8))
+
+        func idsForTitle(_ count: Int) -> [Int64] {
+            let rows = app.descendants(matching: .any).matching(NSPredicate(
+                format: "label == %@ AND identifier BEGINSWITH %@", title, "agenda-todo-"
+            ))
+            let expectedRows = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", count), object: rows)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectedRows], timeout: 10), .completed)
+            return rows.allElementsBoundByIndex.compactMap { Int64($0.identifier.dropFirst("agenda-todo-".count)) }
+        }
+
+        addAgendaTodo(title, in: app)
+        let first = try XCTUnwrap(idsForTitle(1).first)
+        addAgendaTodo(title, in: app)
+        let second = try XCTUnwrap(idsForTitle(2).first { $0 != first })
+        let firstURL = try XCTUnwrap(URL(string: "chickenday://agenda?todo=\(first)"))
+        let secondURL = try XCTUnwrap(URL(string: "chickenday://agenda?todo=\(second)"))
+
+        openWarmWidgetLink(firstURL, in: app)
+        let details = element("待办详情", in: app)
+        XCTAssertTrue(details.waitForExistence(timeout: 10))
+        let field = editorTitle(in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        app.typeText(" UNCOMMITTED")
+        let unsaved = try XCTUnwrap(field.value as? String)
+        XCTAssertTrue(unsaved.contains("UNCOMMITTED"))
+        openWarmWidgetLink(secondURL, in: app)
+        let continueEditing = element("继续编辑", in: app)
+        XCTAssertTrue(continueEditing.waitForExistence(timeout: 10))
+        continueEditing.tap()
+        XCTAssertTrue(continueEditing.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(field.value as? String, unsaved, "Keeping the draft proves the warm link did not relaunch the app")
+        openWarmWidgetLink(secondURL, in: app)
+        let discard = element("放弃并打开", in: app)
+        XCTAssertTrue(discard.waitForExistence(timeout: 10))
+        discard.tap()
+        let resetTitle = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", title), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [resetTitle], timeout: 10), .completed,
+                       "The second ID must get its own editor even when the original drafts compare equal")
+        field.tap()
+        app.typeText(" SECOND")
+        let editedSecondTitle = try XCTUnwrap(field.value as? String)
+        XCTAssertTrue(editedSecondTitle.contains("SECOND"))
+        element("完成", in: app).tap()
+        XCTAssertTrue(details.waitForNonExistence(timeout: 10))
+        func row(_ id: Int64) -> XCUIElement {
+            app.descendants(matching: .any).matching(identifier: "agenda-todo-\(id)").firstMatch
+        }
+        let firstRow = row(first)
+        let secondRow = row(second)
+        XCTAssertTrue(firstRow.waitForExistence(timeout: 10))
+        XCTAssertEqual(firstRow.label, title, "Saving the second draft must not update the first ID")
+        let correctSavedTarget = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", editedSecondTitle), object: secondRow
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [correctSavedTarget], timeout: 10), .completed)
+    }
+
+    @available(iOS 16.4, *)
+    func testWidgetAddRevealsSuccessfullySavedToDoFromAFilteredList() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        openAgenda(in: app)
+        let existingTitle = "BeforeFilter-" + String(UUID().uuidString.prefix(8))
+        addAgendaTodo(existingTitle, in: app)
+        let existing = element(existingTitle, in: app)
+        XCTAssertTrue(existing.waitForExistence(timeout: 10))
+        let search = element("在全部待办事项中搜索", "Search all to-dos", "搜尋所有待辦事項", in: app)
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        dismissKeyboardIntroduction(in: app)
+        let filter = "exclude-all"
+        app.typeText(filter)
+        let searchValue = app.descendants(matching: .any).matching(NSPredicate(format: "value == %@", filter)).firstMatch
+        XCTAssertTrue(searchValue.waitForExistence(timeout: 10))
+        XCTAssertTrue(existing.waitForNonExistence(timeout: 10), "The search must hide a known existing item")
+
+        let widgetURL = try XCTUnwrap(URL(string: "chickenday://agenda?action=add"))
+        let newTodo = element("新建待办事项", in: app)
+        openWarmWidgetLink(widgetURL, in: app)
+        XCTAssertTrue(newTodo.waitForExistence(timeout: 10))
+        element("取消", in: app).tap()
+        XCTAssertTrue(newTodo.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(searchValue.waitForExistence(timeout: 10), "Cancelling must preserve the active search in the running app")
+        XCTAssertFalse(existing.exists, "Opening the widget editor alone must not reset the filter")
+
+        openWarmWidgetLink(widgetURL, in: app)
+        XCTAssertTrue(newTodo.waitForExistence(timeout: 10))
+        let field = editorTitle(in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        let title = "WidgetAdd-" + String(UUID().uuidString.prefix(8))
+        app.typeText(title)
+        element("完成", in: app).tap()
+        XCTAssertTrue(newTodo.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(element(title, in: app).waitForExistence(timeout: 10),
+                      "A previous search must not conceal a just-saved widget item")
+        XCTAssertTrue(searchValue.waitForNonExistence(timeout: 10), "A conflicting filter is dropped only after commit")
+    }
+
+    private func openAgenda(in app: XCUIApplication) {
+        let agenda = element("日程", "Agenda", in: app)
+        XCTAssertTrue(agenda.waitForExistence(timeout: 10))
+        agenda.tap()
+        XCTAssertTrue(element("添加新待办事项", in: app).waitForExistence(timeout: 10))
+    }
+
+    private func addAgendaTodo(_ title: String, in app: XCUIApplication) {
+        let add = element("添加新待办事项", in: app)
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let newTodo = element("新建待办事项", in: app)
+        XCTAssertTrue(newTodo.waitForExistence(timeout: 10))
+        let field = editorTitle(in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        dismissKeyboardIntroduction(in: app)
+        app.typeText(title)
+        element("完成", in: app).tap()
+        XCTAssertTrue(newTodo.waitForNonExistence(timeout: 10))
+    }
+
+    private func openWarmWidgetLink(_ url: URL, in app: XCUIApplication,
+                                    file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(app.state, .runningForeground, file: file, line: line)
+        XCUIDevice.shared.press(.home)
+        let stillRunning = app.state == .runningBackgroundSuspended
+            || app.wait(for: .runningBackground, timeout: 5)
+            || app.state == .runningBackgroundSuspended
+        XCTAssertTrue(stillRunning, "A warm widget link requires a running app in the background", file: file, line: line)
+        // XCUIApplication.open(url) starts a fresh XCTest launch. Let the
+        // system deliver the URL to the running app as a Home Screen widget would.
+        XCUIDevice.shared.system.open(url)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10),
+                      "The system URL should foreground the app", file: file, line: line)
     }
 
     private func editorTitle(in app: XCUIApplication) -> XCUIElement {

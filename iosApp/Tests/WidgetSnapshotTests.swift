@@ -13,11 +13,12 @@ struct WidgetSnapshotTests {
         testDaySelection(snapshot, calendar: utc)
         testWeekAndTimeZone(snapshot, utc: utc, tokyo: tokyo, newYork: newYork)
         testTransitions(snapshot, calendar: utc)
+        testShortClassesKeepTheirOwnTransitions(snapshot, calendar: utc)
         try testSnapshotRefresh(snapshot)
         try testAgendaWidget(calendar: utc)
         try testCourseWidgetRefresh()
         try testAgendaTimeline(calendar: utc)
-        print("9 WidgetSnapshot test groups passed")
+        print("10 WidgetSnapshot test groups passed")
     }
 
     static func testCourseWidgetRefresh() throws {
@@ -308,6 +309,34 @@ struct WidgetSnapshotTests {
         let secondOccurrence = WidgetDate.courseTime(on: repeatedDay, time: "01:30", calendar: zone, repeatedTimePolicy: .last)
         expect(firstOccurrence == date("2026-11-01T05:30:00Z"), "First occurrence of a repeated time")
         expect(secondOccurrence == date("2026-11-01T06:30:00Z"), "Second occurrence of a repeated time")
+    }
+
+    static func testShortClassesKeepTheirOwnTransitions(_ basis: ScheduleSnapshot, calendar: Calendar) {
+        let dueDate = "2026-10-30"
+        let early = CourseSnapshot(id: "early", name: "Early", formattedName: nil, widgetShortName: nil,
+                                   teacher: "", position: "", startTime: "08:00", endTime: "09:00",
+                                   isSkipped: false, date: dueDate, colorIndex: 0)
+        let short = CourseSnapshot(id: "short", name: "Short", formattedName: nil, widgetShortName: nil,
+                                   teacher: "", position: "", startTime: "09:04", endTime: "09:08",
+                                   isSkipped: false, date: dueDate, colorIndex: 0)
+        let snapshot = ScheduleSnapshot(
+            semesterStartDate: basis.semesterStartDate, semesterTotalWeeks: basis.semesterTotalWeeks,
+            firstDayOfWeek: basis.firstDayOfWeek, dataThroughDate: basis.dataThroughDate,
+            courses: [early, short], colors: basis.colors
+        )
+        let endedEarly = date(dueDate + "T09:00:00Z")
+        let startedShort = date(dueDate + "T09:04:00Z")
+        let endedShort = date(dueDate + "T09:08:00Z")
+        let timeline = snapshot.timelineDates(after: date(dueDate + "T08:50:00Z"), calendar: calendar)
+        expect(timeline.contains(endedEarly), "Earlier class disappears as soon as it ends")
+        expect(timeline.contains(startedShort), "Short class has an in-progress entry")
+        expect(timeline.contains(endedShort), "Short class gets an end entry, too")
+        expect(snapshot.day(at: endedEarly, calendar: calendar).remaining.first?.id == short.id,
+               "Next widget switches to the short class at the first class's end")
+        expect(WidgetDate.isInProgress(short, at: startedShort, calendar: calendar),
+               "Short class appears as in progress rather than skipping entirely")
+        expect(snapshot.day(at: endedShort, calendar: calendar).remaining.isEmpty,
+               "No ended course lingers")
     }
 
     static func testSnapshotRefresh(_ snapshot: ScheduleSnapshot) throws {

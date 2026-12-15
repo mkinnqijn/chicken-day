@@ -8,6 +8,8 @@ import androidx.sqlite.execSQL
 import com.xingheyuzhuan.shiguangschedule.agenda.AgendaFrequency
 import com.xingheyuzhuan.shiguangschedule.agenda.AgendaRecurrence
 import com.xingheyuzhuan.shiguangschedule.agenda.uniqueAgendaGroupName
+import com.xingheyuzhuan.shiguangschedule.windows.DatabaseSafety
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,35 +30,51 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
     private val lock = Mutex()
     private val mutableSnapshot = MutableStateFlow(DesktopAgendaSnapshot())
     val snapshot = mutableSnapshot.asStateFlow()
+    // Keep an open/upgrade failure for this store's lifetime. Kotlin lazy alone retries a
+    // failed initializer, taking another full backup on every notification/calendar retry.
     private val connection = lazy {
-        val upgrading = com.xingheyuzhuan.shiguangschedule.windows.DatabaseSafety.beforeUpgrade(path,32)
-        BundledSQLiteDriver().open(path).apply {
-            execSQL("PRAGMA foreign_keys=ON")
-            execSQL("PRAGMA busy_timeout=5000")
-            execSQL("PRAGMA journal_mode=WAL")
-            execSQL("BEGIN IMMEDIATE")
-            try {
-                if (upgrading) migrateDesktopTodos(this)
-                desktopTodoSchema.forEach { sql -> execSQL(sql) }
-                if (upgrading) {
-                    for (table in todoSyncTables) {
-                        val actual = NativeConnectionColumns.read(this, table.name)
-                        require(actual.containsAll(table.columns)) { "待办表字段不完整：" + table.name }
-                    }
-                    com.xingheyuzhuan.shiguangschedule.windows.DatabaseSafety.check(this)
-                }
-                execSQL("PRAGMA user_version=32")
-                execSQL("COMMIT")
-            } catch (error: Throwable) {
-                execSQL("ROLLBACK")
-                close()
-                throw error
-            }
+        try {
+            Result.success(openDatabase())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 
-    private val db by connection
-    override fun close() { if (connection.isInitialized()) db.close() }
+    private fun openDatabase(): SQLiteConnection {
+        val upgrading = DatabaseSafety.beforeUpgrade(path, target = 32, minimumSourceVersion = 25)
+        val db = BundledSQLiteDriver().open(path)
+        try {
+            db.execSQL("PRAGMA foreign_keys=ON")
+            db.execSQL("PRAGMA busy_timeout=5000")
+            db.execSQL("PRAGMA journal_mode=WAL")
+            db.execSQL("BEGIN IMMEDIATE")
+            try {
+                if (upgrading) migrateDesktopTodos(db)
+                desktopTodoSchema.forEach(db::execSQL)
+                if (upgrading) {
+                    for (table in todoSyncTables) {
+                        val actual = NativeConnectionColumns.read(db, table.name)
+                        require(actual.containsAll(table.columns)) { "待办表字段不完整：" + table.name }
+                    }
+                    DatabaseSafety.check(db)
+                }
+                db.execSQL("PRAGMA user_version=32")
+                db.execSQL("COMMIT")
+            } catch (error: Throwable) {
+                runCatching { db.execSQL("ROLLBACK") }.exceptionOrNull()?.let(error::addSuppressed)
+                throw error
+            }
+            return db
+        } catch (error: Throwable) {
+            runCatching { db.close() }.exceptionOrNull()?.let(error::addSuppressed)
+            throw error
+        }
+    }
+
+    private val db get() = connection.value.getOrThrow()
+    override fun close() { if (connection.isInitialized()) connection.value.getOrNull()?.close() }
 
     private object NativeConnectionColumns {
         fun read(db: SQLiteConnection, table: String): Set<String> =

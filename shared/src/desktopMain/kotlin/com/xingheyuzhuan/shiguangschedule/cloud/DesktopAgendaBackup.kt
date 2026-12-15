@@ -11,6 +11,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeParseException
 
 internal data class DesktopBackupPreview(
     val titles: List<String>, val total: Int, val duplicates: Int,
@@ -143,6 +147,8 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
         val children = root.rows("subTodos")
         require(tasks.all { !(it["title"] as? String).isNullOrBlank() && it["creationDateTime"] is String })
         require(tasks.map { it.longId() }.distinct().size == tasks.size)
+        tasks.forEach { validateDesktopBackupDates("todo_items", it::get) }
+        rules.forEach { validateDesktopBackupDates("repeat_rules", it::get) }
         return BackupRows(groups, rules, tasks, children)
     }
 
@@ -175,5 +181,36 @@ internal class DesktopAgendaBackup(private val store: DesktopTodoStore) {
             "repeatRules" to "repeat_rules", "groups" to "todo_groups")
             .mapValues { (_, name) -> todoSyncTables.single { it.name == name } }
         val booleans = setOf("isCompleted", "isPinned", "reminderPersistent", "reminderStrong", "createNextOnCompletion")
+    }
+}
+
+internal class DesktopBackupDateException(field: String, cause: Throwable? = null) :
+    IllegalArgumentException("备份包含无效的日期或时间（$field），未导入。", cause)
+
+private val todoDateFields = listOf("dueDate", "endDate", "occurrenceDate")
+private val todoTimeFields = listOf("startTime", "endTime", "reminderTime")
+private val todoDateTimeFields = listOf("creationDateTime", "completedDateTime", "deletedAt", "occurrenceEditedAt")
+private val repeatDateFields = listOf("anchorDate", "endDate")
+
+/** Portable backups and native archives both store the same ISO date/time fields as strings. */
+internal fun validateDesktopBackupDates(table: String, field: (String) -> Any?) {
+    fun validate(names: List<String>, parse: (String) -> Any) {
+        for (name in names) {
+            val value = field(name) ?: continue
+            if (value !is String) throw DesktopBackupDateException(name)
+            try {
+                parse(value)
+            } catch (error: DateTimeParseException) {
+                throw DesktopBackupDateException(name, error)
+            }
+        }
+    }
+    when (table) {
+        "todo_items" -> {
+            validate(todoDateFields, LocalDate::parse)
+            validate(todoTimeFields, LocalTime::parse)
+            validate(todoDateTimeFields, LocalDateTime::parse)
+        }
+        "repeat_rules" -> validate(repeatDateFields, LocalDate::parse)
     }
 }

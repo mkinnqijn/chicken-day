@@ -44,11 +44,11 @@ internal class IosTodoWidgetSnapshot {
     }
 
     @OptIn(ExperimentalForeignApi::class)
-    suspend fun export(todos: List<IosTodo>) = withContext(Dispatchers.IO) {
+    suspend fun export(todos: List<IosTodo>): Boolean = withContext(Dispatchers.IO) {
         lock.withLock {
-            val group = NSBundle.mainBundle.objectForInfoDictionaryKey("ScheduleAppGroup") as? String ?: return@withLock
+            val group = NSBundle.mainBundle.objectForInfoDictionaryKey("ScheduleAppGroup") as? String ?: return@withLock false
             val groupPath = NSFileManager.defaultManager
-                .containerURLForSecurityApplicationGroupIdentifier(group)?.path?.toPath() ?: return@withLock
+                .containerURLForSecurityApplicationGroupIdentifier(group)?.path?.toPath() ?: return@withLock false
             val target = groupPath / "todo-widget.json"
             val files = FileSystem.SYSTEM
             val cutoff = (kotlin.time.Clock.System.now() - kotlin.time.Duration.parse("3m")).toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
@@ -62,13 +62,14 @@ internal class IosTodoWidgetSnapshot {
             }
             val settings = widgetPreferences()
             val snapshot = syncJson.encodeToString(TodoWidgetPayload(items, settings.showOverdue, settings.overdueLimit))
-            if (lastSnapshot == snapshot && files.exists(target)) return@withLock
+            if (lastSnapshot == snapshot && files.exists(target)) return@withLock true
             files.writeAtomically(target, snapshot.encodeToByteArray())
             lastSnapshot = snapshot
             NSNotificationCenter.defaultCenter.postNotificationName(
                 aName = IOS_WIDGET_SNAPSHOT_UPDATED,
                 `object` = "TodayTodoWidget"
             )
+            true
         }
     }
 }

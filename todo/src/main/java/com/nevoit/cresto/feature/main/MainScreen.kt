@@ -68,6 +68,7 @@ import com.nevoit.cresto.feature.calendar.toToastMessage
 import com.nevoit.cresto.feature.home.HomeScreen
 import com.nevoit.cresto.feature.group.GroupBottomSheet
 import com.nevoit.cresto.feature.recentlydeleted.RecentlyDeletedActivity
+import com.nevoit.cresto.feature.recognition.AiExtractSource
 import com.nevoit.cresto.feature.recognition.RecognitionEvents
 import com.nevoit.cresto.feature.settings.util.SettingsViewModel
 import com.nevoit.cresto.feature.sharetodo.TodoShareSheet
@@ -94,6 +95,7 @@ import com.nevoit.cresto.ui.modifier.pressIndentShaderEffect
 import com.nevoit.cresto.ui.modifier.shaderRipple
 import com.nevoit.glasense.core.component.Icon
 import com.nevoit.glasense.material.glass
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import java.time.LocalDate
@@ -325,7 +327,23 @@ fun MainScreen(
     val flagMenu = rememberFlagMenuItems(onFlagSelected = viewModel::flagSelectedItems)
     var flagButtonBounds by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
-    val pendingAiTodos = if (calendarContent == null) RecognitionEvents.pendingTodos.collectAsState().value else null
+    val pendingAiTodos = if (calendarContent == null) {
+        val batches = RecognitionEvents.pendingTodos.collectAsState().value
+        if (bottomSheetState.isVisible || widgetAddRequested) {
+            batches.firstOrNull { it.source == AiExtractSource.InApp }
+        } else batches.firstOrNull()
+    } else null
+
+    suspend fun completeReview(action: suspend () -> Unit): Boolean = try {
+        action()
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        android.util.Log.w("MainScreen", "Could not close the to-do review", failure)
+        Toast.makeText(context, R.string.ai_todo_review_action_failed, Toast.LENGTH_LONG).show()
+        false
+    }
     // Keep recording during the menu exit transition, then detach the full-screen layer.
     val needsOverlay = menuState.isVisible || menuState.items.isNotEmpty() ||
         dialogState.isVisible || pendingAiTodos != null
@@ -695,13 +713,20 @@ fun MainScreen(
 
         if (calendarContent == null) {
             pendingAiTodos?.let { pendingTodos ->
-                AiTodoReviewContainer(
-                    backdrop = superBackdrop,
-                    pendingTodos = pendingTodos,
-                    onDismiss = { RecognitionEvents.clearPendingTodos() }
-                ) { items ->
-                    viewModel.insertAiGeneratedTodos(items)
-                    RecognitionEvents.clearPendingTodos()
+                key(pendingTodos.id) {
+                    AiTodoReviewContainer(
+                        backdrop = superBackdrop,
+                        pendingTodos = pendingTodos,
+                        onDismiss = {
+                            completeReview { RecognitionEvents.clearPendingTodos(context, pendingTodos.id) }
+                        }
+                    ) { items ->
+                        completeReview {
+                            RecognitionEvents.confirmPendingTodos(context, pendingTodos.id) {
+                                viewModel.insertAiGeneratedTodos(items)
+                            }
+                        }
+                    }
                 }
             }
         }

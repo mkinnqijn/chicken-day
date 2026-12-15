@@ -1,7 +1,5 @@
 package com.nevoit.cresto.feature.detail
 
-import android.app.Activity
-import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -85,7 +83,6 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import com.nevoit.cresto.R
-import com.nevoit.cresto.data.todo.EXTRA_DELETE_ID
 import com.nevoit.cresto.data.todo.HomeGroupFilter
 import com.nevoit.cresto.data.todo.RepeatFrequency
 import com.nevoit.cresto.data.todo.RepeatRule
@@ -151,6 +148,7 @@ import com.nevoit.glasense.core.interaction.DimIndication
 import com.nevoit.glasense.theme.GlasenseTheme
 import com.nevoit.glasense.theme.local.LocalContentColor
 import com.nevoit.glasense.theme.tokens.Springs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -167,6 +165,7 @@ fun DetailScreen(
     val scope = rememberCoroutineScope()
 
     val activity = LocalActivity.current
+    val context = LocalContext.current
     val itemWithSubTodos by viewModel.getTodoWithSubTodos(todoId).collectAsState(initial = null)
     val currentItem = itemWithSubTodos
     val repeatRule by viewModel.getRepeatRule(
@@ -239,6 +238,26 @@ fun DetailScreen(
 
     var ticker by remember { mutableIntStateOf(0) }
 
+    var isDeleting by remember(todoId) { mutableStateOf(false) }
+    fun deleteFromDetail(entireSeries: Boolean) {
+        val item = itemWithSubTodos?.todoItem ?: return
+        if (isDeleting) return
+        isDeleting = true
+        scope.launch {
+            try {
+                viewModel.deleteFromDetail(item, entireSeries)
+                activity?.finish()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                android.util.Log.w("DetailScreen", "Could not delete the todo", failure)
+                Toast.makeText(context, R.string.todo_detail_delete_failed, Toast.LENGTH_SHORT).show()
+            } finally {
+                isDeleting = false
+            }
+        }
+    }
+
     val isRepeatingOccurrence = itemWithSubTodos?.todoItem?.seriesId != null
     val deleteDialogItems = buildList {
         add(
@@ -256,13 +275,7 @@ fun DetailScreen(
                     stringResource(R.string.delete)
                 },
                 icon = painterResource(R.drawable.ic_trash),
-                onClick = {
-                    val resultIntent = Intent().apply {
-                        putExtra(EXTRA_DELETE_ID, todoId)
-                    }
-                    activity?.setResult(Activity.RESULT_OK, resultIntent)
-                    activity?.finish()
-                },
+                onClick = { deleteFromDetail(entireSeries = false) },
                 isPrimary = !isRepeatingOccurrence,
                 isDestructive = true
             )
@@ -272,10 +285,7 @@ fun DetailScreen(
                 DialogItemData(
                     stringResource(R.string.entire_series),
                     icon = painterResource(R.drawable.ic_trash),
-                    onClick = {
-                        itemWithSubTodos?.todoItem?.let(viewModel::deleteSeries)
-                        activity?.finish()
-                    },
+                    onClick = { deleteFromDetail(entireSeries = true) },
                     isPrimary = true,
                     isDestructive = true
                 )
@@ -346,7 +356,6 @@ fun DetailScreen(
         menuState = menuState.copy(isVisible = false)
     }
 
-    val context = LocalContext.current
     val requestTodoNotifications = rememberRequestTodoNotificationPermission()
     var isShareSheetVisible by remember { mutableStateOf(false) }
     val requirePermission = stringResource(R.string.calendar_sync_permission_required)
@@ -1086,7 +1095,7 @@ fun DetailScreen(
                         deletePluralsText
                     }
                     GlasenseButton(
-                        enabled = true,
+                        enabled = !isDeleting && itemWithSubTodos != null,
                         shape = CircleShape,
                         onClick = {
                             showDialog(

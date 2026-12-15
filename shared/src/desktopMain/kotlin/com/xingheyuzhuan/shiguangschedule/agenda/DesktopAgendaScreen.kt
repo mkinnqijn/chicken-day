@@ -118,6 +118,7 @@ internal fun DesktopAgendaScreen(
 ) {
     val store = cloud.todos
     val data by store.snapshot.collectAsState()
+    val calendarWarning by cloud.agendaCalendarWarning.collectAsState()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val editor = remember { AgendaEditorState<AgendaEdit>() }
@@ -372,6 +373,10 @@ internal fun DesktopAgendaScreen(
         }
         error?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = color.error) }
         notice?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall) }
+        calendarWarning?.let {
+            Text(it, color = color.error, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
         if (overview != null) {
             Box(Modifier.weight(1f)) {
                 com.xingheyuzhuan.shiguangschedule.windows.DayOverviewContent(
