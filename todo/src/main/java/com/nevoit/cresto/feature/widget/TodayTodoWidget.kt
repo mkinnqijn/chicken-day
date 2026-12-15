@@ -52,6 +52,13 @@ import androidx.glance.color.ColorProvider as DayNightColorProvider
 
 const val EXTRA_WIDGET_ADD_TODO = "widget_add_todo"
 private const val ACTION_WIDGET_ADD_TODO = "com.nevoit.cresto.action.WIDGET_ADD_TODO"
+
+fun widgetAddTodoIntent(context: Context): Intent =
+    Intent(context, MainActivity::class.java)
+        .setAction(ACTION_WIDGET_ADD_TODO)
+        .putExtra(EXTRA_WIDGET_ADD_TODO, true)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
 internal val WidgetRefreshKey = longPreferencesKey("widget_refresh")
 internal val WidgetHiddenCompletedKey = stringSetPreferencesKey("widget_hidden_completed")
 internal fun recentWidgetHiddenTokens(tokens: Set<String>, now: LocalDateTime = LocalDateTime.now()): Set<String> =
@@ -268,10 +275,7 @@ private fun TodayTodoWidgetContent(
             }
         }
     )
-    val addIntent = Intent(context, MainActivity::class.java)
-        .setAction(ACTION_WIDGET_ADD_TODO)
-        .putExtra(EXTRA_WIDGET_ADD_TODO, true)
-        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    val addIntent = widgetAddTodoIntent(context)
 
     Column(
         modifier = GlanceModifier.fillMaxSize().appWidgetBackground()

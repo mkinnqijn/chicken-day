@@ -36,8 +36,11 @@
                 android:value="true" />
         </service>
 
+        <!-- Keep the usual Compose window pan policy explicit. Restoring "unspecified"
+             after quick-add can leave the sheet's adjustNothing cached in ViewRootImpl. -->
         <activity
             android:name=".MainActivity"
+            android:windowSoftInputMode="adjustPan"
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@style/Theme.shiguangschedule">

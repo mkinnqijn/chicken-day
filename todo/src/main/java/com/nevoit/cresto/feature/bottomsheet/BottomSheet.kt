@@ -3,7 +3,10 @@ package com.nevoit.cresto.feature.bottomsheet
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
+import android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+import android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
@@ -30,6 +33,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -82,6 +86,26 @@ import java.time.LocalTime
 import kotlin.time.Duration.Companion.milliseconds
 
 internal enum class SheetInputMode { Basic, Advanced }
+
+// The title can take focus while the sheet is still sliding in, especially after a
+// widget launch. Only the sheet's IME inset should move it, not a second window pan.
+@Composable
+private fun OwnQuickAddImeInsets() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        val previous = window.attributes.softInputMode and SOFT_INPUT_MASK_ADJUST
+        fun setAdjustment(adjustment: Int) {
+            val flags = window.attributes.softInputMode and SOFT_INPUT_MASK_ADJUST.inv()
+            window.setSoftInputMode(flags or adjustment)
+        }
+        setAdjustment(SOFT_INPUT_ADJUST_NOTHING)
+        onDispose {
+            if ((window.attributes.softInputMode and SOFT_INPUT_MASK_ADJUST) == SOFT_INPUT_ADJUST_NOTHING) {
+                setAdjustment(previous)
+            }
+        }
+    }
+}
 
 private fun defaultRangeStartTime(now: LocalTime = LocalTime.now()): LocalTime {
     val hour = when {
@@ -194,6 +218,8 @@ fun BottomSheet(
     val offset = remember { Animatable(bottomSheetHeightPx) }
     val totalOffset = remember { Animatable(bottomSheetHeightPx) }
     var isReturningToBasic by remember { mutableStateOf(false) }
+
+    if (currentInputMode == SheetInputMode.Basic) OwnQuickAddImeInsets()
 
     val imeHeight =
         WindowInsets.ime.exclude(WindowInsets.navigationBars).getBottom(density).toFloat()
