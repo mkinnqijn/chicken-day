@@ -225,14 +225,14 @@ internal fun IosAgendaEditor(
             saveError?.let { Text(it, color = colors.error) }
             // Only quick-add is a bottom sheet. The detail page owns the full safe viewport.
             val viewport = if (item == null) Modifier.heightIn(max = 620.dp) else Modifier.weight(1f)
-            Column(viewport.verticalScroll(rememberScrollState())
+            Column(viewport.testTag("agenda-editor-scroll").verticalScroll(rememberScrollState())
                 .padding(top = 8.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(colors.surfaceVariant, RoundedCornerShape(12.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
                     BasicTextField(draft.title, { draft = draft.copy(title = it) },
-                        Modifier.fillMaxWidth().focusRequester(titleFocus).semantics { contentDescription = titleLabel },
+                        Modifier.fillMaxWidth().focusRequester(titleFocus).testTag("agenda-editor-title").semantics { contentDescription = titleLabel },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { requestSave() }),
                         singleLine = true, cursorBrush = SolidColor(colors.primary),
@@ -290,7 +290,7 @@ internal fun IosAgendaEditor(
                         EditorSection {
                             val dateTitle = if (schedule.multiDay) stringResource(Res.string.ios_agenda_start_date) else dateLabel
                             EditorChoice(dateTitle, schedule.dueDate ?: stringResource(Res.string.ios_agenda_quick_none),
-                                icon = Res.drawable.agenda_calendar,
+                                icon = Res.drawable.agenda_calendar, testId = "agenda-editor-date",
                                 clear = if (schedule.dueDate == null) null else ({ schedule = schedule.selectDate(null) })) {
                                 datePicker = AgendaPickerRequest(dateTitle, schedule.dueDate) {
                                     schedule = schedule.selectDate(it.agendaDate())
@@ -709,11 +709,12 @@ private fun EditorSwitch(label: String, value: Boolean, enabled: Boolean = true,
 @Composable
 private fun EditorChoice(
     label: String, value: String, icon: DrawableResource? = null, clear: (() -> Unit)? = null,
-    open: () -> Unit
+    testId: String? = null, open: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClick = open),
+        Row(Modifier.weight(1f).heightIn(min = 48.dp).then(if (testId == null) Modifier else Modifier.testTag(testId))
+            .clickable(role = Role.Button, onClick = open),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (icon != null) Icon(painterResource(icon), null, Modifier.size(28.dp), tint = colors.onSurfaceVariant)
             Text(label, Modifier.weight(1f))
@@ -771,13 +772,13 @@ private fun EditorTimeSection(
             // Keep the dimmed all-day time tappable: cancelling the wheel does not change mode.
             val shownStart = schedule.shownStart(defaultStart)
             val size = if (schedule.range) Modifier.weight(1f) else Modifier
-            EditorClockButton(size, start, shownStart, dimmed = schedule.allDay,
+            EditorClockButton(size, start, shownStart, dimmed = schedule.allDay, testId = "agenda-editor-start-time",
                 clear = if (schedule.startTime == null) null else ({ change(schedule.selectStart(null, today)) })) {
                 showTime(AgendaPickerRequest(start, shownStart ?: schedule.endTime) {
                     change(schedule.selectStart(it, today))
                 })
             }
-            if (schedule.range) EditorClockButton(size, end, schedule.endTime, dimmed = false,
+            if (schedule.range) EditorClockButton(size, end, schedule.endTime, dimmed = false, testId = "agenda-editor-end-time",
                 clear = { change(schedule.selectEnd(null, today)) }) {
                 showTime(AgendaPickerRequest(end, schedule.endTime) { change(schedule.selectEnd(it, today)) })
             }
@@ -787,12 +788,12 @@ private fun EditorTimeSection(
 
 @Composable
 private fun EditorClockButton(
-    modifier: Modifier, label: String, time: String?, dimmed: Boolean, clear: (() -> Unit)?, open: () -> Unit
+    modifier: Modifier, label: String, time: String?, dimmed: Boolean, testId: String, clear: (() -> Unit)?, open: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceVariant).clickable(role = Role.Button, onClick = open)
+            .background(colors.surfaceVariant).testTag(testId).clickable(role = Role.Button, onClick = open)
             .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
