@@ -4,8 +4,8 @@
     android:layout_width="40dp"
     android:layout_height="40dp"
     android:background="@drawable/widget_sync_touch_feedback"
-    android:contentDescription="@string/widget_cloud_sync"
+    android:contentDescription="@string/course_widget_sync_idle"
     android:padding="11dp"
     android:scaleType="fitCenter"
-    android:src="@drawable/ic_widget_cloud_sync"
+    android:src="@drawable/ic_course_widget_sync_idle"
     android:tint="@color/widget_text_primary" />

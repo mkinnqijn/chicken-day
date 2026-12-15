@@ -1,4 +1,5 @@
 <resources>
+    <string name="course_widget_sync_idle">Sync timetable</string>
     <string name="widget_sync_queued">Refresh requested</string>
     <string name="widget_sync_working">Syncing courses</string>
     <string name="widget_sync_done">Courses synced. Tap to sync again.</string>

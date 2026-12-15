@@ -28,6 +28,7 @@ import com.xingheyuzhuan.shiguangschedule.ui.theme.ShiguangScheduleTheme
 import com.xingheyuzhuan.shiguangschedule.ui.theme.desktopChickenDayColors
 import com.xingheyuzhuan.shiguangschedule.windows.Reminders
 import com.xingheyuzhuan.shiguangschedule.windows.WidgetView
+import com.xingheyuzhuan.shiguangschedule.windows.widgetSectionTitle
 import com.xingheyuzhuan.shiguangschedule.windows.WindowsPrefs
 import java.nio.file.Files
 import java.nio.file.Path
@@ -474,8 +475,10 @@ class WindowsAgendaAcceptanceTest {
                 assertEquals("t-$id", opened)
                 runBlocking { store.save(null, DesktopTodoDraft("CI 过期待办", day.minusDays(1).toString())) }
                 waitUntilAtLeastOneExists(hasText("CI 过期待办"), 15_000)
-                assertTrue(onNodeWithText("已逾期").fetchSemanticsNode().boundsInRoot.top <
-                    onNodeWithText("今天").fetchSemanticsNode().boundsInRoot.top)
+                onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+                val overdue = onNodeWithText(widgetSectionTitle("已逾期"))
+                val today = onNodeWithText(widgetSectionTitle("今天"))
+                assertTrue(overdue.fetchSemanticsNode().boundsInRoot.top < today.fetchSemanticsNode().boundsInRoot.top)
                 capture("windows-widget-overdue")
             }
         } finally {

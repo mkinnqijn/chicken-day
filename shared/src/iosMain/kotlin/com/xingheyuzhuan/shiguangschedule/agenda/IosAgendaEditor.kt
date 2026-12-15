@@ -67,6 +67,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import org.jetbrains.compose.resources.painterResource
@@ -608,7 +609,7 @@ private fun IosQuickAddActions(
                     })
                 }
             } else {
-                Box(Modifier.fillMaxSize().clickable(role = Role.Button) { setPicker(IosQuickPicker.DATE) },
+                Box(Modifier.fillMaxSize().testTag("agenda-quick-date").clickable(role = Role.Button) { setPicker(IosQuickPicker.DATE) },
                     contentAlignment = Alignment.Center) {
                     Icon(painterResource(Res.drawable.agenda_calendar),
                         stringResource(Res.string.ios_agenda_date), Modifier.size(28.dp),

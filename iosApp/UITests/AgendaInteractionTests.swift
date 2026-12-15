@@ -86,7 +86,12 @@ final class AgendaInteractionTests: XCTestCase {
 
         collapse.tap()
         XCTAssertTrue(collapse.waitForNonExistence(timeout: 10))
-        element("今天", in: app).tap()
+        let quickDate = element("agenda-quick-date", "日期", in: app)
+        XCTAssertTrue(quickDate.waitForExistence(timeout: 10))
+        quickDate.tap()
+        let today = element("今天", in: app)
+        XCTAssertTrue(today.waitForExistence(timeout: 10))
+        today.tap()
         titleField.tap()
         dismissKeyboardIntroduction(in: app)
         let title = "CI task " + String(UUID().uuidString.prefix(8))

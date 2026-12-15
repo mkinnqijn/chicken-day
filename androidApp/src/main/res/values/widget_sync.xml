@@ -1,4 +1,5 @@
 <resources>
+    <string name="course_widget_sync_idle">同步课程表</string>
     <string name="widget_sync_queued">已请求刷新，可再次点按</string>
     <string name="widget_sync_working">正在同步课程表</string>
     <string name="widget_sync_done">课程表已同步，点按可再同步</string>

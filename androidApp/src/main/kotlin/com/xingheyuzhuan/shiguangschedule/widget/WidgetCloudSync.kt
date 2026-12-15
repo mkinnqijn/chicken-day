@@ -32,7 +32,7 @@ internal fun RemoteViews.bindWidgetCloudSync(context: Context, compactHeight: Bo
 
 
 internal enum class WidgetSyncPhase(val icon: Int, val description: Int) {
-    Idle(R.drawable.ic_widget_cloud_sync, R.string.widget_cloud_sync),
+    Idle(R.drawable.ic_course_widget_sync_idle, R.string.course_widget_sync_idle),
     Queued(R.drawable.ic_widget_sync_pending, R.string.widget_sync_queued),
     Working(R.drawable.ic_widget_sync_pending, R.string.widget_sync_working),
     Synced(R.drawable.ic_widget_sync_done, R.string.widget_sync_done),
