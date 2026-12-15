@@ -8,10 +8,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -30,6 +31,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun AgendaSheet(
     groups: Boolean, dismiss: () -> Unit, canDismiss: Boolean = true,
+    fullHeight: Boolean = groups,
+    header: @Composable () -> Unit = {},
     content: @Composable (closeAfter: (() -> Unit) -> Unit) -> Unit
 ) {
     val progress = remember { Animatable(1f) }
@@ -56,22 +59,25 @@ internal fun AgendaSheet(
             val colors = MaterialTheme.colorScheme
             val density = LocalDensity.current
             Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding()
-                .then(if (groups) Modifier.fillMaxHeight() else Modifier.wrapContentHeight())
+                .then(if (fullHeight) Modifier.fillMaxHeight() else Modifier.wrapContentHeight())
                 .fillMaxWidth().graphicsLayer { translationY = size.height * progress.value + drag * (1f - progress.value) }
-                .clip(RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)).background(colors.background)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .navigationBarsPadding()) {
-                Box(Modifier.fillMaxWidth().height(28.dp).draggable(
-                    enabled = !closing && canDismiss, orientation = Orientation.Vertical,
-                    state = rememberDraggableState { drag = (drag + it).coerceAtLeast(0f) },
-                    onDragStopped = { speed ->
-                        if (drag > with(density) { 48.dp.toPx() } || speed > with(density) { 500.dp.toPx() }) close(dismiss)
-                        else androidx.compose.animation.core.animate(drag, 0f, speed, agendaSpring(300)) { value, _ -> drag = value }
+                .imePadding()) {
+                header()
+                Box {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                        .background(colors.background).pointerInput(Unit) { detectTapGestures { } }
+                        .navigationBarsPadding()) {
+                        content(close)
                     }
-                ), contentAlignment = Alignment.Center) {
-                    Spacer(Modifier.size(36.dp, 4.dp).background(colors.onSurface.copy(alpha = .22f), CircleShape))
+                    Box(Modifier.fillMaxWidth().height(12.dp).draggable(
+                        enabled = !closing && canDismiss, orientation = Orientation.Vertical,
+                        state = rememberDraggableState { drag = (drag + it).coerceAtLeast(0f) },
+                        onDragStopped = { speed ->
+                            if (drag > with(density) { 48.dp.toPx() } || speed > with(density) { 500.dp.toPx() }) close(dismiss)
+                            else androidx.compose.animation.core.animate(drag, 0f, speed, agendaSpring(300)) { value, _ -> drag = value }
+                        }
+                    ))
                 }
-                content(close)
             }
             LaunchedEffect(Unit) {
                 ready = true

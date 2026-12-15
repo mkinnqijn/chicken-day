@@ -4,14 +4,11 @@ import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.DrawableResource
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.semantics.selected
+import com.xingheyuzhuan.shiguangschedule.ui.theme.ChickenDaySettingsToggle
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -27,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -50,7 +48,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import androidx.compose.material3.Switch
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -119,6 +116,8 @@ internal fun IosAgendaEditor(
     onExtractImage: () -> Unit,
     showRecognition: Boolean = item == null,
     calendarNotice: String? = null,
+    onComplete: (Boolean) -> Unit,
+    onDelete: () -> Unit,
     onSave: (IosTodoDraft, AgendaChildEdits, RepeatEditScope) -> Unit
 ) {
     var draft by remember(initial) { mutableStateOf(initial) }
@@ -150,13 +149,15 @@ internal fun IosAgendaEditor(
         mutableStateOf(IosEditorChildren(item?.children.orEmpty(), initialChildren))
     }
     var advance by remember(item?.id, showRecognition) { mutableStateOf(item != null || !showRecognition) }
-    var flags by remember { mutableStateOf(false) }
+    val advancedPage = item == null && showRecognition && advance
+    var expanded by remember { mutableStateOf<DetailField?>(null) }
+    fun expand(field: DetailField) { expanded = field.takeUnless { expanded == it } }
     var quickPicker by remember { mutableStateOf<IosQuickPicker?>(null) }
     var requestedQuickFocus by remember { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val colors = MaterialTheme.colorScheme
-    val dateLabel = stringResource(Res.string.ios_agenda_date)
+    val dateLabel = stringResource(Res.string.ios_agenda_choose_date)
     val titleLabel = stringResource(Res.string.ios_agenda_enter_title)
     val repeatEndLabel = stringResource(Res.string.ios_agenda_repeat_end_date)
 
@@ -197,52 +198,45 @@ internal fun IosAgendaEditor(
         val editorFocusManager = LocalFocusManager.current
         val editorKeyboard = LocalSoftwareKeyboardController.current
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).imePadding()) {
-            if (item == null && showRecognition) {
-                var showInput by remember { mutableStateOf(false) }
-                LaunchedEffect(advance) {
-                    if (!advance) kotlinx.coroutines.delay(300)
-                    showInput = !advance
-                }
-                val scale by animateFloatAsState(if (showInput) 1f else 0f,
-                    if (showInput) spring(.8f, 300f, .001f) else tween(200))
-                if (!advance || scale > .001f) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)
-                    .graphicsLayer { scaleX = scale; scaleY = scale; alpha = scale.coerceIn(0f, 1f) },
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.weight(1f).height(48.dp)
-                        .background(colors.surfaceVariant, RoundedCornerShape(12.dp))
-                        .clickable(onClick = onExtractText).padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.CenterStart) {
-                        Text(stringResource(Res.string.ios_agenda_extract_text) + "…", fontSize = 16.sp, color = colors.onSurfaceVariant)
-                    }
-                    AgendaIconButton(Res.drawable.agenda_photo, stringResource(Res.string.ios_agenda_extract_image), onExtractImage, background = colors.surface)
-                }
+            val heading = when {
+                advancedPage -> Res.string.ios_agenda_advanced
+                item == null -> Res.string.ios_agenda_new_todo
+                else -> Res.string.ios_agenda_todo_detail
             }
-            Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                AgendaIconButton(Res.drawable.agenda_cross, stringResource(Res.string.ios_agenda_cancel), { if (!saving) close(onDismiss) }, background = colors.surface)
-                Text(stringResource(if (item == null) Res.string.ios_agenda_new_todo else Res.string.ios_agenda_todo_detail), style = MaterialTheme.typography.titleLarge)
-                AgendaIconButton(Res.drawable.agenda_checkmark, stringResource(Res.string.ios_agenda_done), requestSave,
-                    background = if (canSave) colors.primary else colors.surface,
-                    tint = if (canSave) colors.onPrimary else colors.onSurfaceVariant)
+            AgendaBar(stringResource(heading),
+                stringResource(if (advancedPage) Res.string.ios_agenda_collapse_advanced else Res.string.ios_agenda_cancel),
+                back = {
+                    editorFocusManager.clearFocus(force = true)
+                    editorKeyboard?.hide()
+                    if (advancedPage) advance = false else if (!saving) close(onDismiss)
+                }, cross = item == null && !advancedPage) {
+                if (!advancedPage) AgendaIconButton(Res.drawable.agenda_checkmark, stringResource(Res.string.ios_agenda_done),
+                    requestSave, modifier = Modifier.semantics { if (!canSave) disabled() },
+                    background = colors.primary, tint = colors.onPrimary)
             }
             saveError?.let { Text(it, color = colors.error) }
             // Only quick-add is a bottom sheet. The detail page owns the full safe viewport.
-            val viewport = if (item == null) Modifier.heightIn(max = 620.dp) else Modifier.weight(1f)
+            val viewport = if (!advance) Modifier.heightIn(max = 620.dp) else Modifier.weight(1f)
             Column(viewport.testTag("agenda-editor-scroll").verticalScroll(rememberScrollState())
-                .padding(top = 8.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(colors.surfaceVariant, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
+                if (!advancedPage) Row(Modifier.fillMaxWidth().heightIn(min = if (item == null) 48.dp else 68.dp)
+                    .background(if (item == null) colors.onSurface.copy(alpha = .06f) else colors.surface, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (item != null) {
+                        AgendaCheckbox(item.completed, enabled = !saving && !item.deleted, onChecked = onComplete)
+                        Spacer(Modifier.width(12.dp))
+                    }
                     BasicTextField(draft.title, { draft = draft.copy(title = it) },
-                        Modifier.fillMaxWidth().focusRequester(titleFocus).testTag("agenda-editor-title").semantics { contentDescription = titleLabel },
+                        Modifier.weight(1f).focusRequester(titleFocus).testTag("agenda-editor-title").semantics { contentDescription = titleLabel },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { requestSave() }),
-                        singleLine = true, cursorBrush = SolidColor(colors.primary),
-                        textStyle = TextStyle(fontSize = 16.sp, color = colors.onSurface),
+                        singleLine = item == null, cursorBrush = SolidColor(colors.primary),
+                        textStyle = TextStyle(fontSize = 16.sp, color = colors.onSurface,
+                            textDecoration = if (item?.completed == true) TextDecoration.LineThrough else TextDecoration.None),
                         decorationBox = { input ->
-                            if (draft.title.isBlank()) Text(titleLabel, color = colors.onSurfaceVariant)
+                            if (item != null && draft.title.isBlank()) Text(titleLabel, color = colors.onSurfaceVariant)
                             input()
                         })
                 }
@@ -276,54 +270,35 @@ internal fun IosAgendaEditor(
                         }
                     )
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton({ advance = !advance }) {
-                            Text(stringResource(if (advance) Res.string.ios_agenda_collapse_advanced else Res.string.ios_agenda_advanced))
-                        }
-                        TextButton({ flags = !flags }) {
-                            Text(if (draft.flag == 0L) stringResource(Res.string.ios_agenda_flag)
-                                else stringResource(Res.string.ios_agenda_flag_number, draft.flag))
+                    val none = stringResource(Res.string.ios_agenda_quick_none)
+                    val dateTitle = stringResource(if (schedule.multiDay) Res.string.ios_agenda_start_date else Res.string.ios_agenda_due_label)
+                    val dateRow: @Composable () -> Unit = {
+                        EditorChoice(dateTitle, schedule.dueDate?.replace('-', '/') ?: none,
+                            icon = Res.drawable.agenda_calendar, testId = "agenda-editor-date") {
+                            datePicker = AgendaPickerRequest(if (schedule.multiDay) dateTitle else dateLabel, schedule.dueDate,
+                                clear = { schedule = schedule.selectDate(null) }) { schedule = schedule.selectDate(it.agendaDate()) }
                         }
                     }
-                    if (flags) AgendaChoices(stringResource(Res.string.ios_agenda_flag)) {
-                        for (flag in 0L..7L) FilterChip(draft.flag == flag,
-                            { draft = draft.copy(flag = flag); flags = false },
-                            { Text(stringArrayResource(Res.array.ios_agenda_flag_colors)[flag.toInt()]) })
-                    }
-                }
-                AnimatedVisibility(visible = advance,
-                    enter = slideInHorizontally(agendaSpring(300)) { it },
-                    exit = slideOutHorizontally(agendaSpring(300)) { it }) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AgendaField(stringResource(Res.string.ios_agenda_notes), draft.notes, singleLine = false) {
-                            draft = draft.copy(notes = it)
-                        }
-                        EditorSection {
-                            val dateTitle = if (schedule.multiDay) stringResource(Res.string.ios_agenda_start_date) else dateLabel
-                            EditorChoice(dateTitle, schedule.dueDate ?: stringResource(Res.string.ios_agenda_quick_none),
-                                icon = Res.drawable.agenda_calendar, testId = "agenda-editor-date",
-                                clear = if (schedule.dueDate == null) null else ({ schedule = schedule.selectDate(null) })) {
-                                datePicker = AgendaPickerRequest(dateTitle, schedule.dueDate) {
-                                    schedule = schedule.selectDate(it.agendaDate())
-                                }
-                            }
-                            EditorGroup(draft.groupId, groups) { draft = draft.copy(groupId = it) }
-                        }
+                    val timeFields: @Composable () -> Unit = {
                         EditorTimeSection(schedule, today, defaultStart, { schedule = it },
                             showDate = { datePicker = it }, showTime = { timePicker = it })
+                    }
+                    val reminderFields: @Composable () -> Unit = {
                         EditorReminderSection(schedule, today, { schedule = it }, showTime = { timePicker = it })
-                        val customRule = interval != 1 || weekdays.isNotEmpty() || monthDays.isNotEmpty() ||
-                            months.isNotEmpty() || endMode != RepeatEnd.Never
-                        val repeatLabel = stringResource(Res.string.ios_agenda_repeat)
-                        val repeatSummary = when {
-                            frequency == null -> stringResource(Res.string.ios_agenda_no_repeat)
-                            customRule -> stringResource(Res.string.ios_agenda_custom_repeat)
-                            else -> requireNotNull(frequency).localizedLabel()
-                        }
+                    }
+                    val customRule = interval != 1 || weekdays.isNotEmpty() || monthDays.isNotEmpty() ||
+                        months.isNotEmpty() || endMode != RepeatEnd.Never
+                    val repeatLabel = stringResource(Res.string.ios_agenda_repeat)
+                    val repeatSummary = when {
+                        frequency == null -> stringResource(Res.string.ios_agenda_no_repeat)
+                        customRule -> stringResource(Res.string.ios_agenda_custom_repeat)
+                        else -> requireNotNull(frequency).localizedLabel()
+                    }
+                    val repeatRow: @Composable () -> Unit = {
                         Box {
-                            EditorSection(repeatLabel) {
-                                EditorChoice(stringResource(Res.string.ios_agenda_repeat_cycle), repeatSummary) { repeatMenu = true }
-                            }
+                            EditorChoice(if (item == null) stringResource(Res.string.ios_agenda_repeat_cycle) else repeatLabel,
+                                if (item != null && frequency == null) none else repeatSummary,
+                                icon = if (item == null) null else Res.drawable.agenda_repeat) { repeatMenu = true }
                             DropdownMenu(repeatMenu, { repeatMenu = false }) {
                                 fun preset(option: AgendaFrequency?) {
                                     frequency = option
@@ -349,25 +324,75 @@ internal fun IosAgendaEditor(
                                     onClick = { preset(null) })
                             }
                         }
-                        AgendaField(stringResource(Res.string.ios_agenda_location), draft.location) {
-                            draft = draft.copy(location = it)
-                        }
+                    }
+                    AgendaField(stringResource(Res.string.ios_agenda_notes), draft.notes, singleLine = false) {
+                        draft = draft.copy(notes = it)
+                    }
+                    if (item == null) {
                         EditorSection {
-                            EditorSwitch(stringResource(Res.string.ios_agenda_pinned), draft.pinned) {
-                                draft = draft.copy(pinned = it)
+                            dateRow()
+                            AgendaDivider()
+                            EditorGroup(draft.groupId, groups) { draft = draft.copy(groupId = it) }
+                        }
+                        timeFields()
+                        reminderFields()
+                        EditorSection(repeatLabel) { repeatRow() }
+                        AgendaField(stringResource(Res.string.ios_agenda_location), draft.location) { draft = draft.copy(location = it) }
+                        if (!showRecognition) FlagChoices(draft.flag) { draft = draft.copy(flag = it) }
+                    } else {
+                        EditorSection {
+                            EditorChoice(stringResource(Res.string.ios_agenda_flag),
+                                stringArrayResource(Res.array.ios_agenda_flag_colors).getOrNull(draft.flag.toInt()) ?: none,
+                                icon = Res.drawable.agenda_flag) { expand(DetailField.Flag) }
+                            if (expanded == DetailField.Flag) FlagChoices(draft.flag) {
+                                draft = draft.copy(flag = it)
+                                expanded = null
                             }
-                            if (onSendCalendar != null) {
-                                TextButton(
-                                    enabled = canSave && startDate != null,
-                                    onClick = { onSendCalendar(currentDraft(), children.edits()) }
-                                ) { Text(stringResource(Res.string.ios_agenda_sync_calendar)) }
-                                calendarNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            AgendaDivider()
+                            EditorGroup(draft.groupId, groups) { draft = draft.copy(groupId = it) }
+                            AgendaDivider()
+                            dateRow()
+                            AgendaDivider()
+                            val time = listOfNotNull(schedule.startTime, schedule.endTime).joinToString("–") { it.take(5) }
+                            EditorChoice(stringResource(Res.string.ios_agenda_editor_time),
+                                time.ifEmpty { stringResource(Res.string.ios_agenda_all_day) }, Res.drawable.agenda_clock) {
+                                expand(DetailField.Time)
                             }
+                            if (expanded == DetailField.Time) timeFields()
+                            AgendaDivider()
+                            val location = stringResource(Res.string.ios_agenda_location)
+                            EditorChoice(location, draft.location.ifBlank { none }, Res.drawable.agenda_location) {
+                                expand(DetailField.Location)
+                            }
+                            if (expanded == DetailField.Location) AgendaField(location, draft.location) { draft = draft.copy(location = it) }
+                            AgendaDivider()
+                            EditorChoice(stringResource(Res.string.ios_agenda_reminder), reminderSummary(schedule.reminder),
+                                Res.drawable.agenda_alarm) { expand(DetailField.Reminder) }
+                            if (expanded == DetailField.Reminder) reminderFields()
+                            AgendaDivider()
+                            repeatRow()
                         }
                     }
-                }
-                if (advance || item != null) {
                     EditorChildren(item?.children.orEmpty(), children, saving) { children = it }
+                    EditorSection {
+                        EditorSwitch(stringResource(Res.string.ios_agenda_pinned), draft.pinned) {
+                            draft = draft.copy(pinned = it)
+                        }
+                        if (onSendCalendar != null) {
+                            AgendaDivider()
+                            TextButton(enabled = canSave && startDate != null,
+                                onClick = { onSendCalendar(currentDraft(), children.edits()) }
+                            ) { Text(stringResource(Res.string.ios_agenda_sync_calendar)) }
+                            calendarNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                    if (item != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(Res.string.ios_agenda_created, item.createdAt.take(10).replace('-', '/')),
+                            Modifier.weight(1f), fontSize = 13.sp, color = colors.onSurfaceVariant)
+                        if (!saving && !item.deleted) AgendaIconButton(Res.drawable.agenda_trash,
+                            stringResource(Res.string.ios_agenda_delete_todos), onDelete,
+                            background = colors.surfaceVariant, tint = colors.error)
+                    }
                 }
                 if (!schedule.validRange || !validRepeat || !validReminder) {
                     Text(stringResource(Res.string.ios_agenda_invalid_schedule), color = colors.error)
@@ -376,7 +401,9 @@ internal fun IosAgendaEditor(
         }
     }
     if (item == null) {
-        AgendaSheet(groups = false, dismiss = onDismiss, canDismiss = !saving) { close -> editorContent(close) }
+        AgendaSheet(groups = false, dismiss = onDismiss, canDismiss = !saving, fullHeight = advance,
+            header = { if (showRecognition && !advance) RecognitionPill(onExtractText, onExtractImage) },
+            content = editorContent)
     } else {
         Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding()) { editorContent { after -> after() } }
@@ -459,59 +486,46 @@ internal fun IosAgendaEditor(
         val selected = picker.current?.agendaDate() ?: today
         val firstYear = minOf(today.year - 1, selected.year)
         val lastYear = maxOf(today.year + 20, selected.year)
-        val monthNames = stringArrayResource(Res.array.agenda_overview_months)
+        val monthNames = stringArrayResource(Res.array.ios_agenda_month_names)
         var year by remember(picker) { mutableStateOf(selected.year) }
         var month by remember(picker) { mutableStateOf(selected.month.ordinal + 1) }
         var day by remember(picker) { mutableStateOf(selected.day) }
         val dayCount = LocalDate(year, month, 1).plus(1, kotlinx.datetime.DateTimeUnit.MONTH)
             .plus(-1, kotlinx.datetime.DateTimeUnit.DAY).day
-        AlertDialog(onDismissRequest = { datePicker = null }, title = { Text(picker.label) },
-            text = {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(Modifier.fillMaxWidth().height(40.dp)
-                        .background(colors.surfaceVariant, RoundedCornerShape(12.dp)))
-                    Row {
-                        AgendaWheel(lastYear - firstYear + 1, selected.year - firstYear, Modifier.weight(1f),
-                            label = { (firstYear + it).toString() }) { year = firstYear + it }
-                        AgendaWheel(12, selected.month.ordinal, Modifier.weight(1.2f),
-                            label = { monthNames[it] }) { month = it + 1 }
-                        key(dayCount) {
-                            AgendaWheel(dayCount, day.coerceAtMost(dayCount) - 1, Modifier.weight(1f),
-                                label = { (it + 1).toString() }) { day = it + 1 }
-                        }
-                    }
-                }
-            }, confirmButton = {
-                TextButton({
-                    picker.select(LocalDate(year, month, day.coerceAtMost(dayCount)).toString())
-                    datePicker = null
-                }) { Text(stringResource(Res.string.ios_agenda_confirm)) }
-            }, dismissButton = { TextButton({ datePicker = null }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
+        AgendaWheelDialog(picker.label, cancel = { datePicker = null }, confirm = {
+            picker.select(LocalDate(year, month, day.coerceAtMost(dayCount)).toString())
+            datePicker = null
+        }, clear = picker.clear?.takeIf { picker.current != null }?.let { clear ->
+            { clear(); datePicker = null }
+        }) {
+            AgendaWheel(lastYear - firstYear + 1, selected.year - firstYear, Modifier.weight(1f),
+                label = { (firstYear + it).toString() }) { year = firstYear + it }
+            WheelDivider()
+            AgendaWheel(12, selected.month.ordinal, Modifier.weight(1.2f),
+                label = { monthNames[it] }) { month = it + 1 }
+            WheelDivider()
+            key(dayCount) {
+                AgendaWheel(dayCount, day.coerceAtMost(dayCount) - 1, Modifier.weight(1f),
+                    label = { (it + 1).toString() }) { day = it + 1 }
+            }
+        }
     }
     timePicker?.let { picker ->
         val selected = picker.current?.editorTime() ?: LocalTime(13, 0)
         var hour by remember(picker) { mutableStateOf(selected.hour) }
         var minute by remember(picker) { mutableStateOf(selected.minute) }
-        AlertDialog(onDismissRequest = { timePicker = null }, title = { Text(picker.label) },
-            text = {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(Modifier.fillMaxWidth().height(40.dp)
-                        .background(colors.surfaceVariant, RoundedCornerShape(12.dp)))
-                    Row {
-                        AgendaWheel(24, selected.hour, Modifier.weight(1f)) { hour = it }
-                        AgendaWheel(60, selected.minute, Modifier.weight(1f)) { minute = it }
-                    }
-                }
-            }, confirmButton = {
-                TextButton({
-                    picker.select(LocalTime(hour, minute).toString())
-                    timePicker = null
-                }) { Text(stringResource(Res.string.ios_agenda_confirm)) }
-            }, dismissButton = { TextButton({ timePicker = null }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
+        AgendaWheelDialog(picker.label, cancel = { timePicker = null }, confirm = {
+            picker.select(LocalTime(hour, minute).toString())
+            timePicker = null
+        }) {
+            AgendaWheel(24, selected.hour, Modifier.weight(1f)) { hour = it }
+            WheelDivider()
+            AgendaWheel(60, selected.minute, Modifier.weight(1f)) { minute = it }
+        }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+private enum class DetailField { Flag, Time, Location, Reminder }
 private enum class IosQuickPicker { DATE, FLAG }
 
 @Composable
@@ -528,7 +542,6 @@ private fun IosQuickAddActions(
 ) {
     val colors = MaterialTheme.colorScheme
     val flagTint = agendaFlagColors.getOrNull(flag.toInt() - 1)
-    val flagLabels = stringArrayResource(Res.array.ios_agenda_flag_colors)
     val noValue = stringResource(Res.string.ios_agenda_quick_none)
     val presets = listOf(
         null to noValue,
@@ -544,12 +557,12 @@ private fun IosQuickAddActions(
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     for ((date, label) in presets) {
-                        FilterChip(selectedDate == date, { selectDate(date) }, { Text(label, maxLines = 1) })
+                        QuickPreset(label, selectedDate == date) { selectDate(date) }
                     }
-                    FilterChip(selectedDate !in presets.map { it.first }, customDate, {
-                        Text(selectedDate?.toString()?.takeIf { selectedDate !in presets.map { item -> item.first } }
-                            ?: stringResource(Res.string.ios_agenda_quick_custom), maxLines = 1)
-                    })
+                    WheelDivider()
+                    val custom = selectedDate != null && presets.none { it.first == selectedDate }
+                    QuickPreset(if (custom) selectedDate.toString() else stringResource(Res.string.ios_agenda_quick_custom),
+                        custom, customDate)
                 }
             } else {
                 Box(Modifier.fillMaxSize().testTag("agenda-quick-date").clickable(role = Role.Button) { setPicker(IosQuickPicker.DATE) },
@@ -564,16 +577,7 @@ private fun IosQuickAddActions(
         Box(flagWidth.height(48.dp).clip(CircleShape).background(colors.surfaceVariant),
             contentAlignment = Alignment.Center) {
             if (picker == IosQuickPicker.FLAG) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(flag == 0L, { selectFlag(0L) }, { Text(noValue, maxLines = 1) })
-                    for ((index, color) in agendaFlagColors.withIndex()) {
-                        FilterChip(flag == index + 1L, { selectFlag(index + 1L) }, {
-                            Icon(painterResource(Res.drawable.agenda_flag_fill),
-                                flagLabels.getOrElse(index + 1) { (index + 1).toString() }, Modifier.size(22.dp), tint = color)
-                        })
-                    }
-                }
+                FlagChoices(flag, selectFlag)
             } else {
                 Box(Modifier.fillMaxSize().clickable(role = Role.Button) { setPicker(IosQuickPicker.FLAG) },
                     contentAlignment = Alignment.Center) {
@@ -585,7 +589,7 @@ private fun IosQuickAddActions(
         }
     }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 46.dp).clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceVariant).clickable(role = Role.Button, onClick = advanced)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -622,8 +626,12 @@ private fun AgendaWheel(
             Box(Modifier.fillMaxWidth().height(40.dp).clickable {
                 scope.launch { state.animateScrollToItem(value) }
             }, contentAlignment = Alignment.Center) {
-                Text(label(value), fontSize = (if (value == centered) 22 else 16).sp,
-                    color = if (value == centered) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(label(value), fontSize = (if (value == centered) 17 else 15).sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = when (abs(value - centered)) {
+                        0 -> 1f
+                        1 -> .45f
+                        else -> .2f
+                    }))
             }
         }
     }
@@ -631,8 +639,17 @@ private fun AgendaWheel(
 
 @Composable
 private fun AgendaField(label: String, value: String, singleLine: Boolean = true, onChange: (String) -> Unit) {
-    OutlinedTextField(value, onChange, modifier = Modifier.fillMaxWidth(), label = { Text(label) },
-        singleLine = singleLine, maxLines = if (singleLine) 1 else 4)
+    val colors = MaterialTheme.colorScheme
+    BasicTextField(value, onChange, Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(12.dp))
+        .semantics { contentDescription = label }.padding(horizontal = 12.dp),
+        textStyle = TextStyle(fontSize = 16.sp, color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
+        singleLine = singleLine, maxLines = if (singleLine) 1 else 4,
+        decorationBox = { input ->
+            Box(Modifier.heightIn(min = 48.dp).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Text(label, color = colors.onSurfaceVariant, fontSize = 16.sp)
+                input()
+            }
+        })
 }
 
 @Composable
@@ -642,7 +659,9 @@ private fun AgendaChoices(label: String, content: @Composable () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp)) { content() }
 }
 
-private data class AgendaPickerRequest(val label: String, val current: String?, val select: (String) -> Unit)
+private data class AgendaPickerRequest(
+    val label: String, val current: String?, val clear: (() -> Unit)? = null, val select: (String) -> Unit
+)
 
 private data class AgendaRepeatOptions(
     val frequency: AgendaFrequency?, val interval: Int, val weekdays: Set<DayOfWeek>,
@@ -698,9 +717,9 @@ private fun AgendaNumberChoices(label: String, options: IntRange, selected: Set<
 @Composable
 private fun EditorSection(title: String? = null, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        if (title != null) Text(title, Modifier.padding(start = 12.dp, top = 8.dp, bottom = 6.dp),
+        if (title != null) Text(title, Modifier.padding(start = 12.dp, top = 12.dp, bottom = 6.dp),
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 12.dp)) {
             content()
         }
@@ -713,7 +732,7 @@ private fun EditorSwitch(label: String, value: Boolean, enabled: Boolean = true,
         .toggleable(value, enabled = enabled, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .5f))
-        Switch(value, onCheckedChange = null, enabled = enabled)
+        ChickenDaySettingsToggle(value, onCheckedChange = null, activeColor = Color(0xFF16C65B))
     }
 }
 
@@ -728,7 +747,7 @@ private fun EditorChoice(
             .clickable(role = Role.Button, onClick = open),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (icon != null) Icon(painterResource(icon), null, Modifier.size(28.dp), tint = colors.onSurfaceVariant)
-            Text(label, Modifier.weight(1f))
+            Text(label, Modifier.weight(1f), color = colors.onSurfaceVariant)
             Box(Modifier.weight(1.5f), contentAlignment = Alignment.CenterEnd) {
                 Text(value, Modifier.background(colors.surfaceVariant, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -767,9 +786,11 @@ private fun EditorTimeSection(
         EditorSwitch(stringResource(Res.string.ios_agenda_all_day), schedule.allDay) {
             change(schedule.allDay(it, today, defaultStart))
         }
+        AgendaDivider()
         EditorSwitch(stringResource(Res.string.ios_agenda_time_range), schedule.range) {
             change(schedule.range(it, today, defaultStart))
         }
+        AgendaDivider()
         EditorSwitch(stringResource(Res.string.ios_agenda_multi_day), schedule.multiDay) {
             change(schedule.multiDay(it, today))
         }
@@ -804,11 +825,10 @@ private fun EditorClockButton(
     val colors = MaterialTheme.colorScheme
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceVariant).testTag(testId).clickable(role = Role.Button, onClick = open)
+            .background(colors.surfaceVariant).testTag(testId).semantics { contentDescription = label }.clickable(role = Role.Button, onClick = open)
             .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-            Text(time?.take(5) ?: "–:–", style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+            Text(time?.take(5) ?: "–:–", style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp, fontFeatureSettings = "tnum"),
                 color = colors.onSurface.copy(alpha = if (dimmed) .5f else 1f), maxLines = 1)
         }
         if (clear != null) {
@@ -840,14 +860,7 @@ private fun EditorReminderSection(
     var custom by remember { mutableStateOf<IosEditorReminder?>(null) }
     val clockLabel = stringResource(Res.string.ios_agenda_reminder_time)
     val canUseStart = schedule.startTime?.editorTime() != null
-    val preset = editorReminderPresets.firstOrNull { it.first == reminder.minutes.toIntOrNull() }?.second
-    val summary = when (reminder.mode) {
-        "BeforeStart" -> if (preset != null) stringResource(preset)
-            else stringResource(Res.string.ios_agenda_before_minutes, reminder.minutes)
-        "BeforeDueDate" -> if (reminder.days == "0") stringResource(Res.string.ios_agenda_on_due_date, reminder.time)
-            else stringResource(Res.string.ios_agenda_before_days, reminder.days, reminder.time)
-        else -> stringResource(Res.string.ios_agenda_quick_none)
-    }
+    val summary = reminderSummary(reminder)
     fun select(value: IosEditorReminder) {
         change(schedule.withReminder(value, today))
         custom = null
@@ -878,9 +891,11 @@ private fun EditorReminderSection(
                     onClick = { select(reminder.copy(mode = null)) })
             }
         }
+        AgendaDivider()
         EditorSwitch(stringResource(Res.string.ios_agenda_persistent), reminder.persistent, reminder.mode != null) {
             select(reminder.copy(persistent = it))
         }
+        AgendaDivider()
         EditorSwitch(stringResource(Res.string.ios_agenda_strong), reminder.strong, reminder.mode != null) {
             select(reminder.copy(strong = it))
         }
@@ -950,7 +965,8 @@ private fun EditorChildren(
                 onOpen = { open = it }, pin = {}, delete = remove,
                 promote = promote, canPromote = title.isNotBlank()
             ) {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).semantics {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp).semantics {
                     customActions = buildList {
                         if (!saving && title.isNotBlank()) add(CustomAccessibilityAction(promoteLabel) { promote(); true })
                         if (!saving) add(CustomAccessibilityAction(removeLabel) { remove(); true })
@@ -972,5 +988,46 @@ private fun EditorChildren(
     }
     AgendaField(stringResource(Res.string.ios_agenda_child_add), children.additions, singleLine = false) {
         change(children.copy(additions = it))
+    }
+}
+
+@Composable
+private fun reminderSummary(reminder: IosEditorReminder): String {
+    val preset = editorReminderPresets.firstOrNull { it.first == reminder.minutes.toIntOrNull() }?.second
+    return when (reminder.mode) {
+        "BeforeStart" -> if (preset != null) stringResource(preset)
+            else stringResource(Res.string.ios_agenda_before_minutes, reminder.minutes)
+        "BeforeDueDate" -> if (reminder.days == "0") stringResource(Res.string.ios_agenda_on_due_date, reminder.time)
+            else stringResource(Res.string.ios_agenda_before_days, reminder.days, reminder.time)
+        else -> stringResource(Res.string.ios_agenda_quick_none)
+    }
+}
+
+@Composable
+private fun QuickPreset(label: String, active: Boolean, choose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.height(48.dp).semantics { selected = active }.clickable(role = Role.Button, onClick = choose)
+        .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+        Text(label, fontSize = 15.sp, maxLines = 1, color = if (active) colors.onSurface else colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun FlagChoices(flag: Long, select: (Long) -> Unit) {
+    val labels = stringArrayResource(Res.array.ios_agenda_flag_colors)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        QuickPreset(stringResource(Res.string.ios_agenda_quick_none), flag == 0L) { select(0L) }
+        WheelDivider()
+        for ((index, color) in agendaFlagColors.withIndex()) {
+            val active = flag == index + 1L
+            Box(Modifier.size(32.dp, 48.dp).semantics {
+                contentDescription = labels[index + 1]
+                selected = active
+            }.clickable(role = Role.Button) { select(index + 1L) }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(28.dp).then(if (active) Modifier.border(2.dp, color, CircleShape) else Modifier)
+                    .padding(4.dp).background(color, CircleShape))
+            }
+        }
     }
 }

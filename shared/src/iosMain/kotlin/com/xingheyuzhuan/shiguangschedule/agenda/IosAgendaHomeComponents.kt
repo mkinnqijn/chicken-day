@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
@@ -141,11 +142,11 @@ internal fun AgendaSearch(query: String, onChange: (String) -> Unit, close: () -
         keyboard?.show()
     }
     Row(
-        Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(color.surface)
+        Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(color.surfaceVariant)
             .padding(start = 10.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(painterResource(Res.drawable.agenda_magnifying_glass), null, Modifier.size(28.dp), tint = color.primary)
+        Icon(painterResource(Res.drawable.agenda_magnifying_glass), null, Modifier.size(28.dp), tint = color.onSurfaceVariant)
         BasicTextField(
             value = query,
             onValueChange = onChange,
@@ -161,7 +162,7 @@ internal fun AgendaSearch(query: String, onChange: (String) -> Unit, close: () -
         )
         Icon(
             painterResource(Res.drawable.agenda_cross), stringResource(Res.string.ios_agenda_search_close),
-            Modifier.size(24.dp).clip(CircleShape).clickable(role = Role.Button, onClick = close), tint = color.primary
+            Modifier.size(24.dp).clip(CircleShape).clickable(role = Role.Button, onClick = close), tint = color.onSurfaceVariant
         )
     }
 }
@@ -194,13 +195,15 @@ internal fun AgendaSortPopup(
             scaleX = scale
             scaleY = scale
             this.alpha = alpha
-        }.clip(RoundedCornerShape(24.dp)).background(color.surfaceContainerHigh)
-            .border(1.dp, color.outlineVariant, RoundedCornerShape(24.dp)).padding(6.dp)) {
-            AgendaSort.entries.forEach { entry ->
+        }.shadow(12.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))
+            .background(color.surfaceContainerHigh)) {
+            AgendaSort.entries.forEachIndexed { index, entry ->
+                if (index != 0) AgendaDivider()
                 AgendaMenuRow(stringResource(entry.label), entry.icon, sort == entry) { changeSort(entry); close() }
             }
-            Spacer(Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(1.dp).background(color.outlineVariant))
+            Spacer(Modifier.fillMaxWidth().height(6.dp).background(color.surfaceVariant))
             AgendaMenuRow(stringResource(Res.string.ios_agenda_sort_ascending), Res.drawable.agenda_chevron_up, !descending) { changeDirection(false); close() }
+            AgendaDivider()
             AgendaMenuRow(stringResource(Res.string.ios_agenda_sort_descending), Res.drawable.agenda_chevron_down, descending) { changeDirection(true); close() }
         }
     }
@@ -210,13 +213,16 @@ internal fun AgendaSortPopup(
 internal fun AgendaMenuRow(label: String, icon: DrawableResource, selected: Boolean = false, onClick: () -> Unit) {
     val color = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 42.dp).clip(RoundedCornerShape(14.dp))
+        Modifier.fillMaxWidth().heightIn(min = 46.dp)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(Modifier.size(22.dp)) {
+            if (selected) Icon(painterResource(Res.drawable.agenda_checkmark), stringResource(Res.string.ios_agenda_selected),
+                Modifier.size(22.dp), tint = color.onSurface)
+        }
+        Text(label, Modifier.weight(1f).padding(horizontal = 6.dp), fontSize = 16.sp)
         Icon(painterResource(icon), null, Modifier.size(24.dp), tint = color.onSurface)
-        Text(label, Modifier.weight(1f).padding(start = 8.dp), fontSize = 16.sp)
-        if (selected) Icon(painterResource(Res.drawable.agenda_checkmark), stringResource(Res.string.ios_agenda_selected), Modifier.size(20.dp), tint = color.primary)
     }
 }
 
@@ -317,14 +323,14 @@ internal fun AgendaHomeCard(
     val shape = RoundedCornerShape(12.dp)
     val selectionAlpha by animateFloatAsState(if (selected == true) 1f else 0f, tween(100))
     var center by remember { androidx.compose.runtime.mutableStateOf(Offset.Unspecified) }
-    val textColor = color.onSurface.copy(alpha = if (item.completed) .4f else 1f)
+    val textColor = color.onSurface
     val metadataColor = color.onSurface.copy(alpha = .4f)
     val due = agendaDateLabel(item, today, now, markToday, markOverdue)
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(shape)) {
         AgendaSwipeRow(item.id, openSwipe, selected == null, item.draft.pinned, item.deleted, allowPin, onSwipeChange, onPin, onDelete) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).background(color.surface)
+                Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(shape).background(color.surface)
                     .then(if (selectionAlpha > 0f) Modifier.border(3.dp, color.primary.copy(alpha = selectionAlpha), shape) else Modifier)
                     .combinedClickable(onLongClick = onLongClick, onClick = {
                         if (openSwipe == item.id) onSwipeChange(null) else onOpen()

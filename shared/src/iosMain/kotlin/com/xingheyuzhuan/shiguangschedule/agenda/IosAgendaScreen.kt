@@ -62,7 +62,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -229,9 +228,9 @@ internal fun IosAgendaScreen(
     var monthKey by rememberSaveable { mutableStateOf(LocalDate(today.year, today.monthNumber, 1).toString()) }
     val month = remember(monthKey) { LocalDate.parse(monthKey) }
     var calendarReset by rememberSaveable { mutableStateOf(0) }
-    val monthNames = stringArrayResource(Res.array.agenda_overview_months)
+    val monthNames = stringArrayResource(Res.array.ios_agenda_month_names)
     val notifySelection by rememberUpdatedState(onSelectionModeChanged)
-    LaunchedEffect(selected != null) { notifySelection(selected != null) }
+    LaunchedEffect(selected != null, showTrash) { notifySelection(selected != null || showTrash) }
     DisposableEffect(Unit) { onDispose { notifySelection(false) } }
     LaunchedEffect(data.groups) {
         if (groupId != null && data.groups.none { it.id == groupId }) groupId = null
@@ -437,9 +436,14 @@ internal fun IosAgendaScreen(
                             }, background = actionBackground)
                         }
                         showTrash -> {
-                            AgendaIconButton(Res.drawable.agenda_cross, stringResource(Res.string.ios_agenda_back_to_agenda), { showTrash = false }, background = actionBackground)
-                            Text(stringResource(Res.string.ios_agenda_recently_deleted), color = color.onSurface, style = MaterialTheme.typography.titleLarge)
-                            AgendaIconButton(Res.drawable.agenda_square_dashed, stringResource(Res.string.ios_agenda_select_todos), { selected = emptySet() }, background = actionBackground)
+                            AgendaBack(stringResource(Res.string.ios_agenda_back_to_agenda)) { showTrash = false }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(stringResource(Res.string.ios_agenda_recently_deleted), fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(Res.string.ios_agenda_total, displayed.size), color = color.onSurfaceVariant, fontSize = 12.sp)
+                            }
+                            if (displayed.isEmpty()) Spacer(Modifier.size(48.dp))
+                            else AgendaIconButton(Res.drawable.agenda_square_dashed, stringResource(Res.string.ios_agenda_select_todos),
+                                { selected = emptySet() }, background = actionBackground)
                         }
                         overview != null -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -505,8 +509,8 @@ internal fun IosAgendaScreen(
             LazyColumn(
                 Modifier.weight(1f).then(if (overview != null && !showTrash) Modifier.nestedScroll(calendarScroll) else Modifier),
                 state = list,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(top = 12.dp, bottom = 104.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(top = if (overview != null) 8.dp else 12.dp, bottom = 104.dp)
             ) {
                 when {
                     showingTrash -> {
@@ -601,7 +605,8 @@ internal fun IosAgendaScreen(
     editor.request?.let { request ->
         LaunchedEffect(request) { notice = null }
         val item = request.item?.let { old -> data.todos.firstOrNull { it.id == old.id } ?: old }
-        IosAgendaEditor(item, request.draft, data.groups, today, initialChildren = request.recognition?.children.orEmpty(),
+        val check = item?.let { cloud.completion.previewCheckmarks[it.id] }
+        IosAgendaEditor(if (item != null && check != null) item.copy(completed = check) else item, request.draft, data.groups, today, initialChildren = request.recognition?.children.orEmpty(),
             showRecognition = request.item == null && request.recognition == null,
             calendarNotice = notice,
             onExtractText = { inputText = "" },
@@ -610,6 +615,14 @@ internal fun IosAgendaScreen(
             saving = editor.saving, saveError = error.takeIf { editor.failed },
             onSendCalendar = item?.takeUnless { it.deleted }?.let { row ->
                 { draft, edits -> sendCalendar(listOf(row.forCalendar(draft, edits))) }
+            },
+            onComplete = { state ->
+                if (item != null) cloud.completion.update(item.id, state, delayed = false) { error = retryFailed }
+            },
+            onDelete = {
+                if (item != null && !editor.saving) {
+                    askingDelete = listOf(item)
+                }
             },
             onSave = { draft, children, editScope ->
                 editor.save(scope, request, onFailure = {
@@ -706,6 +719,7 @@ internal fun IosAgendaScreen(
                     if (repeating != null) TextButton({
                         askingDelete = emptyList()
                         selected = null
+                        if (editor.request?.item?.id == repeating.id) editor.request = null
                         change { store.deleteSeries(repeating.id) }
                     }) { Text(stringResource(Res.string.ios_agenda_delete_series)) }
                 }
@@ -713,6 +727,7 @@ internal fun IosAgendaScreen(
             confirmButton = { TextButton({
                 askingDelete = emptyList()
                 selected = null
+                if (rows.any { it.id == editor.request?.item?.id }) editor.request = null
                 change { rows.forEach { store.delete(it.id, it.deleted) } }
             }) { Text(stringResource(Res.string.ios_agenda_remove)) } }, dismissButton = { TextButton({ askingDelete = emptyList() }) { Text(stringResource(Res.string.ios_agenda_cancel)) } })
     }
@@ -783,7 +798,7 @@ private fun AgendaCalendar(
         }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(24.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
         ) {
@@ -851,7 +866,7 @@ private fun AgendaCalendar(
                                         this.selected = picked
                                     }, contentAlignment = Alignment.Center
                                 ) {
-                                    Text(date.dayOfMonth.toString(), fontSize = 14.sp, color = when {
+                                    Text(date.dayOfMonth.toString(), fontSize = 15.sp, color = when {
                                         picked -> colors.onPrimary
                                         date.month == month.month -> colors.onSurface
                                         else -> colors.onSurface.copy(alpha = .5f)
@@ -932,37 +947,28 @@ private fun AgendaGroupEditor(
         }
     }
     AgendaSheet(groups = true, dismiss = dismiss) { close ->
-        Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).onGloballyPositioned {
+        Column(Modifier.fillMaxSize().onGloballyPositioned {
             top = it.positionInRoot().y
             bottom = top + it.size.height
         }.verticalScroll(scroll).padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                AgendaIconButton(Res.drawable.agenda_cross, stringResource(Res.string.ios_agenda_group_close), { close(dismiss) }, background = color.surface)
-                Text(stringResource(Res.string.ios_agenda_groups), style = MaterialTheme.typography.titleLarge)
-                AgendaIconButton(Res.drawable.agenda_folder_plus, stringResource(Res.string.ios_agenda_group_add), {
-                    group = null
-                    name = ""
-                    editing = true
-                }, background = color.surface)
-            }
-            Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = color.surface)) {
-                AgendaMenuRow(stringResource(Res.string.ios_agenda_group_count, stringResource(Res.string.ios_agenda_all_groups), todos.size), Res.drawable.agenda_folder, currentFilter == null) { close { onFilter(null) } }
-                AgendaMenuRow(stringResource(Res.string.ios_agenda_group_count, stringResource(Res.string.ios_agenda_ungrouped), counts[null] ?: 0), Res.drawable.agenda_folder, currentFilter == 0L) { close { onFilter(0L) } }
-            }
-            Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = color.surface)) {
-                val trash = stringResource(Res.string.ios_agenda_recently_deleted)
-                AgendaMenuRow(stringResource(Res.string.ios_agenda_group_count, trash, deletedCount), Res.drawable.agenda_trash, onClick = { close(onTrash) })
-            }
+            AgendaBar(stringResource(Res.string.ios_agenda_groups), stringResource(Res.string.ios_agenda_group_close),
+                back = { close(dismiss) })
+            AgendaFolderRow(stringResource(Res.string.ios_agenda_all_groups), Res.drawable.agenda_list_bullet,
+                todos.size, currentFilter == null) { close { onFilter(null) } }
+            AgendaFolderRow(stringResource(Res.string.ios_agenda_ungrouped), Res.drawable.agenda_folder_questionmark,
+                counts[null] ?: 0, currentFilter == 0L) { close { onFilter(0L) } }
+            AgendaFolderRow(stringResource(Res.string.ios_agenda_recently_deleted), Res.drawable.agenda_trash,
+                deletedCount, false) { close(onTrash) }
+            AgendaDivider()
             for ((index, entry) in ordered.withIndex()) key(entry.id) {
                 val dragging = dragId == entry.id
                 Card(Modifier.zIndex(if (dragging) 1f else 0f).graphicsLayer {
                     translationY = if (dragging) travel - (to - from) * rowStride else 0f
-                }, colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = color.surface)) {
+                }, colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = if (dragging || currentFilter == entry.id) color.surface else Color.Transparent)) {
                     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            AgendaMenuRow(stringResource(Res.string.ios_agenda_group_count, entry.name, counts[entry.id] ?: 0), Res.drawable.agenda_folder,
+                            AgendaFolderRow(entry.name, Res.drawable.agenda_folder, counts[entry.id] ?: 0,
                                 currentFilter == entry.id) { close { onFilter(entry.id) } }
                         }
                         var handleTop by remember { mutableFloatStateOf(0f) }
@@ -1018,6 +1024,11 @@ private fun AgendaGroupEditor(
                         }
                     }
                 }
+            }
+            AgendaFolderRow(stringResource(Res.string.ios_agenda_group_add), Res.drawable.agenda_folder_plus, null, false) {
+                group = null
+                name = ""
+                editing = true
             }
         }
     }

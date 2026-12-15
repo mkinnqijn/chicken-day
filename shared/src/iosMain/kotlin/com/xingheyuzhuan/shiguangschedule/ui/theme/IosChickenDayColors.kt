@@ -40,19 +40,23 @@ internal fun iosChickenDayColors(dark: Boolean, accent: Long) = chickenDayMateri
 )
 
 @Composable
-internal fun ChickenDaySettingsToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun ChickenDaySettingsToggle(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    activeColor: Color = MaterialTheme.colorScheme.primary
+) {
     val haptic = LocalHapticFeedback.current
     val track by animateColorAsState(
-        if (checked) MaterialTheme.colorScheme.primary else Color(0xFF787880).copy(alpha = .25f),
+        if (checked) activeColor else Color(0xFF787880).copy(alpha = .25f),
         tween(200)
     )
     val thumbOffset by animateDpAsState(if (checked) 21.dp else 3.dp, spring(.7f, 500f))
     Box(
         Modifier.size(46.dp, 28.dp).clip(CircleShape).background(track)
-            .toggleable(value = checked, role = Role.Switch, interactionSource = null, indication = null, onValueChange = {
+            .then(if (onCheckedChange == null) Modifier else Modifier.toggleable(value = checked, role = Role.Switch, interactionSource = null, indication = null, onValueChange = {
                 haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
                 onCheckedChange(it)
-            }),
+            })),
         contentAlignment = Alignment.CenterStart
     ) {
         Box(Modifier.offset(x = thumbOffset).size(22.dp).shadow(4.dp, CircleShape)
