@@ -134,6 +134,8 @@ data class AppSettingsModel(
      * 避免了修改一处逻辑需要动多个文件的问题。
      */
     companion object {
+        // Device-only provenance. Never infer this from a user-visible name.
+        internal val KEY_LOCAL_COURSE_SEED = stringPreferencesKey("local_course_seed")
         val KEY_CURRENT_COURSE_TABLE_ID = stringPreferencesKey("current_course_table_id")
         val KEY_REMINDER_ENABLED = booleanPreferencesKey("reminder_enabled")
         val KEY_REMIND_BEFORE_MINUTES = intPreferencesKey("remind_before_minutes")

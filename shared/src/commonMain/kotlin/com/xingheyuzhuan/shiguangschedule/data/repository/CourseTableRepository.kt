@@ -56,10 +56,13 @@ class CourseTableRepository(
         }
 
         val tableId = Uuid.random().toString()
+        val now = Clock.System.now().toEpochMilliseconds()
+        // Write the UUID marker before the transaction can publish any rows.
+        appSettingsRepository.markLocalCourseSeed(tableId)
         val defaultCourseTable = CourseTable(
             id = tableId,
-            name = "我的课表",
-            createdAt = Clock.System.now().toEpochMilliseconds()
+            name = DEFAULT_COURSE_TABLE_NAME,
+            createdAt = now
         )
         courseTableDao.insert(defaultCourseTable)
 
@@ -74,7 +77,7 @@ class CourseTableRepository(
         val exclusiveTable = TimeTable(
             id = tableId,
             name = null,
-            createdAt = Clock.System.now().toEpochMilliseconds(),
+            createdAt = now,
             defaultClassDuration = 45,
             defaultBreakDuration = 10
         )
@@ -388,7 +391,9 @@ class CourseTableRepository(
     }
 }
 
-private val defaultTimeSlots = listOf(
+internal const val DEFAULT_COURSE_TABLE_NAME = "我的课表"
+
+internal val defaultTimeSlots = listOf(
     TimeSlot(number = 1, startTime = "08:00", endTime = "08:45", timeTableId = "placeholder"),
     TimeSlot(number = 2, startTime = "08:50", endTime = "09:35", timeTableId = "placeholder"),
     TimeSlot(number = 3, startTime = "09:50", endTime = "10:35", timeTableId = "placeholder"),

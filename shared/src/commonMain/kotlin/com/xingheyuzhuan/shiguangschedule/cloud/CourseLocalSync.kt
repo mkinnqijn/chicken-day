@@ -131,6 +131,15 @@ class CoursePreferencesSync(
     private val style: StyleSettingsRepository,
     private val wallpaper: CloudWallpaperFiles
 ) {
+    internal suspend fun localSeedId() = preferences.data.first()[AppSettingsModel.KEY_LOCAL_COURSE_SEED]
+
+    internal suspend fun forgetLocalSeed(id: String) {
+        preferences.edit {
+            val key = AppSettingsModel.KEY_LOCAL_COURSE_SEED
+            if (it[key] == id) it.remove(key)
+        }
+    }
+
     private val appearanceKeys = with(AppSettingsModel) {
         listOf(KEY_THEME_MODE, KEY_USE_DYNAMIC_COLOR, KEY_CUSTOM_LIGHT_PRIMARY, KEY_CUSTOM_DARK_PRIMARY,
             KEY_SHOW_NON_CURRENT_WEEK_COURSES, KEY_SKIPPED_DATES, KEY_OFFICIAL_SKIPPED_DATES,
