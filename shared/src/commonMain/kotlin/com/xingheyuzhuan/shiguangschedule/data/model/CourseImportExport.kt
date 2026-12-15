@@ -41,7 +41,8 @@ object CourseImportExport {
         val backupTimestamp: Long,          // 备份生成的时间戳
         val appVersionCode: Int,            // 实际承载 CURRENT_SCHEMA_VERSION，代表数据协议版本
         val currentCourseTableId: String,   // 备份前用户当前激活/选中的课表 ID
-        val allTables: List<SingleTablePack> // 系统中所有课表的总集合列表
+        val allTables: List<SingleTablePack>, // 系统中所有课表的总集合列表
+        val scheduleLibrary: ScheduleLibrary? = null // 全量备份共享一份作息定义；旧版未提供
     )
 
     /**
@@ -64,7 +65,50 @@ object CourseImportExport {
         val semesterTotalWeeks: Int = 20,
         val defaultClassDuration: Int = 45,
         val defaultBreakDuration: Int = 10,
-        val firstDayOfWeek: Int = 1
+        val firstDayOfWeek: Int = 1,
+        val showWeekends: Boolean? = null // 旧版文件缺失此项时，不覆盖目标课表的设置
+    )
+
+    // SINGLE + 空 targetId 表示使用目标课表自己的专属作息。
+    // 单表 JSON 只附带所选方案的依赖，不向接收方泄露其它公共作息。
+    @Serializable
+    data class ScheduleBinding(
+        val targetType: String,
+        val targetId: String? = null,
+        val library: ScheduleLibrary? = null
+    )
+
+    @Serializable
+    data class ScheduleLibrary(
+        val tables: List<ScheduleTable> = emptyList(),
+        val combos: List<ScheduleCombo> = emptyList()
+    )
+
+    @Serializable
+    data class ScheduleTable(
+        val id: String,
+        val name: String?,
+        val createdAt: Long,
+        val defaultClassDuration: Int,
+        val defaultBreakDuration: Int,
+        val timeSlots: List<TimeSlotJsonModel>
+    )
+
+    @Serializable
+    data class ScheduleCombo(
+        val id: String,
+        val name: String,
+        val baseTimeTableId: String?,
+        val createdAt: Long,
+        val rules: List<ScheduleRule>
+    )
+
+    @Serializable
+    data class ScheduleRule(
+        val id: String,
+        val targetTimeTableId: String,
+        val startDate: String,
+        val endDate: String
     )
 
     // 导入时使用的 JSON 模型
@@ -72,7 +116,8 @@ object CourseImportExport {
     data class CourseTableImportModel(
         val courses: List<ImportCourseJsonModel>,
         val timeSlots: List<TimeSlotJsonModel>? = emptyList(),
-        val config: CourseConfigJsonModel? = null
+        val config: CourseConfigJsonModel? = null,
+        val schedule: ScheduleBinding? = null
     )
 
     @Serializable
@@ -98,7 +143,8 @@ object CourseImportExport {
     data class CourseTableExportModel(
         val courses: List<ExportCourseJsonModel>,
         val timeSlots: List<TimeSlotJsonModel>,
-        val config: CourseConfigJsonModel
+        val config: CourseConfigJsonModel,
+        val schedule: ScheduleBinding? = null
     )
 
     @Serializable

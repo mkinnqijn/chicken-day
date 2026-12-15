@@ -13,6 +13,29 @@ import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 class IosTodoSyncTest {
+    @Test fun deletedSeriesIsDormantAndRestoringItRetainsEditsOnUndo() = runBlocking {
+        val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "ios-rule-recovery-${Uuid.random()}"
+        FileSystem.SYSTEM.createDirectories(dir)
+        try {
+            val store = IosTodoStore((dir / "agenda.sqlite").toString())
+            val day = LocalDate.parse("2026-12-15")
+            val weekly = AgendaRecurrence(AgendaFrequency.Weekly, day)
+            val id = store.save(null, IosTodoDraft("练习", day.toString(), rule = weekly))
+            store.deleteSeries(id)
+            assertTrue(!store.prepareCalendar(LocalDate.parse("2026-12-22")))
+            assertTrue(store.snapshot.value.visibleTodos().isEmpty())
+            store.restore(id)
+            assertEquals(weekly, store.snapshot.value.todos.single().rule)
+            store.complete(id, true)
+            val next = store.snapshot.value.todos.single { it.id != id }
+            store.setPinned(next.id, true)
+            store.complete(id, false)
+            assertTrue(store.snapshot.value.todos.single { it.id == next.id }.draft.pinned)
+        } finally {
+            FileSystem.SYSTEM.deleteRecursively(dir)
+        }
+    }
+
     @Test
     fun singleOccurrenceEditAndDisableLeaveTheSeriesIntactAcrossSync() = runBlocking {
         val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "chicken-occurrence-${Uuid.random()}"

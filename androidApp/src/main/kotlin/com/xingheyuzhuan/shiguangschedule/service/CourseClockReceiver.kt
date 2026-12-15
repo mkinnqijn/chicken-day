@@ -11,7 +11,9 @@ import com.xingheyuzhuan.shiguangschedule.widget.FullDataSyncWorker
 class CourseClockReceiver : BroadcastReceiver() {
     companion object {
         internal const val RESTORED = "com.xingheyuzhuan.shiguangschedule.COURSE_DATA_RESTORED"
-        internal fun shouldRefresh(action: String?) = action in setOf(RESTORED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED)
+        internal fun shouldRefresh(action: String?) = action in setOf(RESTORED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED, android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
+            android.app.NotificationManager.ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED)
     }
 
     override fun onReceive(context: Context, intent: Intent) {

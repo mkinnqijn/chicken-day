@@ -182,7 +182,8 @@ class BackupRepository(
             val appSettings = appSettingsRepository.getAppSettingsOnce()
 
             val tablePacks = allTablesFromDb.map { table ->
-                val exportModel = courseConversionRepository.exportCourseTableToJson(table.id) ?: return@withContext null
+                val exportModel = courseConversionRepository.exportCourseTableToJson(table.id, includeDependencies = false)
+                    ?: return@withContext null
                 SingleTablePack(table.id, table.name, table.createdAt, exportModel)
             }
 
@@ -190,7 +191,10 @@ class BackupRepository(
                 backupTimestamp = Clock.System.now().toEpochMilliseconds(),
                 appVersionCode = CourseImportExport.COURSE_SCHEMA_VERSION,
                 currentCourseTableId = appSettings.currentCourseTableId,
-                allTables = tablePacks
+                allTables = tablePacks,
+                scheduleLibrary = database.exportScheduleLibrary(
+                    tablePacks.mapNotNull { it.tableData.schedule }, tablePacks.map { it.tableId }.toSet()
+                )
             )
 
             CourseImportExport.cbor.encodeToByteArray(TotalAppBackupEnvelope.serializer(), envelope)
@@ -225,10 +229,18 @@ class BackupRepository(
                     ImportCourseJsonModel(it.id, it.name, it.teacher, it.position, it.day, it.startSection, it.endSection, it.weeks, it.isCustomTime, it.customStartTime, it.customEndTime, it.color, it.remark, widgetShortName = it.widgetShortName)
                 },
                 timeSlots = pack.tableData.timeSlots,
-                config = pack.tableData.config
+                config = pack.tableData.config,
+                schedule = pack.tableData.schedule
             )
-            courseConversionRepository.importCourseTable(pack.tableId, importModel)
+            courseConversionRepository.importCourseTable(pack.tableId, importModel, fullRestore = true)
         }
+        val bindings = envelope.allTables.mapNotNull { pack ->
+            pack.tableData.schedule?.let { pack.tableId to it }
+        }.toMap()
+        database.restoreSchedules(
+            bindings, envelope.scheduleLibrary ?: CourseImportExport.ScheduleLibrary(),
+            envelope.allTables.map { it.tableId }.toSet(), courseConversionRepository::validateTimeSlotsOrThrow
+        )
         previousIds.forEach { courseTableDao.deleteUnusedExclusiveTimeTable(it) }
     }
 

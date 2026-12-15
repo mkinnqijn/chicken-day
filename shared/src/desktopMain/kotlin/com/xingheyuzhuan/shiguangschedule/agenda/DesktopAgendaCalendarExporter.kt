@@ -32,17 +32,33 @@ internal class DesktopAgendaCalendarExporter(
         for (row in rows.filter { !it.deleted && it.dueDate != null }) {
             val day = LocalDate.parse(row.dueDate)
             fun dayText(d: LocalDate) = d.format(DateTimeFormatter.BASIC_ISO_DATE)
-            val start = row.startTime
+            val last = row.endDate?.let(LocalDate::parse)?.takeUnless { it < day } ?: day
+            val start = row.startTime?.let(java.time.LocalTime::parse)
+            val end = row.endTime?.let(java.time.LocalTime::parse)
+            val notes = buildString {
+                append(row.notes.trim())
+                val tasks = row.children.map { it.description.trim() }.filter(String::isNotEmpty)
+                if (tasks.isNotEmpty()) {
+                    if (isNotEmpty()) append("\n\n")
+                    append("Tasks:")
+                    tasks.forEach { append("\n- ").append(it) }
+                }
+            }
             lines += listOf("BEGIN:VEVENT","UID:todo-${row.id}@chickenday","DTSTAMP:$timestamp","SUMMARY:${escape(row.title)}",
-                "LOCATION:${escape(row.location)}","DESCRIPTION:${escape(row.notes)}")
-            if (start == null) {
+                "LOCATION:${escape(row.location)}","DESCRIPTION:${escape(notes)}")
+            if (start == null && end == null) {
                 lines += "DTSTART;VALUE=DATE:${dayText(day)}"
-                lines += "DTEND;VALUE=DATE:${dayText(LocalDate.parse(row.endDate ?: row.dueDate).plusDays(1))}"
+                lines += "DTEND;VALUE=DATE:${dayText(last.plusDays(1))}"
             } else {
-                fun stamp(d: LocalDate, t: String) = dayText(d) + "T" + java.time.LocalTime.parse(t).format(DateTimeFormatter.ofPattern("HHmmss"))
-                lines += "DTSTART:${stamp(day,start)}"
-                val endTime = row.endTime ?: start.takeIf { row.endDate != null }
-                endTime?.let { lines += "DTEND:${stamp(LocalDate.parse(row.endDate ?: row.dueDate), it)}" }
+                val until = when {
+                    end == null -> last.atTime(requireNotNull(start)).plusHours(1)
+                    start != null && day == last && end <= start -> last.plusDays(1).atTime(end)
+                    else -> last.atTime(end)
+                }
+                val from = if (start == null) until.minusHours(1) else day.atTime(start)
+                val stamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
+                lines += "DTSTART:${stamp.format(from)}"
+                lines += "DTEND:${stamp.format(until)}"
             }
             lines += "END:VEVENT"
         }

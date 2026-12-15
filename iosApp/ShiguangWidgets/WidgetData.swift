@@ -184,6 +184,11 @@ struct AgendaWidgetPayload: Decodable {
     let showOverdue: Bool
     let overdueLimit: Int
 
+    static func read(from file: URL?) -> Self? {
+        guard let file, let data = try? Data(contentsOf: file) else { return nil }
+        return try? decode(data)
+    }
+
     static func decode(_ data: Data) throws -> Self {
         let decoder = JSONDecoder()
         if let payload = try? decoder.decode(Self.self, from: data) { return payload }
@@ -231,23 +236,32 @@ struct AgendaWidgetSection: Identifiable {
             else if key == tomorrow { title = WidgetLanguage.text("明天") + " " + short }
             else if key == dayAfterTomorrow { title = WidgetLanguage.text("后天") + " " + short }
             else { title = short }
-            let sorted = groups[key, default: []].sorted { a, b in
-                if key.isEmpty {
-                    func deadline(_ item: AgendaWidgetItem) -> Date {
-                        let date = WidgetDate.parseDay(item.endDate, calendar: calendar) ?? .distantPast
-                        if let time = item.endTime ?? item.startTime {
-                            return WidgetDate.courseTime(on: date, time: time, calendar: calendar, repeatedTimePolicy: .first) ?? date
-                        }
-                        return item.endDate < today ? calendar.date(byAdding: .day, value: 1, to: date) ?? date : date
+            let rows = groups[key, default: []]
+            let sorted: [AgendaWidgetItem]
+            if key.isEmpty {
+                // Parse a deadline once per item, not twice for each sort comparison.
+                let ranked = rows.map { item -> (item: AgendaWidgetItem, deadline: Date) in
+                    let date = WidgetDate.parseDay(item.endDate, calendar: calendar) ?? .distantPast
+                    if let time = item.endTime ?? item.startTime {
+                        return (item, WidgetDate.courseTime(on: date, time: time, calendar: calendar,
+                                                           repeatedTimePolicy: .first) ?? date)
                     }
-                    let lhs = deadline(a), rhs = deadline(b)
-                    if lhs != rhs { return lhs > rhs }
-                    if a.createdAt != b.createdAt { return (a.createdAt ?? "") > (b.createdAt ?? "") }
-                    return a.id > b.id
+                    let end = calendar.date(byAdding: .day, value: 1, to: date) ?? date
+                    return (item, item.endDate < today ? end : date)
                 }
-                if a.startTime != b.startTime { return (a.startTime ?? "") < (b.startTime ?? "") }
-                if a.createdAt != b.createdAt { return (a.createdAt ?? "") < (b.createdAt ?? "") }
-                return a.id < b.id
+                sorted = ranked.sorted { a, b in
+                    if a.deadline != b.deadline { return a.deadline > b.deadline }
+                    if a.item.createdAt != b.item.createdAt {
+                        return (a.item.createdAt ?? "") > (b.item.createdAt ?? "")
+                    }
+                    return a.item.id > b.item.id
+                }.map { $0.item }
+            } else {
+                sorted = rows.sorted { a, b in
+                    if a.startTime != b.startTime { return (a.startTime ?? "") < (b.startTime ?? "") }
+                    if a.createdAt != b.createdAt { return (a.createdAt ?? "") < (b.createdAt ?? "") }
+                    return a.id < b.id
+                }
             }
             return Self(
                 id: key,
@@ -255,6 +269,55 @@ struct AgendaWidgetSection: Identifiable {
                 items: key.isEmpty ? Array(sorted.prefix(max(1, min(8, overdueLimit)))) : sorted,
                 totalCount: sorted.filter { !$0.completed }.count
             )
+        }
+    }
+
+    // A large widget fits fewer than 16 rows. Keep the leading rows plus exact
+    // header counts, and regenerate the full grouping only on the day boundary.
+    static func timeline(after now: Date, payload: AgendaWidgetPayload, calendar: Calendar,
+                         hiddenCompletionTokens: Set<String> = []) -> [(date: Date, sections: [Self])] {
+        let today = WidgetDate.dayKey(now, calendar: calendar)
+        let clock = WidgetDate.secondsSinceMidnight(now, calendar: calendar)
+        var constant: [AgendaWidgetItem] = []
+        var changing: [AgendaWidgetItem] = []
+        for item in payload.items {
+            if item.completed {
+                if let token = item.completionToken, hiddenCompletionTokens.contains(token) { continue }
+                guard let completion = completionTime(item, calendar: calendar),
+                      now.timeIntervalSince(completion) < 180 else { continue }
+                changing.append(item)
+            } else if item.endDate == today, let time = item.endTime ?? item.startTime,
+                      let deadline = WidgetDate.secondsSinceMidnight(time), deadline > clock {
+                changing.append(item)
+            } else {
+                constant.append(item)
+            }
+        }
+        func group(_ items: [AgendaWidgetItem], _ date: Date) -> [Self] {
+            make(items: items, at: date, calendar: calendar, showOverdue: payload.showOverdue,
+                 overdueLimit: payload.overdueLimit)
+        }
+        let capacity = 16
+        let fixed = group(constant, now)
+        var candidates = changing
+        var extras: [String: Int] = [:]
+        for section in fixed.prefix(capacity) {
+            let rows = section.items.prefix(capacity)
+            candidates.append(contentsOf: rows)
+            extras[section.id] = section.totalCount - rows.count
+        }
+        // Refill this rolling window at its final entry. Do not enqueue an
+        // unbounded number of large payloads for a day with many time changes.
+        let dates = timelineDates(after: now, items: changing, calendar: calendar).prefix(32)
+        return dates.map { date in
+            let sameDay = calendar.isDate(date, inSameDayAs: now)
+            let groups = sameDay ? group(candidates, date) : group(constant + changing, date)
+            let sections = groups.prefix(capacity).map { section in
+                let extra = sameDay ? (extras[section.id] ?? 0) : 0
+                return Self(id: section.id, title: section.title, items: Array(section.items.prefix(capacity)),
+                            totalCount: section.totalCount + extra)
+            }
+            return (date: date, sections: sections)
         }
     }
 

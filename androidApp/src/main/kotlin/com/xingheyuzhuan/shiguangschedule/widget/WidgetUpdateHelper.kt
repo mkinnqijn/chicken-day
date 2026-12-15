@@ -18,14 +18,15 @@ import com.xingheyuzhuan.shiguangschedule.widget.list_vertical.ListVerticalNativ
 import com.xingheyuzhuan.shiguangschedule.widget.list_vertical.ListVerticalNativeRenderer
 import com.xingheyuzhuan.shiguangschedule.widget.tiny.TinyNativeProvider
 import com.xingheyuzhuan.shiguangschedule.widget.tiny.TinyNativeRenderer
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.time.LocalDate
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 // 创建一个局部的注入代理中心，用于在全局顶层方法中安全提取注入实例
 private object WidgetDependencyContainer : KoinComponent {
@@ -38,21 +39,27 @@ private object WidgetDependencyContainer : KoinComponent {
  * 系统或定时任务主动刷新 Widget 时，先把主数据库的当前数据同步到 Widget 缓存，
  * 再生成 RemoteViews，避免把旧缓存误判成当天无课。
  */
-suspend fun syncAndUpdateAllWidgets(context: Context) {
+suspend fun syncAndUpdateAllWidgets(context: Context): Boolean {
     try {
         WidgetDependencyContainer.synchronizer.syncNow(notifyCompletion = false)
-    } catch (e: Exception) {
-        Log.e("WidgetUpdateHelper", "同步 Widget 数据失败，继续使用最近一次有效缓存", e)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        // Do not replace an existing launcher display with potentially expired rows.
+        Log.e("WidgetUpdateHelper", "同步 Widget 数据失败，保留上次显示", error)
+        return false
     }
-    updateAllWidgets(context)
+    return updateAllWidgets(context)
 }
 
-/**
- * 小组件统一分发中心
- * 负责从 Repository 提取数据并分发给所有 4 种规格的原生 Renderer
- */
-suspend fun updateAllWidgets(context: Context) {
-    try {
+private val renderLock = Mutex()
+
+suspend fun updateAllWidgets(context: Context): Boolean = withContext(Dispatchers.IO) {
+    renderLock.withLock { renderWidgets(context) }
+}
+
+private suspend fun renderWidgets(context: Context): Boolean {
+    return try {
         // 1. 从 Koin 容器中动态获取单例化的仓库与 DataStore
         val repository = WidgetDependencyContainer.repository
         val styleDataStore = WidgetDependencyContainer.styleDataStore
@@ -61,19 +68,19 @@ suspend fun updateAllWidgets(context: Context) {
         val today = LocalDate.now()
         val tomorrow = today.plusDays(1)
 
-        val dbCourses = withTimeoutOrNull(3.seconds) {
+        val dbCourses = readWidgetValue(3_000L) {
             repository.getWidgetCoursesByDateRange(today.toString(), tomorrow.toString()).first()
-        } ?: emptyList()
+        } ?: return false
 
-        val currentWeek = withTimeoutOrNull(2.seconds) {
-            repository.getCurrentWeekFlow().first()
-        } ?: 0
+        val currentWeek = readWidgetValue(2_000L) {
+            repository.getCurrentWeekFlow().first() ?: 0
+        } ?: return false
 
-        val currentStyle = withTimeoutOrNull(2.seconds) {
+        val currentStyle = readWidgetValue(2_000L) {
             styleDataStore.data.first()
-        }
+        } ?: return false
 
-        val finalStyleToSync = if (currentStyle == null || currentStyle.course_color_maps.isEmpty()) {
+        val finalStyleToSync = if (currentStyle.course_color_maps.isEmpty()) {
             ScheduleGridStyle.DEFAULT.toProto()
         } else {
             currentStyle
@@ -111,26 +118,30 @@ suspend fun updateAllWidgets(context: Context) {
         )
 
         // 5. 统一分发更新
-        nativeConfigs.forEachIndexed { index, (providerClass, renderFunc) ->
+        var rendered = true
+        nativeConfigs.forEach { (providerClass, renderFunc) ->
             val componentName = ComponentName(context, providerClass)
             val ids = appWidgetManager.getAppWidgetIds(componentName)
 
             if (ids.isNotEmpty()) {
-                if (index > 0) {
-                    delay(300.milliseconds)
-                }
-
                 try {
                     val remoteViews = renderFunc(context, snapshot)
                     appWidgetManager.updateAppWidget(componentName, remoteViews)
                     Log.d("WidgetUpdateHelper", "成功刷新规格 ${providerClass.simpleName}")
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
+                    rendered = false
                     Log.e("WidgetUpdateHelper", "规格 ${providerClass.simpleName} 渲染失败", e)
                 }
             }
         }
 
+        rendered
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (e: Exception) {
-        Log.e("WidgetUpdateHelper", "更新流程异常: ${e.stackTraceToString()}")
+        Log.e("WidgetUpdateHelper", "更新流程异常", e)
+        false
     }
 }

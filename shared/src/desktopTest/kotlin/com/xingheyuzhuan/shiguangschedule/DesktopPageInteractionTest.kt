@@ -100,6 +100,12 @@ class DesktopPageInteractionTest {
             markedDate.assertIsDisplayed().performClick()
             assertEquals(alternate, selectedDay)
             onNodeWithText(markerName).assertIsDisplayed()
+            onNodeWithContentDescription("待办操作").performClick()
+            onNodeWithText("多选").performClick()
+            onNodeWithText("已选 1 项").assertIsDisplayed()
+            onNodeWithText("标记").performClick()
+            onNodeWithText("蓝").performClick()
+            waitUntil(timeoutMillis = 10_000) { cloud.todos.snapshot.value.todos.single { it.id == markerId }.draft.flag == 5L }
             onNodeWithContentDescription(day.toString()).performClick()
             waitUntilAtLeastOneExists(hasText(courseTitle), 15_000)
             val collapsed = hasText("展开月历")

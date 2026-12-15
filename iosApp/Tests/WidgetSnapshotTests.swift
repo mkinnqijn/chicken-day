@@ -16,7 +16,8 @@ struct WidgetSnapshotTests {
         try testSnapshotRefresh(snapshot)
         try testAgendaWidget(calendar: utc)
         try testCourseWidgetRefresh()
-        print("8 WidgetSnapshot test groups passed")
+        try testAgendaTimeline(calendar: utc)
+        print("9 WidgetSnapshot test groups passed")
     }
 
     static func testCourseWidgetRefresh() throws {
@@ -140,6 +141,55 @@ struct WidgetSnapshotTests {
         [{"id":8,"title":"Prior snapshot","dueDate":"2026-11-30","endDate":"2026-11-30","completed":false}]
         """.utf8))
         expect(legacy.items.first?.id == 8 && !legacy.showOverdue, "Existing installed snapshots remain readable")
+    }
+
+    static func testAgendaTimeline(calendar: Calendar) throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        expect(AgendaWidgetPayload.read(from: nil) == nil, "Missing App Group must show unavailable")
+        expect(AgendaWidgetPayload.read(from: file) == nil, "A failed snapshot read is not an empty list")
+        try Data("not json".utf8).write(to: file)
+        expect(AgendaWidgetPayload.read(from: file) == nil, "A corrupt snapshot must not show no tasks")
+        try Data("[]".utf8).write(to: file)
+        expect(AgendaWidgetPayload.read(from: file)?.items.isEmpty == true, "Valid empty snapshots stay empty")
+
+        let now = date("2026-11-30T09:00:00Z")
+        var items: [AgendaWidgetItem] = []
+        for index in 0..<2000 {
+            let day = index % 2 == 0 ? "2026-11-29" : "2026-12-01"
+            items.append(AgendaWidgetItem(id: Int64(index), title: "Static", dueDate: day, endDate: day,
+                                          startTime: nil, endTime: nil, completed: false, completedAt: nil))
+        }
+        items.append(AgendaWidgetItem(id: 2000, title: "Due", dueDate: "2026-11-30", endDate: "2026-11-30",
+                                      startTime: "09:15", endTime: "09:30", completed: false, completedAt: nil))
+        items.append(AgendaWidgetItem(id: 2001, title: "Undo", dueDate: "2026-11-29", endDate: "2026-11-29",
+                                      startTime: nil, endTime: nil, completed: true,
+                                      completedAt: "2026-11-30T08:59", createdAt: "2026-11-29T08:59"))
+        let payload = AgendaWidgetPayload(items: items, showOverdue: true, overdueLimit: 3)
+        let entries = AgendaWidgetSection.timeline(after: now, payload: payload, calendar: calendar)
+        expect(entries.count == 4, "Emit now, expiry, deadline and midnight")
+        for entry in entries {
+            let expected = AgendaWidgetSection.make(items: items, at: entry.date, calendar: calendar,
+                                                    showOverdue: true, overdueLimit: 3)
+            expect(entry.sections.map(\.id) == expected.map(\.id), "Grouping matches a full snapshot")
+            expect(entry.sections.map(\.totalCount) == expected.map(\.totalCount), "Preserve complete counts")
+            for (visible, full) in zip(entry.sections, expected) {
+                expect(visible.items.map(\.id) == full.items.prefix(16).map(\.id),
+                       "Fill rows after expiry without changing order, even at midnight")
+            }
+        }
+        var deadlines: [AgendaWidgetItem] = []
+        for minute in 1...50 {
+            let time = String(format: "10:%02d", minute)
+            deadlines.append(AgendaWidgetItem(id: Int64(minute), title: "Due", dueDate: "2026-11-30",
+                                               endDate: "2026-11-30", startTime: nil, endTime: time,
+                                               completed: false, completedAt: nil))
+        }
+        let busy = AgendaWidgetPayload(items: deadlines, showOverdue: true, overdueLimit: 2)
+        let window = AgendaWidgetSection.timeline(after: now, payload: busy, calendar: calendar)
+        expect(window.count == 32, "Timeline memory is bounded")
+        let next = AgendaWidgetSection.timeline(after: window.last!.date, payload: busy, calendar: calendar)
+        expect(next[1].date == date("2026-11-30T10:32:00Z"), "Next rolling window resumes from the last entry")
     }
 
     static func testNamesAndWireFormat(_ snapshot: ScheduleSnapshot) throws {

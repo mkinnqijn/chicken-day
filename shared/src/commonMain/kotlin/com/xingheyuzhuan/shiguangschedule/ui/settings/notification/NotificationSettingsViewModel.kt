@@ -127,7 +127,10 @@ class NotificationSettingsViewModel(
     fun updateReminderEnabled(isEnabled: Boolean) {
         viewModelScope.launch {
             val currentSettings = appSettingsRepository.getAppSettings().first()
-            appSettingsRepository.insertOrUpdateAppSettings(currentSettings.copy(reminderEnabled = isEnabled))
+            appSettingsRepository.insertOrUpdateAppSettings(currentSettings.copy(
+                reminderEnabled = isEnabled,
+                autoModeEnabled = isEnabled && currentSettings.reminderEnabled && currentSettings.autoModeEnabled
+            ))
         }
     }
 
@@ -160,7 +163,7 @@ class NotificationSettingsViewModel(
             val currentSettings = appSettingsRepository.getAppSettings().first()
             appSettingsRepository.insertOrUpdateAppSettings(
                 currentSettings.copy(
-                    autoModeEnabled = isEnabled,
+                    autoModeEnabled = isEnabled && currentSettings.reminderEnabled,
                     autoControlMode = newControlMode
                 )
             )

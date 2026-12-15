@@ -36,6 +36,8 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeSlot
 import com.xingheyuzhuan.shiguangschedule.ui.formatCourseNameForDisplay
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.BorderTypeProto
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleModeProto
+import com.xingheyuzhuan.shiguangschedule.ui.schedule.CourseClock
+import com.xingheyuzhuan.shiguangschedule.ui.schedule.courseTimeLabel
 import com.xingheyuzhuan.shiguangschedule.ui.theme.LocalIsDarkTheme
 
 internal data class CourseBlockDetailLayout(
@@ -170,7 +172,8 @@ fun CourseBlock(
     style: ScheduleGridStyleComposed,
     timeSlots: List<TimeSlot>,
     modifier: Modifier = Modifier,
-    isFloating: Boolean = false // 标记当前块是否处于长按选中/悬浮状态
+    isFloating: Boolean = false, // 标记当前块是否处于长按选中/悬浮状态
+    resolvedTime: CourseClock? = null
 ) {
     val course = courseWrapper.course
     val isDarkTheme = LocalIsDarkTheme.current
@@ -215,31 +218,11 @@ fun CourseBlock(
     val s13 = (13 * style.fontScale).sp
     val s10 = (10 * style.fontScale).sp
 
-    // 核心分支逻辑：判断 24小时模式 与 节次模式 的时间文本渲染
-    val customStartTime = course.customStartTime
-    val customEndTime = course.customEndTime
-    val customTimeString = if (customStartTime != null && customEndTime != null) "$customStartTime - $customEndTime" else null
-    val isCustomTimeCourse = customTimeString != null
-
-    val timeTextToShow = if (style.scheduleMode == ScheduleModeProto.TIME_24H_MODE) {
-        // 24小时绝对时间轴模式：全部课程都显示起止时间
-        if (isCustomTimeCourse) {
-            customTimeString
-        } else {
-            val startSlot = timeSlots.find { it.number == course.startSection }
-            val endSlot = timeSlots.find { it.number == course.endSection }
-            if (startSlot != null && endSlot != null) "${startSlot.startTime} - ${endSlot.endTime}" else null
-        }
-    } else {
-        // 传统节次模式：只有自定义课程显示起止时间；普通节次课程只有在开启展示开始时间时才显示开始时间
-        if (isCustomTimeCourse) {
-            customTimeString
-        } else if (style.showStartTime) {
-            timeSlots.find { it.number == course.startSection }?.startTime
-        } else {
-            null
-        }
-    }
+    val timeTextToShow = courseTimeLabel(
+        course, resolvedTime, timeSlots,
+        hourly = style.scheduleMode == ScheduleModeProto.TIME_24H_MODE,
+        showStartTime = style.showStartTime
+    )
 
     // 边框样式配置
     val borderColor = if (isFloating) Color(0xFF2196F3) else MaterialTheme.colorScheme.outline
@@ -324,14 +307,21 @@ fun CourseBlock(
         }
         val nameLineHeightPx = with(density) { s13.toPx() } * 1.2f
         val detailLineHeightPx = with(density) { s10.toPx() }
+        val wrapTime = timeTextToShow?.contains(" - ") == true &&
+                with(density) { contentHeight.toPx() } >= nameLineHeightPx + detailLineHeightPx * 2 &&
+                with(density) { availableTextWidth.toPx() } < detailLineHeightPx * 6.6f
+        val timeLines = when {
+            timeTextToShow == null -> 0
+            wrapTime -> 2
+            else -> 1
+        }
         val detailLayout = resolveCourseBlockDetailLayout(
             locationVisible = locationVisible,
             teacherAvailable = !style.hideTeacher && teacher.isNotBlank(),
             locationSingleLineWidthPx = locationSingleLineWidthPx,
             availableTextWidthPx = with(density) { availableTextWidth.toPx() },
             contentHeightPx = with(density) { contentHeight.toPx() },
-            heightBeforeDetailsPx = nameLineHeightPx * 2 +
-                    (if (timeTextToShow != null) detailLineHeightPx else 0f),
+            heightBeforeDetailsPx = nameLineHeightPx * 2 + timeLines * detailLineHeightPx,
             detailLineHeightPx = detailLineHeightPx
         )
 
@@ -348,12 +338,12 @@ fun CourseBlock(
         ) {
             if (timeTextToShow != null) {
                 Text(
-                    text = timeTextToShow,
+                    text = if (wrapTime) timeTextToShow.replace(" - ", "\n") else timeTextToShow,
                     fontSize = s10,
                     color = secondaryTextColor,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = textAlign,
-                    maxLines = 1,
+                    maxLines = timeLines,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(lineHeight = 1.em)
                 )

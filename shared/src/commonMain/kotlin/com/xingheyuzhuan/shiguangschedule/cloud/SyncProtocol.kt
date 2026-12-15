@@ -61,10 +61,17 @@ interface CloudTransport {
     suspend fun push(deviceId: String, batch: CloudBatch): Boolean
 }
 
+data class LocalSyncSnapshot(
+    val records: Map<String, JsonObject>,
+    // A local resource could not be read. It is not an instruction to delete the cloud copy.
+    val unavailable: Set<String> = emptySet()
+)
+
 /** Each local database applies its changed rows in a transaction and notifies its observers. */
 interface LocalSyncStore {
     suspend fun backupBeforeFirstMerge()
     suspend fun snapshot(): Map<String, JsonObject>
+    suspend fun snapshotForSync(): LocalSyncSnapshot = LocalSyncSnapshot(snapshot())
     suspend fun apply(expected: Map<String, JsonObject>, changes: Map<String, JsonObject?>)
     suspend fun prepareUpload(changes: List<CloudMutation>) = Unit
     suspend fun refreshAfterMerge() = Unit
@@ -204,11 +211,12 @@ class SyncEngine(private val checkpoint: SyncCheckpoint, private val local: Loca
                 if (change.conflict != null) conflicts++
             }
         } while (page.size == 250)
-        val snapshot = local.snapshot()
+        val (snapshot, unavailable) = local.snapshotForSync()
         val target = mutableMapOf<String, JsonObject>()
         val conflictsByKey = mutableMapOf<String, JsonObject>()
         val keys = (state.anchor.keys + snapshot.keys + known.keys).sorted()
         for (key in keys) {
+            if (key in unavailable) continue
             val remote = known[key]
             val wasSeen = state.known[key]?.version == remote?.version
             val merge = mergeRecord(state.anchor[key], snapshot[key], remote?.body,
@@ -216,8 +224,9 @@ class SyncEngine(private val checkpoint: SyncCheckpoint, private val local: Loca
             merge.body?.let { target[key] = it }
             merge.conflict?.let { conflictsByKey[key] = it }
         }
+        reconcileOfflineOccurrences(state.anchor, snapshot, known, target, conflictsByKey.keys)
         val deleted = known.filterValues { it.body == null }.keys + (state.anchor.keys - snapshot.keys)
-        val deferred = normalizeRelations(target, conflictsByKey, deleted)
+        val deferred = normalizeRelations(target, conflictsByKey, deleted - unavailable) + unavailable
         val changes = (keys - deferred).mapNotNull { key ->
             val remote = known[key]
             val body = target[key]

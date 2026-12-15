@@ -16,6 +16,8 @@ import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.CourseTa
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.CourseTableImportModel
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.ExportCourseJsonModel
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.ImportCourseJsonModel
+import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.ScheduleBinding
+import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.ScheduleLibrary
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.TimeSlotJsonModel
 import com.xingheyuzhuan.shiguangschedule.tool.CalendarAccountManager
 import com.xingheyuzhuan.shiguangschedule.tool.IcsExportTool
@@ -49,7 +51,7 @@ class CourseConversionRepository(
         return time.hour * 60 + time.minute
     }
 
-    private fun validateTimeSlotsOrThrow(timeSlots: List<TimeSlotJsonModel>) {
+    internal fun validateTimeSlotsOrThrow(timeSlots: List<TimeSlotJsonModel>) {
         if (timeSlots.isEmpty()) return
 
         val sortedSlots = timeSlots.sortedBy { it.number }
@@ -193,7 +195,7 @@ class CourseConversionRepository(
      * 逻辑说明：
      * 1. 课程数据（courses）：始终清空并重新导入。
      * 2. 时间段数据（timeSlots）：仅在 JSON 包含有效数据时覆盖专属作息（timeTableId = tableId），否则保留本地现状。
-     * 3. 配置信息（config）：仅在 JSON 包含有效数据时覆盖，且会保留本地的 showWeekends 设置。
+     * 3. 配置信息（config）：新备份恢复周末开关和作息选择，旧 JSON 缺字段时保留原有逻辑。
      */
     suspend fun importCourseTableFromJson(
         tableId: String,
@@ -203,13 +205,14 @@ class CourseConversionRepository(
     internal suspend fun importCourseTable(
         tableId: String,
         courseTableJsonModel: CourseTableImportModel,
-        showWeekends: Boolean? = null
+        showWeekends: Boolean? = null,
+        fullRestore: Boolean = false
     ) {
         courseTableJsonModel.courses.forEach { validateCustomCourseTimeOrThrow(it) }
         courseTableJsonModel.timeSlots?.let { validateTimeSlotsOrThrow(it) }
 
-        val personalized = showWeekends != null
-        val colorSize = if (personalized) 0 else styleSettingsRepository.getStyleOnce().courseColorMaps.size
+        val preserveColors = showWeekends != null || fullRestore
+        val colorSize = if (preserveColors) 0 else styleSettingsRepository.getStyleOnce().courseColorMaps.size
 
         // 处理课程数据（始终清空原有课程）
         courseDao.deleteCoursesByTableId(tableId)
@@ -220,11 +223,15 @@ class CourseConversionRepository(
         val nameToColorMap = mutableMapOf<String, Int>()
         var colorOffset = if (colorSize > 0) Random.nextInt(colorSize) else 0
 
+        val claimed = mutableSetOf<String>()
         courseTableJsonModel.courses.forEach { jsonCourse ->
-            val courseId = jsonCourse.id?.takeUnless { personalized && courseDao.exists(it) }
-                ?: Uuid.random().toString()
+            // The destination is already cleared inside this transaction; any surviving
+            // ID belongs to a different table. Remap both the course and its week rows.
+            val courseId = jsonCourse.id?.takeIf {
+                it.isNotBlank() && claimed.add(it) && (fullRestore || !courseDao.exists(it))
+            } ?: Uuid.random().toString().also(claimed::add)
 
-            val courseIndex = if (personalized) jsonCourse.color ?: 0 else getOrAssignColorByName(
+            val courseIndex = if (preserveColors) jsonCourse.color ?: 0 else getOrAssignColorByName(
                 jsonCourse = jsonCourse,
                 colorSize = colorSize,
                 nameToColorMap = nameToColorMap,
@@ -267,6 +274,7 @@ class CourseConversionRepository(
 
         // 处理时间段数据与基础作息时长配置交互
         val existingTimeTable = timeScheduleRepository.getTimeTableOnce(tableId)
+        require(existingTimeTable?.name == null) { "课表编号与现有公共作息冲突" }
         val configJson = courseTableJsonModel.config
 
         val newClassDuration = configJson?.defaultClassDuration ?: existingTimeTable?.defaultClassDuration ?: 45
@@ -281,7 +289,7 @@ class CourseConversionRepository(
         )
 
         val jsonTimeSlots = courseTableJsonModel.timeSlots
-        if (!jsonTimeSlots.isNullOrEmpty()) {
+        if (jsonTimeSlots != null && (jsonTimeSlots.isNotEmpty() || fullRestore)) {
             val timeSlotEntities = jsonTimeSlots.map { jsonTimeSlot ->
                 TimeSlot(
                     number = jsonTimeSlot.number,
@@ -302,7 +310,7 @@ class CourseConversionRepository(
             val currentConfig = appSettingsRepository.getCourseConfigOnce(tableId)
             val updatedConfig = CourseTableConfig(
                 courseTableId = tableId,
-                showWeekends = showWeekends ?: currentConfig?.showWeekends ?: false,
+                showWeekends = showWeekends ?: configJson.showWeekends ?: currentConfig?.showWeekends ?: false,
                 semesterStartDate = configJson.semesterStartDate,
                 semesterTotalWeeks = configJson.semesterTotalWeeks,
                 firstDayOfWeek = configJson.firstDayOfWeek
@@ -310,8 +318,15 @@ class CourseConversionRepository(
             appSettingsRepository.insertOrUpdateCourseConfig(updatedConfig)
         }
 
-        // 只有 JSON 确实带来了专属节次时才切换绑定；仅导入课程/配置时保留现有作息。
-        if (!jsonTimeSlots.isNullOrEmpty()) {
+        val schedule = courseTableJsonModel.schedule
+        if (schedule != null) {
+            // Full restores bind once all tables exist, so a shared plan is never duplicated.
+            if (!fullRestore) database.restoreSchedules(
+                mapOf(tableId to schedule), schedule.library ?: ScheduleLibrary(),
+                validateSlots = ::validateTimeSlotsOrThrow
+            )
+        } else if (!jsonTimeSlots.isNullOrEmpty()) {
+            // Older JSON files provided only exclusive slots; partial imports keep the current binding.
             timeScheduleRepository.bindCourseTableToTimeSchedule(
                 courseTableId = tableId,
                 targetType = CourseTimeBinding.TargetType.SINGLE,
@@ -366,7 +381,7 @@ class CourseConversionRepository(
 
         val updatedConfig = CourseTableConfig(
             courseTableId = tableId,
-            showWeekends = currentConfig?.showWeekends ?: false,
+            showWeekends = configJsonModel.showWeekends ?: currentConfig?.showWeekends ?: false,
             semesterStartDate = configJsonModel.semesterStartDate,
             semesterTotalWeeks = configJsonModel.semesterTotalWeeks,
             firstDayOfWeek = configJsonModel.firstDayOfWeek
@@ -378,7 +393,7 @@ class CourseConversionRepository(
     /**
      * 将指定课表下的所有数据导出为一个完整的 JSON 模型。
      */
-    suspend fun exportCourseTableToJson(tableId: String): CourseTableExportModel? {
+    suspend fun exportCourseTableToJson(tableId: String, includeDependencies: Boolean = true): CourseTableExportModel? {
         val coursesWithWeeks = courseDao.getCoursesWithWeeksByTableId(tableId).first()
         if (coursesWithWeeks.isEmpty() && appSettingsRepository.getCourseConfigOnce(tableId) == null) {
             return null
@@ -429,13 +444,22 @@ class CourseConversionRepository(
             semesterTotalWeeks = configToExport.semesterTotalWeeks,
             defaultClassDuration = exclusiveTimeTable?.defaultClassDuration ?: 45,
             defaultBreakDuration = exclusiveTimeTable?.defaultBreakDuration ?: 10,
-            firstDayOfWeek = configToExport.firstDayOfWeek
+            firstDayOfWeek = configToExport.firstDayOfWeek,
+            showWeekends = configToExport.showWeekends
         )
+        val binding = timeScheduleRepository.getBinding(tableId)
+        val type = binding?.targetType ?: CourseTimeBinding.TargetType.SINGLE
+        val target = binding?.targetId?.takeUnless { type == CourseTimeBinding.TargetType.SINGLE && it == tableId }
+        val schedule = ScheduleBinding(type.name, target)
+        val library = if (includeDependencies && target != null) {
+            database.exportScheduleLibrary(listOf(schedule))
+        } else null
 
         return CourseTableExportModel(
             courses = exportCourses,
             timeSlots = exportTimeSlots,
-            config = exportConfig
+            config = exportConfig,
+            schedule = schedule.copy(library = library)
         )
     }
 

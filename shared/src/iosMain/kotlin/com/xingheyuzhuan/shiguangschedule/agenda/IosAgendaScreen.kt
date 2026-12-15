@@ -73,7 +73,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.foundation.layout.navigationBarsPadding
-import kotlinx.datetime.daysUntil
+import com.xingheyuzhuan.shiguangschedule.cloud.IosAgendaSnapshot
+import com.xingheyuzhuan.shiguangschedule.cloud.markedAgendaDays
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -186,6 +187,8 @@ internal fun IosAgendaScreen(
     var aiJob by remember { mutableStateOf<Job?>(null) }
     var aiFailure by remember { mutableStateOf<String?>(null) }
     var aiResults by remember { mutableStateOf(emptyList<RecognizedAgendaTodo>()) }
+    var reviewSaving by remember { mutableStateOf(false) }
+    var reviewError by remember { mutableStateOf<String?>(null) }
     var mergeTitle by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())) }
     val today = now.date
@@ -203,6 +206,7 @@ internal fun IosAgendaScreen(
                 val recognized = agendaAiClient.extract(IosAgendaAiPreferences.settings(), IosAgendaAiPreferences.key(),
                     text, image?.let { agendaImageDataUrl(it) }, now, data.groups)
                 editor.request = null
+                reviewError = null
                 aiResults = recognized
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -296,7 +300,9 @@ internal fun IosAgendaScreen(
     var courseStyle = ScheduleGridStyle()
     if (overview != null) {
         val courseViewModel: CalendarCoursesViewModel = koinViewModel()
-        val dayCourses by remember(courseViewModel, day) { courseViewModel.observeCourses(day) }.collectAsState(emptyList())
+        val dayCourses by key(courseViewModel, day) {
+            remember { courseViewModel.observeCourses(day) }.collectAsState(emptyList())
+        }
         val gridStyle by courseViewModel.gridStyle.collectAsState()
         courses = dayCourses
         courseStyle = gridStyle
@@ -491,7 +497,7 @@ internal fun IosAgendaScreen(
             error?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = color.error) }
             notice?.let { Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall) }
             if (overview != null && !showTrash) {
-                AgendaCalendar(day, today, month, calendarReset, visible, {
+                AgendaCalendar(day, today, month, calendarReset, data, {
                     dayKey = it.toString()
                 }, { monthKey = it.toString() }, calendarExpansion, { calendarLimit = it; calendarExpansion = calendarExpansion.coerceAtMost(it) },
                     { calendarExpansion = (calendarExpansion + it).coerceIn(0f, calendarLimit) })
@@ -593,20 +599,27 @@ internal fun IosAgendaScreen(
     }
 
     editor.request?.let { request ->
+        LaunchedEffect(request) { notice = null }
         val item = request.item?.let { old -> data.todos.firstOrNull { it.id == old.id } ?: old }
         IosAgendaEditor(item, request.draft, data.groups, today, initialChildren = request.recognition?.children.orEmpty(),
-            onCompleteChild = { id, checked -> change { store.completeChild(id, checked) } },
+            showRecognition = request.item == null && request.recognition == null,
+            calendarNotice = notice,
             onExtractText = { inputText = "" },
             onExtractImage = { photoPicker.pickImage() },
             onDismiss = { if (!editor.saving) editor.request = null },
             saving = editor.saving, saveError = error.takeIf { editor.failed },
-            onSendCalendar = request.item?.takeIf { it.dueDate != null }?.let { row -> { sendCalendar(listOf(row)) } },
+            onSendCalendar = item?.takeUnless { it.deleted }?.let { row ->
+                { draft, edits -> sendCalendar(listOf(row.forCalendar(draft, edits))) }
+            },
             onSave = { draft, children, editScope ->
-                editor.save(scope, request, onFailure = { error = getString(Res.string.ios_agenda_operation_failed) }) { committed ->
+                editor.save(scope, request, onFailure = {
+                    error = getString(if (editor.request === request) Res.string.ios_agenda_operation_failed
+                        else Res.string.agenda_review_refresh_failed)
+                }) { committed ->
                     error = null
-                    store.save(request.item?.id, draft, children, editScope) {
+                    store.saveEditor(request.item?.id, draft, children, editScope, request.recognition?.completed == true) {
                         committed()
-                        request.recognition?.let { aiResults = aiResults - it }
+                        request.recognition?.let { original -> aiResults = aiResults.filterNot { it === original } }
                     }
                     cloud.afterTodoEdit()
                     if (draft.reminder != null && !requestCourseNotificationPermission()) {
@@ -637,20 +650,36 @@ internal fun IosAgendaScreen(
             confirmButton = { TextButton({ aiFailure = null }) { Text(stringResource(Res.string.ios_agenda_confirm)) } })
     }
     if (aiResults.isNotEmpty() && editor.request == null && !editor.saving) {
-        AlertDialog(onDismissRequest = { aiResults = emptyList() }, title = { Text(stringResource(Res.string.ios_agenda_check_recognition)) },
-            text = {
-                Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
-                    aiResults.forEach { result ->
-                        TextButton(onClick = {
-                            editor.request = AgendaEdit(null, result.draft, result)
-                        }) {
-                            Text(listOfNotNull(result.draft.title, result.draft.dueDate,
-                                result.draft.startTime, result.draft.location.takeIf(String::isNotBlank)).joinToString(" · "))
+        AgendaReviewDialog(aiResults, reviewSaving, reviewError,
+            label = { draft ->
+                listOfNotNull(draft.title, draft.dueDate, draft.startTime, draft.endTime,
+                    draft.location.takeIf(String::isNotBlank), data.groups.firstOrNull { it.id == draft.groupId }?.name)
+                    .joinToString(" · ")
+            },
+            update = { if (!reviewSaving) { aiResults = it; reviewError = null } },
+            open = { if (!reviewSaving) editor.request = AgendaEdit(null, it.draft, it) },
+            confirm = {
+                if (reviewSaving || aiResults.isEmpty()) return@AgendaReviewDialog
+                val batch = aiResults
+                reviewSaving = true
+                reviewError = null
+                scope.launch {
+                    try {
+                        store.saveReviewed(batch) { aiResults = emptyList() }
+                        cloud.afterTodoEdit()
+                        if (batch.any { it.draft.reminder != null } && !requestCourseNotificationPermission()) {
+                            error = getString(Res.string.ios_agenda_notification_permission)
                         }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        if (aiResults.isNotEmpty()) reviewError = getString(Res.string.agenda_review_save_failed)
+                        else error = getString(Res.string.agenda_review_refresh_failed)
+                    } finally {
+                        reviewSaving = false
                     }
                 }
-            },
-            confirmButton = { TextButton({ aiResults = emptyList() }) { Text(stringResource(Res.string.ios_agenda_close)) } })
+            })
     }
     mergeTitle?.let { title ->
         AlertDialog(onDismissRequest = { mergeTitle = null }, title = { Text(stringResource(Res.string.ios_agenda_merge_todos)) }, text = {
@@ -724,7 +753,7 @@ private fun AgendaCalendar(
     today: LocalDate,
     displayedMonth: LocalDate,
     reset: Int,
-    todos: List<IosTodo>,
+    snapshot: IosAgendaSnapshot,
     onSelect: (LocalDate) -> Unit,
     onMonthChange: (LocalDate) -> Unit,
     drag: Float,
@@ -787,26 +816,7 @@ private fun AgendaCalendar(
                 val dates = remember(first) { List(42) { first.plus(it, DateTimeUnit.DAY) } }
                 val selectedRow = (dates.indexOf(selected).coerceAtLeast(0) / 7)
                 val weeks = remember(dates) { dates.chunked(7) }
-                val datesWithTodo = remember(dates, todos) {
-                    dates.filterTo(mutableSetOf()) { date ->
-                        val dateKey = date.toString()
-                        todos.any { it.covers(dateKey) }
-                    }.apply {
-                        val templates = todos.filter { it.ruleId != null }.groupBy(IosTodo::ruleId)
-                        for (rows in templates.values) {
-                            val template = rows.minBy { it.occurrenceDate ?: it.dueDate.orEmpty() }
-                            val rule = template.rule ?: continue
-                            if (rule.frequency == AgendaFrequency.Daily && rule.createsNextOnCompletion) continue
-                            val start = template.dueDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: continue
-                            val end = template.endDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: start
-                            val span = start.daysUntil(end).coerceAtLeast(0)
-                            for (occurrence in rule.startsBetween(first.plus(-span, DateTimeUnit.DAY), dates.last())) {
-                                val through = occurrence.plus(span, DateTimeUnit.DAY)
-                                addAll(dates.filter { it in occurrence..through })
-                            }
-                        }
-                    }
-                }
+                val datesWithTodo = remember(dates, snapshot) { snapshot.markedAgendaDays(dates) }
                 val collapsed = drag == 0f
                 val visibleWeeks = if (collapsed) weeks.subList(selectedRow, selectedRow + 1) else weeks
                 // Adjacent months share dates, but only the active page should expose controls.

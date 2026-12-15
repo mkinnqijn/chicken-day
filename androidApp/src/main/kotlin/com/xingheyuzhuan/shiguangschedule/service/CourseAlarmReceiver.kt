@@ -108,12 +108,13 @@ class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    val appSettings = appSettingsRepository.getAppSettingsOnce()
-                    val isCompatMode = appSettings.compatWearableSync
-
                     if (!dndAction.isNullOrEmpty()) {
+                        // The scheduler restores app-owned silence even when a settings read fails.
                         DndSchedulerWorker.enqueueWork(ctx)
                     } else {
+                        val appSettings = appSettingsRepository.getAppSettingsOnce()
+                        if (!appSettings.reminderEnabled) return@launch
+                        val isCompatMode = appSettings.compatWearableSync
                         val courseName = intent?.getStringExtra(EXTRA_COURSE_NAME).takeUnless { it.isNullOrEmpty() }
                             ?: ctx.getString(R.string.notification_unknown_course)
 
@@ -123,7 +124,9 @@ class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
                         val courseIdString = intent?.getStringExtra(EXTRA_COURSE_ID)
 
                         if (!courseIdString.isNullOrEmpty()) {
-                            showNotification(ctx, slotId, courseName, position, teacher, isCompatMode)
+                            showNotification(
+                                ctx, slotId, courseIdFromAlarmRow(courseIdString), courseName, position, teacher, isCompatMode
+                            )
                             removeAlarmIdFromPrefs(ctx, courseIdString)
                             syncAndUpdateAllWidgets(ctx)
                         }
@@ -140,6 +143,7 @@ class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
     private fun showNotification(
         context: Context,
         notificationId: Int,
+        courseId: String,
         name: String,
         position: String,
         teacher: String,
@@ -205,7 +209,10 @@ class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
             .addAction(0, closeActionText, dismissPI)
             .setContentIntent(
                 PendingIntent.getActivity(
-                    context, 0, Intent(context, MainActivity::class.java),
+                    context, notificationId, Intent(context, MainActivity::class.java).apply {
+                        action = MainActivity.OPEN_COURSE_SCHEDULE
+                        putExtra(EXTRA_COURSE_ID, courseId)
+                    },
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             )

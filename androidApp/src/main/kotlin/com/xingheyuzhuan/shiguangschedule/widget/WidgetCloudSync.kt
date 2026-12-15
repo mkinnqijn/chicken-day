@@ -56,7 +56,11 @@ internal object WidgetSyncFeedback {
             ?: return WidgetSyncPhase.Idle
         val busy = phase == WidgetSyncPhase.Queued || phase == WidgetSyncPhase.Working
         val age = System.currentTimeMillis() - saved.getLong(UPDATED_AT, 0)
-        return if (busy && age !in 0L..120_000L) WidgetSyncPhase.Idle else phase
+        return when {
+            age !in 0L until 300_000L -> WidgetSyncPhase.Idle
+            busy && age >= 120_000L -> WidgetSyncPhase.Failed
+            else -> phase
+        }
     }
 
     @Synchronized

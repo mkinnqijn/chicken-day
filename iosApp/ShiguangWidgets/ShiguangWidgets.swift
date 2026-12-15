@@ -26,10 +26,9 @@ private enum AgendaWidgetStorage {
 
     static func payload() -> AgendaWidgetPayload? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "ScheduleAppGroup") as? String,
-              let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
-              let data = try? Data(contentsOf: directory.appendingPathComponent("todo-widget.json"))
+              let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
         else { return nil }
-        return try? AgendaWidgetPayload.decode(data)
+        return AgendaWidgetPayload.read(from: directory.appendingPathComponent("todo-widget.json"))
     }
 
     static func hiddenTokens(at date: Date) -> Set<String> {
@@ -67,6 +66,7 @@ struct HideCompletedAgendaWidgetItemIntent: AppIntent {
 private struct TodoEntry: TimelineEntry {
     let date: Date
     let sections: [AgendaWidgetSection]
+    var unavailable = false
 }
 
 private struct TodoProvider: TimelineProvider {
@@ -101,20 +101,22 @@ private struct TodoProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<TodoEntry>) -> Void) {
         let calendar = WidgetDate.calendar()
         let now = Date()
-        let payload = AgendaWidgetStorage.payload()
-        let hiddenTokens = AgendaWidgetStorage.hiddenTokens(at: now)
-        let items = (payload?.items ?? []).filter { item in
-            item.completionToken.map { !hiddenTokens.contains($0) } ?? true
+        guard let payload = AgendaWidgetStorage.payload() else {
+            let unavailable = TodoEntry(date: now, sections: [], unavailable: true)
+            completion(Timeline(entries: [unavailable], policy: .after(now.addingTimeInterval(15 * 60))))
+            return
         }
-        let dates = AgendaWidgetSection.timelineDates(after: now, items: items, calendar: calendar)
-        let entries = dates.map { entry(for: $0, payload: payload, calendar: calendar, hiddenTokens: hiddenTokens) }
-        let refresh = payload == nil ? now.addingTimeInterval(15 * 60) : (dates.last ?? now)
+        let entries = AgendaWidgetSection.timeline(
+            after: now, payload: payload, calendar: calendar,
+            hiddenCompletionTokens: AgendaWidgetStorage.hiddenTokens(at: now)
+        ).map { TodoEntry(date: $0.date, sections: $0.sections) }
+        let refresh = entries.last?.date ?? now.addingTimeInterval(15 * 60)
         completion(Timeline(entries: entries, policy: .after(refresh)))
     }
 
     private func entry(for date: Date, payload: AgendaWidgetPayload?, calendar: Calendar,
                        hiddenTokens: Set<String>) -> TodoEntry {
-        guard let todo = payload else { return TodoEntry(date: date, sections: []) }
+        guard let todo = payload else { return TodoEntry(date: date, sections: [], unavailable: true) }
         return TodoEntry(date: date, sections: AgendaWidgetSection.make(items: todo.items, at: date,
                          calendar: calendar, showOverdue: todo.showOverdue, overdueLimit: todo.overdueLimit,
                          hiddenCompletionTokens: hiddenTokens))
@@ -160,7 +162,7 @@ private struct TodoWidgetView: View {
             layout.containerBackground(for: .widget) { background }.widgetURL(destination)
         } else {
             layout.background(background).widgetURL(
-                family == .systemSmall ? URL(string: "chickenday://agenda?action=add") : destination
+                family == .systemSmall && !entry.unavailable ? URL(string: "chickenday://agenda?action=add") : destination
             )
         }
     }
@@ -172,7 +174,7 @@ private struct TodoWidgetView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 if sections.isEmpty {
-                    Text("暂无待办事项")
+                    Text(WidgetLanguage.text(entry.unavailable ? "待办数据不可用，请打开应用刷新" : "暂无待办事项"))
                         .font(.system(size: 14))
                         .foregroundStyle(WidgetColors.todoSecondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

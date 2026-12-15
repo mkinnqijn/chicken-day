@@ -115,7 +115,8 @@ fun CourseDetailBottomSheet(
             val timeStr = if (course.isCustomTime) {
                 "${course.customStartTime} - ${course.customEndTime}"
             } else {
-                "${course.startSection ?: 0}-${course.endSection ?: 0} $sectionSuffix"
+                val sections = "${course.startSection ?: 0}-${course.endSection ?: 0} $sectionSuffix"
+                block.courseTimes[course.id]?.let { "$sections · ${it.range}" } ?: sections
             }
             CourseDetailUIModel(
                 id = course.id,

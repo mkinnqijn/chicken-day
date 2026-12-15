@@ -84,7 +84,7 @@ class WindowsAgendaAcceptanceTest {
             setContent {
                 ShiguangScheduleTheme(desktopChickenDayColors(false, 0xffff8a30L), false) {
                     DesktopAgendaEditor(original, original.draft, emptyList(), base,
-                        onDismiss = {}, onSendCalendar = null, onCompleteChild = { _, _ -> }, onExtractText = {},
+                        onDismiss = {}, onSendCalendar = null, onExtractText = {},
                         onExtractImage = {}, onSave = { draft, _, scope -> result = draft to scope })
                 }
             }
@@ -167,7 +167,7 @@ class WindowsAgendaAcceptanceTest {
             assertFalse(export.opened)
             val file = Files.readString(export.file)
             assertContains(file, "DTSTART:20261205T083000")
-            assertContains(file, "DTEND:20261207T083000")
+            assertContains(file, "DTEND:20261207T093000")
             assertContains(file, "LOCATION:CI 教室")
         } finally {
             dir.toFile().deleteRecursively()

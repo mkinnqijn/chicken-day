@@ -24,7 +24,8 @@ final class ScheduleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         center.setNotificationCategories([UNNotificationCategory(identifier: "chicken-agenda-reminder", actions: [
             UNNotificationAction(identifier: "agenda-complete", title: String(localized: "完成"), options: [.authenticationRequired]),
             UNNotificationAction(identifier: "agenda-snooze", title: String(localized: "稍后提醒"), options: [.authenticationRequired])
-        ], intentIdentifiers: [], options: [])])
+        ], intentIdentifiers: [], options: []),
+        UNNotificationCategory(identifier: "chicken-course-reminder", actions: [], intentIdentifiers: [], options: [])])
         if let url = Bundle.main.url(forResource: "agenda-complete", withExtension: "wav"),
            AudioServicesCreateSystemSoundID(url as CFURL, &completionSound) == kAudioServicesNoError {
             completionObserver = NotificationCenter.default.addObserver(
@@ -108,6 +109,16 @@ final class ScheduleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let content = response.notification.request.content
+        if content.categoryIdentifier == "chicken-course-reminder" ||
+            response.notification.request.identifier.hasPrefix("course-reminder-") {
+            let id = content.userInfo["courseId"] as? String ?? ""
+            let shouldOpen = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+            Task { @MainActor in
+                defer { completionHandler() }
+                if shouldOpen { MainViewControllerKt.openCourseReminder(id: id) }
+            }
+            return
+        }
         guard content.categoryIdentifier == "chicken-agenda-reminder",
               let value = content.userInfo["todoId"] as? String, let id = Int64(value), id > 0 else {
             completionHandler()

@@ -1,4 +1,5 @@
 """Exercise the optimized APK on the CI emulator and collect frame diagnostics."""
+import os
 import re
 import subprocess
 import time
@@ -6,7 +7,7 @@ import xml.etree.ElementTree as ET
 
 
 def shell(*args):
-    return subprocess.check_output(["adb", "shell", *map(str, args)], text=True)
+    return subprocess.check_output(["adb", "shell", *map(str, args)], text=True, timeout=30)
 
 
 # Match NavigationSmokeTest's page markers so a dropped tap cannot pass the check.
@@ -33,10 +34,30 @@ def dismiss_boot_alert(root):
     return True
 
 
+def dump_hierarchy(attempt):
+    # A transient null root sometimes returns exit 0 without writing.
+    # Read only a new hierarchy from this attempt.
+    path = f"/sdcard/chicken-tabs-{os.getpid()}-{attempt}.xml"
+    try:
+        shell("rm", "-f", path)
+        shell("uiautomator", "dump", path)
+        return ET.fromstring(shell("cat", path))
+    finally:
+        try:
+            shell("rm", "-f", path)
+        except (subprocess.SubprocessError, OSError):
+            pass
+
+
 def tabs(expected=None):
-    for _ in range(8):
-        shell("uiautomator", "dump", "/sdcard/chicken-tabs.xml")
-        root = ET.fromstring(shell("cat", "/sdcard/chicken-tabs.xml"))
+    last_error = None
+    for attempt in range(8):
+        try:
+            root = dump_hierarchy(attempt)
+        except (subprocess.SubprocessError, OSError, ET.ParseError) as error:
+            last_error = error
+            time.sleep(1)
+            continue
         if dismiss_boot_alert(root):
             time.sleep(1)
             continue
@@ -52,7 +73,7 @@ def tabs(expected=None):
         if all(node is not None for node in found):
             return [tuple(map(int, re.findall(r"\d+", node.get("bounds")))) for node in found]
         time.sleep(1)
-    raise RuntimeError(f"Missing tabs or expected screen {expected} in optimized app")
+    raise RuntimeError(f"Missing tabs or expected screen {expected} in optimized app") from last_error
 
 
 def main():

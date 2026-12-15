@@ -1,6 +1,9 @@
 package com.xingheyuzhuan.shiguangschedule.cloud
 
 import androidx.sqlite.driver.NativeSQLiteDriver
+import com.xingheyuzhuan.shiguangschedule.agenda.AgendaChildEdits
+import com.xingheyuzhuan.shiguangschedule.agenda.AgendaReviewItem
+import com.xingheyuzhuan.shiguangschedule.agenda.forCalendar
 import androidx.sqlite.execSQL
 import com.xingheyuzhuan.shiguangschedule.agenda.AgendaFrequency
 import com.xingheyuzhuan.shiguangschedule.agenda.AgendaRecurrence
@@ -30,6 +33,45 @@ import kotlin.uuid.Uuid
 
 class IosAgendaFollowupTest {
     @Test
+    fun draftCalendarReviewAndPromotionStayTransactional() = temporaryDirectory { dir ->
+        val store = IosTodoStore((dir / "review.sqlite").toString())
+        val first = AgendaReviewItem(IosTodoDraft("one"), listOf("before", "before2"))
+        val second = AgendaReviewItem(IosTodoDraft("two", groupId = 77), emptyList(), true)
+        var commits = 0
+        assertFails { store.saveReviewed(listOf(first, second)) { commits++ } }
+        store.refresh()
+        assertTrue(store.snapshot.value.todos.isEmpty())
+        store.saveReviewed(listOf(first, second.copy(draft = second.draft.copy(groupId = null)))) { commits++ }
+        assertEquals(1, commits)
+        val row = store.snapshot.value.todos.single { it.title == "one" }
+        assertTrue(store.snapshot.value.todos.single { it.title == "two" }.completed)
+        val (a, b) = row.children
+        val edits = AgendaChildEdits(mapOf(a.id to listOf("new"), b.id to listOf("after"), null to listOf("extra")),
+            mapOf(a.id to true, b.id to true), setOf(a.id))
+        val draft = row.draft.copy(dueDate = "2026-12-14", endTime = "00:25", location = "edited")
+        val exported = row.forCalendar(draft, edits)
+        assertEquals(listOf("after", "extra"), exported.children.map { it.description })
+        assertEquals("edited", exported.location)
+        assertEquals("before", store.snapshot.value.todos.single { it.id == row.id }.children.first().description)
+        store.saveEditor(row.id, draft, edits) { commits++ }
+        assertEquals(2, commits)
+        assertTrue(store.snapshot.value.todos.single { it.title == "new" }.completed)
+        assertTrue(store.snapshot.value.todos.single { it.id == row.id }.children.first().completed)
+    }
+
+    @Test
+    fun overviewSkipsDeletedAndMovedSlotsButMarksTheirActualReplacements() {
+        val days = (14..18).map { LocalDate.parse("2026-12-$it") }
+        val rule = AgendaRecurrence(AgendaFrequency.Daily, days.first(), count = 4, createsNextOnCompletion = false)
+        val first = IosTodo(1, IosTodoDraft("math", days[0].toString(), rule = rule), false, "", null, false, null,
+            emptyList(), "rule", "series", days[0].toString())
+        val moved = first.copy(id = 2, occurrenceDate = days[1].toString(), ruleId = null,
+            draft = first.draft.copy(dueDate = days[4].toString(), rule = null))
+        val deleted = first.copy(id = 3, deleted = true, occurrenceDate = days[2].toString())
+        assertEquals(setOf(days[0], days[3], days[4]), IosAgendaSnapshot(listOf(first, moved, deleted)).markedAgendaDays(days))
+    }
+
+    @Test
     fun groupRenamesExcludeTheirOwnName() = temporaryDirectory { dir ->
         val store = IosTodoStore((dir / "groups.sqlite").toString())
         store.saveGroup(null, "Work")
@@ -58,6 +100,21 @@ class IosAgendaFollowupTest {
         store.save(id, draft, mapOf(child to listOf(""))) { commits++ }
         assertEquals(1, commits)
         assertEquals("unsaved", store.snapshot.value.todos.single().title)
+    }
+
+    @Test
+    fun restoringLiveBackupDoesNotMistakeATrashedTaskForALiveOne() = temporaryDirectory { dir ->
+        val store = IosTodoStore((dir / "backup-trash.sqlite").toString())
+        val backup = IosAgendaBackup(store)
+        val id = store.save(null, IosTodoDraft("复习", notes = "第七章"))
+        val live = backup.export()
+        store.delete(id, hard = false)
+        assertEquals(0, backup.preview(live).duplicateCount)
+        assertTrue(store.snapshot.value.todos.single().deleted)
+        assertEquals(1, backup.restore(live))
+        assertEquals(0, backup.restore(live))
+        assertEquals("第七章", store.snapshot.value.todos.single { !it.deleted }.notes)
+        assertEquals(1, store.snapshot.value.todos.count { it.deleted })
     }
 
     @Test

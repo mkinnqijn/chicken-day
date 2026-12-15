@@ -1,0 +1,5 @@
+<resources>
+    <string name="course_delete_opened_scheme_scope">只刪除剛開啟的排課方案（含它的所有週次）</string>
+    <string name="course_delete_same_name_scope">刪除目前課表中「%2$s」的全部 %1$d 個排課方案</string>
+    <string name="course_delete_scope_warning">刪除後無法復原；尚未儲存的變更不會保留。</string>
+</resources>

@@ -1,5 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.cloud
 
+import com.xingheyuzhuan.shiguangschedule.agenda.AgendaChildEdits
+import com.xingheyuzhuan.shiguangschedule.agenda.AgendaReviewItem
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -107,74 +109,101 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
                     row["deletedAt"] != null, row["groupName"] as? String, children[id].orEmpty().map {
                         DesktopSubTodo(it["id"] as Long, it["description"] as String, it["isCompleted"] == 1L)
                     }, row["repeatRuleId"] as? String, row["seriesId"] as? String, row["occurrenceDate"] as? String)
-            }, groups)
+            }, groups, loaded = true)
         }
     }
 
     suspend fun save(
         id: Long?, draft: DesktopTodoDraft, childEdits: Map<Long?, List<String>> = emptyMap(),
         repeatScope: DesktopRepeatScope = DesktopRepeatScope.EntireSeries
+    ): Long = saveEditor(id, draft, AgendaChildEdits(childEdits), repeatScope)
+
+    suspend fun saveEditor(
+        id: Long?, draft: DesktopTodoDraft, edits: AgendaChildEdits,
+        repeatScope: DesktopRepeatScope = DesktopRepeatScope.EntireSeries, completed: Boolean = false,
+        onCommitted: () -> Unit = {}
     ): Long {
-        require(draft.title.isNotBlank())
-        val identity = transaction { sql ->
-            val row = id?.let { sql.liveTodo(it) ?: error("Missing active todo") }
-            val series = row?.get("seriesId") as? String
-            val previousRule = sql.rule(row?.get("repeatRuleId") as? String)
-            val singleOccurrence = row != null && previousRule != null && series != null &&
-                repeatScope == DesktopRepeatScope.OnlyThis
-            if (singleOccurrence) {
-                sql.preserveSeriesTemplate(requireNotNull(row), requireNotNull(series), requireNotNull(previousRule))
-            }
-            val reminder = draft.reminder
-            val arguments = listOf(draft.title.trim(), draft.dueDate, draft.endDate, draft.startTime, draft.endTime,
-                draft.location, draft.notes, draft.pinned.sqlValue(), draft.flag, draft.groupId, reminder?.mode,
-                reminder?.offsetMinutes, reminder?.dayOffset, reminder?.time, (reminder?.persistent == true).sqlValue(),
-                (reminder?.strong == true).sqlValue())
-            val todoId = if (id == null) {
-                sql.execute("""INSERT INTO todo_items (title, dueDate, endDate, startTime, endTime, location, notes,
-                    isPinned, flag, groupId, reminderMode, reminderOffsetMinutes, reminderDayOffset,
-                    reminderTime, reminderPersistent, reminderStrong, creationDateTime, isCompleted)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""", arguments + now())
-                sql.query("SELECT last_insert_rowid() AS id").single()["id"] as Long
-            } else {
-                sql.execute("""UPDATE todo_items SET title=?, dueDate=?, endDate=?, startTime=?, endTime=?, location=?,
-                    notes=?, isPinned=?, flag=?, groupId=?, reminderMode=?, reminderOffsetMinutes=?, reminderDayOffset=?,
-                    reminderTime=?, reminderPersistent=?, reminderStrong=?, occurrenceEditedAt=
-                    CASE WHEN seriesId IS NOT NULL THEN COALESCE(occurrenceEditedAt, ?) ELSE occurrenceEditedAt END
-                    WHERE id=? AND deletedAt IS NULL""", arguments + listOf(now(), id))
-                id
-            }
-            if (singleOccurrence) {
-                if (draft.rule == null) {
-                    // Retain the occupied calendar slot without attaching this row to the rule.
-                    sql.execute("UPDATE todo_items SET repeatRuleId=NULL WHERE id=?", listOf(todoId))
-                }
-            } else {
-                val updated = if (series != null && previousRule != null && row != null) {
-                    sql.updateSeriesDraft(todoId, series, row, previousRule, draft, arguments)
-                } else draft
-                sql.updateRule(todoId, row, updated)
-            }
-            childEdits[null].orEmpty().map(String::trim).filter(String::isNotEmpty).forEach {
-                sql.execute("INSERT INTO sub_todo_items (parentId, description, isCompleted) VALUES (?, ?, 0)",
-                    listOf(todoId, it))
-            }
-            for ((childId, descriptions) in childEdits) {
-                if (childId == null) continue
-                val text = descriptions.singleOrNull()?.trim().orEmpty()
-                if (text.isEmpty()) sql.execute("DELETE FROM sub_todo_items WHERE id=? AND parentId=?", listOf(childId, todoId))
-                else sql.execute("UPDATE sub_todo_items SET description=? WHERE id=? AND parentId=?", listOf(text, childId, todoId))
-            }
-            todoId
-        }
+        val identity = transaction { sql -> writeDraft(sql, id, draft, edits, repeatScope, completed) }
+        onCommitted()
         refresh()
         return identity
     }
 
+    suspend fun flagSelected(ids: List<Long>, flag: Long) {
+        require(flag in 0L..7L)
+        transaction { sql ->
+            val editedAt = now()
+            for (id in ids) sql.setAgendaFlag(id, flag, editedAt)
+        }
+        refresh()
+    }
+
+    suspend fun saveReviewed(items: List<AgendaReviewItem<DesktopTodoDraft>>, onCommitted: () -> Unit = {}) {
+        require(items.isNotEmpty())
+        transaction { sql ->
+            for (item in items) writeDraft(sql, null, item.draft, AgendaChildEdits(mapOf(null to item.children)),
+                DesktopRepeatScope.EntireSeries, item.completed)
+        }
+        onCommitted()
+        refresh()
+    }
+
+    private suspend fun writeDraft(
+        sql: SyncSqlConnection, id: Long?, draft: DesktopTodoDraft, edits: AgendaChildEdits,
+        repeatScope: DesktopRepeatScope, completed: Boolean
+    ): Long {
+        require(draft.title.isNotBlank())
+        val row = id?.let { sql.liveTodo(it) ?: error("Missing active todo") }
+        draft.groupId?.let { group ->
+            require(sql.query("SELECT id FROM todo_groups WHERE id=?", listOf(group)).isNotEmpty())
+        }
+        val series = row?.get("seriesId") as? String
+        val previousRule = sql.rule(row?.get("repeatRuleId") as? String)
+        val singleOccurrence = row != null && previousRule != null && series != null &&
+            repeatScope == DesktopRepeatScope.OnlyThis
+        if (singleOccurrence) {
+            sql.preserveSeriesTemplate(requireNotNull(row), requireNotNull(series), requireNotNull(previousRule))
+        }
+        val reminder = draft.reminder
+        val arguments = listOf(draft.title.trim(), draft.dueDate, draft.endDate, draft.startTime, draft.endTime,
+            draft.location, draft.notes, draft.pinned.sqlValue(), draft.flag, draft.groupId, reminder?.mode,
+            reminder?.offsetMinutes, reminder?.dayOffset, reminder?.time, (reminder?.persistent == true).sqlValue(),
+            (reminder?.strong == true).sqlValue())
+        val todoId = if (id == null) {
+            sql.execute("""INSERT INTO todo_items (title, dueDate, endDate, startTime, endTime, location, notes,
+                isPinned, flag, groupId, reminderMode, reminderOffsetMinutes, reminderDayOffset,
+                reminderTime, reminderPersistent, reminderStrong, creationDateTime, isCompleted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""", arguments + now())
+            sql.query("SELECT last_insert_rowid() AS id").single()["id"] as Long
+        } else {
+            sql.execute("""UPDATE todo_items SET title=?, dueDate=?, endDate=?, startTime=?, endTime=?, location=?,
+                notes=?, isPinned=?, flag=?, groupId=?, reminderMode=?, reminderOffsetMinutes=?, reminderDayOffset=?,
+                reminderTime=?, reminderPersistent=?, reminderStrong=?, occurrenceEditedAt=
+                CASE WHEN seriesId IS NOT NULL THEN COALESCE(occurrenceEditedAt, ?) ELSE occurrenceEditedAt END
+                WHERE id=? AND deletedAt IS NULL""", arguments + listOf(now(), id))
+            id
+        }
+        if (singleOccurrence) {
+            if (draft.rule == null) {
+                // Retain the occupied calendar slot without attaching this row to the rule.
+                sql.execute("UPDATE todo_items SET repeatRuleId=NULL WHERE id=?", listOf(todoId))
+            }
+        } else {
+            val updated = if (series != null && previousRule != null && row != null) {
+                sql.updateSeriesDraft(todoId, series, row, previousRule, draft, arguments)
+            } else draft
+            sql.updateRule(todoId, row, updated)
+        }
+        if (id == null && completed) {
+            sql.execute("UPDATE todo_items SET isCompleted=1, completedDateTime=? WHERE id=?", listOf(now(), todoId))
+        }
+        sql.writeAgendaChildren(todoId, edits, now())
+        return todoId
+    }
+
     suspend fun setPinned(id: Long, pinned: Boolean) {
         transaction { sql ->
-            if (sql.liveTodo(id) == null) return@transaction
-            sql.execute("UPDATE todo_items SET isPinned=? WHERE id=?", listOf(pinned.sqlValue(), id))
+            sql.setAgendaPinned(id, pinned, now())
         }
         refresh()
     }
@@ -197,7 +226,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
                 val date = ((row["occurrenceDate"] ?: row["dueDate"]) as? String)?.agendaDate() ?: return@transaction
                 val count = sql.query("SELECT count(*) AS n FROM todo_items WHERE seriesId=?", listOf(series))
                     .single()["n"] as Long
-                val next = rule.nextAfterCompletion(date, count.toInt()) ?: return@transaction
+                val next = sql.nextLiveAgendaSlot(rule, date, count.toInt(), series) ?: return@transaction
                 val template = if (row["occurrenceEditedAt"] != null) {
                     sql.seriesTemplate(requireNotNull(row["repeatRuleId"] as? String)) ?: row
                 } else row
@@ -309,7 +338,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
 
     suspend fun delete(id: Long, hard: Boolean) {
         transaction {
-            if (hard) it.execute("DELETE FROM todo_items WHERE id = ? AND deletedAt IS NOT NULL", listOf(id))
+            if (hard) it.purgeTrashedAgendaItem(id)
             else it.execute("UPDATE todo_items SET deletedAt = ? WHERE id = ? AND deletedAt IS NULL", listOf(now(), id))
         }
         refresh()
@@ -320,7 +349,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
             val row = sql.liveTodo(id) ?: return@transaction
             val series = row["seriesId"] ?: return@transaction
             sql.execute("UPDATE todo_items SET deletedAt=? WHERE seriesId=? AND deletedAt IS NULL", listOf(now(), series))
-            sql.execute("DELETE FROM repeat_rules WHERE id=? AND seriesId=?", listOf(row["repeatRuleId"], series))
+            // Rules stay attached while items are recoverable. Only live items can seed recurrence.
         }
         refresh()
     }

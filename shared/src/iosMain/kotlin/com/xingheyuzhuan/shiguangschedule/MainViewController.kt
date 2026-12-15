@@ -63,6 +63,12 @@ fun openCourseSchedulePage() {
     requestedDestination.value = Destination.CourseSchedule
 }
 
+fun openCourseReminder(id: String) {
+    agendaTodoToOpen.value = null
+    agendaAddRequested.value = false
+    requestedDestination.value = if (id.isNotBlank()) Destination.AddEditCourse(id) else Destination.CourseSchedule
+}
+
 fun requestCloudSync() {
     initKoin()
     dayCloud.requestSync()

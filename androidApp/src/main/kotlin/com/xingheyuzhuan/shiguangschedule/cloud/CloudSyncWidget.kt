@@ -11,6 +11,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.xingheyuzhuan.shiguangschedule.MyApplication
+import com.xingheyuzhuan.shiguangschedule.data.sync.SyncManager
+import com.xingheyuzhuan.shiguangschedule.widget.updateAllWidgets
 import com.xingheyuzhuan.shiguangschedule.data.sync.WidgetDataSynchronizer
 import com.xingheyuzhuan.shiguangschedule.widget.WidgetSyncFeedback
 import com.xingheyuzhuan.shiguangschedule.widget.WidgetSyncPhase
@@ -58,7 +60,11 @@ class CourseWidgetSyncWorker(context: Context, parameters: WorkerParameters) : C
             val sync: (suspend () -> WidgetCloudResult)? = if (online && cloud != null) {
                 { withTimeoutOrNull(30_000L) { cloud.syncForWidget() } ?: WidgetCloudResult.Failed }
             } else null
-            val outcome = refreshWidget(sync) { GlobalContext.get().get<WidgetDataSynchronizer>().syncNow() }
+            val outcome = refreshWidget(sync, render = { updateAllWidgets(app) }) {
+                val koin = GlobalContext.get()
+                koin.get<WidgetDataSynchronizer>().syncNow(notifyCompletion = false)
+                koin.get<SyncManager>().scheduleCourseAlarms()
+            }
             WidgetSyncFeedback.publish(app, when (outcome) {
                 WidgetCloudResult.Synced -> WidgetSyncPhase.Synced
                 WidgetCloudResult.LocalOnly -> WidgetSyncPhase.LocalOnly

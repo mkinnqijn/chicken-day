@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.xingheyuzhuan.shiguangschedule.data.sync.WidgetDataSynchronizer
+import kotlinx.coroutines.CancellationException
 import org.koin.android.annotation.KoinWorker
 
 /**
@@ -18,8 +19,7 @@ class WidgetUiUpdateWorker(
 ) : CoroutineWorker(appContext, workerParams) {
     override suspend fun doWork(): Result {
         Log.d("WidgetSync", "WidgetUiUpdateWorker 开始执行")
-        syncAndUpdateAllWidgets(applicationContext)
-        return Result.success()
+        return if (syncAndUpdateAllWidgets(applicationContext)) Result.success() else Result.retry()
     }
 }
 
@@ -38,8 +38,11 @@ class FullDataSyncWorker(
         try {
             widgetDataSynchronizer.syncNow()
             return Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
-            return Result.failure()
+            Log.w("WidgetSync", "每日同步失败，稍后重试", e)
+            return Result.retry()
         }
     }
 }

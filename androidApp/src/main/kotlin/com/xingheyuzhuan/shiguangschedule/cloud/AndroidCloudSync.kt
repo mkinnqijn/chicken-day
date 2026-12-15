@@ -23,6 +23,8 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepository
+import com.xingheyuzhuan.shiguangschedule.data.sync.SyncManager
+import com.xingheyuzhuan.shiguangschedule.widget.updateAllWidgets
 import com.xingheyuzhuan.shiguangschedule.data.sync.WidgetDataSynchronizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -168,7 +170,11 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
 
     suspend fun syncNow(): Boolean = scheduler.awaitSync()
 
-    private suspend fun performSync(): Boolean = syncForWidget() != WidgetCloudResult.Failed
+    private suspend fun performSync(): Boolean {
+        val result = syncForWidget()
+        if (result == WidgetCloudResult.Synced) updateAllWidgets(app)
+        return result != WidgetCloudResult.Failed
+    }
 
     internal suspend fun syncForWidget(): WidgetCloudResult = syncLock.withLock {
         report.restoreSuccessTime()
@@ -191,7 +197,8 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
     }
 
     private suspend fun refreshViews() {
-        koin.get<WidgetDataSynchronizer>().syncNow()
+        koin.get<WidgetDataSynchronizer>().syncNow(notifyCompletion = false)
+        koin.get<SyncManager>().scheduleCourseAlarms()
         TodayTodoWidgetRefresh.request(app, "cloud_sync")
         viewsRefreshed = true
     }

@@ -136,7 +136,8 @@ class TodoRepository(
     }
 
     fun getDatesWithTodo(): Flow<List<LocalDate>> {
-        return combine(todosForDisplay, todoDao.getAllRepeatRules()) { todos, rules ->
+        return combine(todosForDisplay, todoDao.getAllRepeatRules(), todoDao.getOccupiedCalendarSlots()) { todos, rules, slots ->
+            val occupied = slots.toHashSet()
             val today = LocalDate.now()
             val visibleStart = today.minusYears(1)
             val visibleEnd = today.plusYears(2)
@@ -146,8 +147,8 @@ class TodoRepository(
                 }
                 val templates = todos
                     .map(TodoItemWithSubTodos::todoItem)
-                    .filter { it.seriesId != null }
-                    .groupBy { requireNotNull(it.seriesId) }
+                    .filter { it.seriesId != null && it.repeatRuleId != null }
+                    .groupBy { it.seriesId to it.repeatRuleId }
                     .mapValues { (_, items) ->
                         items.minWithOrNull(
                             compareBy<TodoItem> { it.generatedFromTodoId != null }
@@ -156,9 +157,9 @@ class TodoRepository(
                         )
                     }
                 rules.filterNot { it.isCompletionDrivenDaily() }.forEach { rule ->
-                    val template = templates[rule.seriesId] ?: return@forEach
+                    val template = templates[rule.seriesId to rule.id] ?: return@forEach
                     val spanDays = template.multiDaySpanDays()
-                    rule.occurrencesBetween(visibleStart, visibleEnd).forEach { occurrence ->
+                    rule.unoccupiedStarts(visibleStart, visibleEnd, occupied).forEach { occurrence ->
                         addTodoDateRange(occurrence, occurrence.plusDays(spanDays))
                     }
                 }
@@ -171,6 +172,7 @@ class TodoRepository(
             todoDao.getAllRepeatRulesSnapshot().filterNot { it.isCompletionDrivenDaily() }.forEach { rule ->
                 val seriesItems = todoDao.getTodosBySeriesIdSnapshot(rule.seriesId)
                 val templateWithSubTodos = seriesItems
+                    .filter { it.todoItem.deletedAt == null && it.todoItem.repeatRuleId == rule.id }
                     .minWithOrNull(
                         compareBy<TodoItemWithSubTodos> {
                             it.todoItem.generatedFromTodoId != null
@@ -368,7 +370,7 @@ class TodoRepository(
             if (active.isNotEmpty()) {
                 todoDao.softDeleteByIds(active.map(TodoItem::id), LocalDateTime.now())
             }
-            item.repeatRuleId?.let { todoDao.deleteRepeatRuleById(it) }
+            // Keep the rule for explicit restoration; deleted rows can never seed the calendar.
             active
         }
     }
@@ -642,9 +644,11 @@ class TodoRepository(
         if (deletedTodos.isEmpty()) return
 
         deletedTodos.forEach { deleteCalendarEventIfPresent(it) }
-        deletedTodos.map { it.id }
-            .chunked(SQLITE_BIND_PARAMETER_CHUNK_SIZE)
-            .forEach { chunk -> todoDao.hardDeleteByIds(chunk) }
+        todoDatabase.withTransaction {
+            deletedTodos.map { it.id }.chunked(SQLITE_BIND_PARAMETER_CHUNK_SIZE)
+                .forEach { chunk -> todoDao.hardDeleteByIds(chunk) }
+            deletedTodos.mapNotNull { it.repeatRuleId }.distinct().forEach { todoDao.deleteUnreferencedRule(it) }
+        }
     }
 
     suspend fun deleteExpiredRecentlyDeleted(now: LocalDateTime = LocalDateTime.now()): Int {
@@ -653,9 +657,12 @@ class TodoRepository(
         if (expiredTodos.isEmpty()) return 0
 
         expiredTodos.forEach { deleteCalendarEventIfPresent(it) }
-        return expiredTodos.map { it.id }
-            .chunked(SQLITE_BIND_PARAMETER_CHUNK_SIZE)
-            .sumOf { ids -> todoDao.hardDeleteRecentlyDeletedByIds(ids, cutoff) }
+        return todoDatabase.withTransaction {
+            val count = expiredTodos.map { it.id }.chunked(SQLITE_BIND_PARAMETER_CHUNK_SIZE)
+                .sumOf { ids -> todoDao.hardDeleteRecentlyDeletedByIds(ids, cutoff) }
+            expiredTodos.mapNotNull { it.repeatRuleId }.distinct().forEach { todoDao.deleteUnreferencedRule(it) }
+            count
+        }
     }
 
     suspend fun updateCompletedStatusByIds(
@@ -726,7 +733,7 @@ class TodoRepository(
     }
 
     suspend fun updatePinned(id: Int, isPinned: Boolean) {
-        todoDao.updatePinned(id, isPinned)
+        todoDao.updatePinned(id, isPinned, LocalDateTime.now())
     }
 
     suspend fun updateFlagByIds(ids: List<Int>, flag: Int) {
@@ -951,8 +958,13 @@ class TodoRepository(
         val occurrenceDate = completedTodo.occurrenceDate ?: completedTodo.dueDate ?: return
         val rule = todoDao.getRepeatRuleByIdSnapshot(ruleId) ?: return
         val occurrenceCount = todoDao.countTodosBySeriesIdSnapshot(seriesId)
-        val nextDate = rule.nextOccurrence(occurrenceDate, occurrenceCount) ?: return
-        if (todoDao.getTodoBySeriesOccurrenceSnapshot(seriesId, nextDate) != null) return
+        var nextDate = rule.nextOccurrence(occurrenceDate, occurrenceCount) ?: return
+        // Restoring one occurrence must not revive a trashed sibling or stop recurrence at that slot.
+        while (true) {
+            val existing = todoDao.getTodoBySeriesOccurrenceSnapshot(seriesId, nextDate) ?: break
+            if (existing.deletedAt == null) return
+            nextDate = rule.nextOccurrence(nextDate, occurrenceCount)?.takeIf { it.isAfter(nextDate) } ?: return
+        }
 
         val nextTodo = completedTodo.copy(
             id = 0,
@@ -997,6 +1009,9 @@ class TodoRepository(
 
         val generatedTodo = todoDao.getGeneratedTodoFromSnapshot(todo.id) ?: return
         if (!generatedTodo.canDeleteOnReopen()) return
+        // Older clients could save these edits without setting occurrenceEditedAt.
+        if (generatedTodo.isPinned != todo.isPinned || generatedTodo.flag != todo.flag) return
+        if (todoDao.getTodoWithSubTodosByIdSnapshot(generatedTodo.id)?.subTodos?.any { it.isCompleted } == true) return
         todoDao.hardDeleteById(generatedTodo.id)
         result.deletedTodos += generatedTodo
     }
@@ -1026,6 +1041,7 @@ class TodoRepository(
         val isCompleted: Boolean,
         val isPinned: Boolean,
         val location: String,
+        val notes: String,
         val deletedAt: String?,
         val flag: Int,
         val completedDateTime: String?,
@@ -1085,6 +1101,7 @@ class TodoRepository(
                     generatedFromTodoId = it.generatedFromTodoId,
                     occurrenceEditedAt = it.occurrenceEditedAt?.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
                     location = it.location,
+                    notes = it.notes,
                     groupId = it.groupId,
                     deletedAt = it.deletedAt?.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
                 )
@@ -1154,7 +1171,8 @@ class TodoRepository(
         val groupIdMap = importTodoGroups(backup.groups)
         val todoIdMap = matches.todos.toMutableMap()
         val pendingParents = mutableMapOf<Int, Int>()
-        val importedTodoIds = mutableListOf<Int>()
+        val importedTodoIds = matches.restoreSlots.toMutableList()
+        importedTodoIds.chunked(SQLITE_BIND_PARAMETER_CHUNK_SIZE).forEach { todoDao.restoreByIds(it) }
 
         val rulesById = backup.repeatRules.associateBy { it.id }
         val knownSeries = backup.repeatRules.mapTo(mutableSetOf()) { it.seriesId }
@@ -1205,6 +1223,7 @@ class TodoRepository(
                     generatedFromTodoId = null,
                     occurrenceEditedAt = todoDto.occurrenceEditedAt?.let(LocalDateTime::parse),
                     location = todoDto.location,
+                    notes = todoDto.notes,
                     groupId = mappedGroupId,
                     deletedAt = deletedAt
                 )
@@ -1240,6 +1259,7 @@ class TodoRepository(
             isCompleted = todoItem.isCompleted,
             isPinned = todoItem.isPinned,
             location = todoItem.location,
+            notes = todoItem.notes,
             deletedAt = todoItem.deletedAt?.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
             flag = todoItem.flag,
             completedDateTime = todoItem.completedDateTime?.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
@@ -1280,6 +1300,7 @@ class TodoRepository(
             isCompleted = todo.isCompleted,
             isPinned = todo.isPinned,
             location = todo.location,
+            notes = todo.notes,
             deletedAt = todo.deletedAt?.let(LocalDateTime::parse)?.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
             flag = todo.flag,
             completedDateTime = todo.completedDateTime?.let(LocalDateTime::parse)?.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
@@ -1315,15 +1336,18 @@ class TodoRepository(
 
     suspend fun previewImportDuplicates(json: String): ImportPreviewResult {
         val backup = backupJson.decodeFromString<TodoBackupFile>(json)
-        val duplicates = todoDatabase.withTransaction { matchBackup(backup).todos.size }
+        val duplicates = todoDatabase.withTransaction { matchBackup(backup).duplicateCount }
         return ImportPreviewResult(backup.todos.size, duplicates, backup.todos.size - duplicates)
     }
 
     private data class BackupMatches(
         val todos: MutableMap<Int, Int> = mutableMapOf(),
         val rules: MutableMap<String, String> = mutableMapOf(),
-        val series: MutableMap<String, String> = mutableMapOf()
-    )
+        val series: MutableMap<String, String> = mutableMapOf(),
+        val restoreSlots: MutableSet<Int> = mutableSetOf()
+    ) {
+        val duplicateCount get() = todos.size - restoreSlots.size
+    }
 
     private fun RepeatRule.normalized(): RepeatRule {
         fun String?.sortedValues() = this?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)
@@ -1347,7 +1371,7 @@ class TodoRepository(
                 groupName = sourceGroups[row.groupId]
             )
         }
-        val local = todoDao.getAllTodosWithSubTodosSnapshot().associate { row ->
+        val local = todoDao.getBackupTodosWithSubTodos().associate { row ->
             row.todoItem.id to row.toFingerprint().copy(groupName = localGroups[row.todoItem.groupId])
         }
         val sourceRules = incomingRules.mapValues { (_, rule) -> rule.toRepeatRule("", "").normalized() }
@@ -1382,6 +1406,11 @@ class TodoRepository(
                     else buckets[incoming.getValue(id)]?.removeFirstOrNull()
                 if (candidate == null) continue
                 matches.todos[id] = candidate
+                // (seriesId, occurrenceDate) is unique even in trash. Restore the existing
+                // slot without overwriting local edits or silently skipping a live occurrence.
+                if (row.deletedAt == null && local.getValue(candidate).deletedAt != null) {
+                    matches.restoreSlots += candidate
+                }
                 val mapped = local.getValue(candidate).repeatRuleId
                 if (row.repeatRuleId != null && mapped != null && sourceRules[row.repeatRuleId] == localRules[mapped]) {
                     matches.rules[row.repeatRuleId] = mapped

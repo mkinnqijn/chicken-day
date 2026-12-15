@@ -38,6 +38,32 @@ import java.util.concurrent.Executors
 @Config(sdk = [35], application = Application::class)
 class CloudSyncIntegrationTest {
     @Test
+    @Config(shadows = [BackupPreferences::class], instrumentedPackages = ["com.tencent.mmkv"])
+    fun seriesStaysDormantInTrashAndRestoredPinSurvivesUndo() = runBlocking {
+        Device().use { device ->
+            val dao = device.todoDb.todoDao()
+            val repository = device.todoRepository
+            val date = LocalDate.parse("2026-12-15")
+            val rule = RepeatRule("rule", "series", RepeatFrequency.Weekly, anchorDate = date)
+            dao.insertRepeatRule(rule)
+            val id = dao.insertTodo(TodoItem(title = "练习", dueDate = date, repeatRuleId = rule.id,
+                seriesId = rule.seriesId, occurrenceDate = date)).toInt()
+            repository.deleteSeries(dao.getAllTodosSnapshot().single())
+            assertTrue(repository.getTodosByDate(date.plusWeeks(1)).first().isEmpty())
+            assertEquals(1, dao.getAllTodosSnapshot().size)
+            repository.restoreById(id)
+            assertEquals(rule, dao.getRepeatRuleByIdSnapshot(rule.id))
+            val next = repository.updateCompletedStatusByIds(listOf(id), true, date.atNoon()).insertedTodos.single()
+            repository.updatePinned(next.id, true)
+            repository.updateCompletedStatusByIds(listOf(id), false, null)
+            assertTrue(dao.getAllTodosSnapshot().single { it.id == next.id }.isPinned)
+            repository.deleteSeries(dao.getAllTodosSnapshot().single { it.id == id })
+            repository.deletePermanentlyByIds(listOf(id, next.id))
+            assertTrue(dao.getAllRepeatRulesSnapshot().isEmpty())
+        }
+    }
+
+    @Test
     fun firstMergeRetainsBothLibrariesAndSyncsOfflineEditsAndTombstones() = runBlocking {
         Device().use { a -> Device().use { b ->
             val cloud = TestLedger()
@@ -229,6 +255,30 @@ class CloudSyncIntegrationTest {
             assertEquals(2, dao.getAllTodosSnapshot().count { it.title == "local edit" })
 
         }
+    }
+
+    @Test
+    @Config(shadows = [BackupPreferences::class], instrumentedPackages = ["com.tencent.mmkv"])
+    fun backupNotesRoundTripAndTrashDoesNotHideLiveTasks() = runBlocking {
+        Device().use { source -> Device().use { target ->
+            val policy = DuplicatePolicy.SKIP_DUPLICATES
+            val item = TodoItem(title = "复习", notes = "第七章")
+            source.todoDb.todoDao().insertTodo(item)
+            val json = source.todoRepository.exportToJson()
+            val repo = target.todoRepository
+            val dao = target.todoDb.todoDao()
+            assertEquals(1, repo.importFromJson(json, policy).imported)
+            val original = dao.getAllTodosSnapshot().single()
+            assertEquals("第七章", original.notes)
+            assertEquals(1, repo.previewImportDuplicates(json).duplicate)
+            val otherNote = json.replace("第七章", "第八章")
+            assertEquals(0, repo.previewImportDuplicates(otherNote).duplicate)
+            dao.softDeleteByIds(listOf(original.id), LocalDateTime.now())
+            assertEquals(0, repo.previewImportDuplicates(json).duplicate)
+            assertEquals(1, repo.importFromJson(json, policy).imported)
+            assertEquals(0, repo.importFromJson(json, policy).imported)
+            assertEquals("第七章", dao.getAllTodosSnapshot().single { it.deletedAt == null }.notes)
+        } }
     }
 
     // Windows JVM tests have no Android MMKV native library. Keep calendar mirroring disabled.

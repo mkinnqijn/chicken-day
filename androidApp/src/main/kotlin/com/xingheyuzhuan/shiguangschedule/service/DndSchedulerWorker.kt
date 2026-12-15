@@ -19,9 +19,11 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.WidgetRepository
 import kotlinx.coroutines.flow.first
 import org.koin.android.annotation.KoinWorker
-import java.time.LocalDate
+import com.xingheyuzhuan.shiguangschedule.data.model.AutoControlMode
+import kotlinx.coroutines.CancellationException
+import java.time.Duration
 import java.time.LocalDateTime
-import java.time.LocalTime
+import java.util.concurrent.TimeUnit
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -48,6 +50,7 @@ class DndSchedulerWorker(
         private val DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
 
         // 50000 作为基准 ID
+        private const val MODE_GUARD = "course-mode-recovery"
         private const val DND_ALARM_ID_BASE = 50000
 
         fun enqueueWork(context: Context) {
@@ -66,81 +69,56 @@ class DndSchedulerWorker(
     }
 
     override suspend fun doWork(): Result {
-        val appSettings = appSettingsRepository.getAppSettings().first()
-
-        if (!appSettings.autoModeEnabled) {
-            Log.d(TAG, "上课时自动模式开关已关闭，取消所有模式闹钟。")
-            CourseAlarmReceiver.toggleMode(applicationContext, false, appSettings.autoControlMode)
-            cancelDndAlarms()
-            return Result.success()
-        }
-
-        if (!notificationManager.isNotificationPolicyAccessGranted) {
-            Log.w(TAG, "勿扰模式权限未授予")
-        }
-
-        val shouldBeModeOn = isCurrentlyInDndTime()
-        CourseAlarmReceiver.toggleMode(applicationContext, shouldBeModeOn, appSettings.autoControlMode)
-        Log.d(TAG, "当前模式状态校准：$shouldBeModeOn")
-
-        // 调度前先清理旧闹钟
-        cancelDndAlarms()
-
-        val (nextStartAlarm, nextEndAlarm) = findNextDndAlarmTimes(DND_SCHEDULER_CHECK_DAYS)
-
-        if (nextStartAlarm == null && nextEndAlarm == null) {
-            return Result.success()
-        }
-
-        nextStartAlarm?.let { scheduleDndAlarm(it, isStartAction = true) }
-        nextEndAlarm?.let { scheduleDndAlarm(it, isStartAction = false) }
-
-        return Result.success()
-    }
-
-    private suspend fun findNextDndAlarmTimes(checkDays: Long): Pair<LocalDateTime?, LocalDateTime?> {
-        val now = LocalDateTime.now(ZoneId.systemDefault())
-        val startDate = now.toLocalDate().format(DATE_FORMATTER)
-        val endDate = now.toLocalDate().plusDays(checkDays - 1).format(DATE_FORMATTER)
-
-        val courses = widgetRepository.getWidgetCoursesByDateRange(startDate, endDate).first()
-            .filter { !it.isSkipped }
-
-        var nextStartAlarm: LocalDateTime? = null
-        var nextEndAlarm: LocalDateTime? = null
-
-        for (course in courses) {
-            val startDateTime = courseAlarmTime(course.date, course.startTime) ?: continue
-            val endDateTime = courseAlarmTime(course.date, course.endTime) ?: continue
-            if (endDateTime <= startDateTime) continue
-
-            if (startDateTime.isAfter(now)) {
-                if (nextStartAlarm == null || startDateTime.isBefore(nextStartAlarm)) nextStartAlarm = startDateTime
+        var mode = AutoControlMode.DND
+        return try {
+            val settings = appSettingsRepository.getAppSettings().first()
+            mode = settings.autoControlMode
+            val enabled = canUseCourseMode(
+                settings.reminderEnabled, settings.autoModeEnabled,
+                notificationManager.isNotificationPolicyAccessGranted,
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+            )
+            val plan = if (enabled) readPlan() else null
+            applyCourseMode(plan, ::scheduleDndAlarm, ::cancelDndAlarms) { active ->
+                if (active) {
+                    // Access to exact alarms can be revoked during class. Maintain an
+                    // independent recovery callback even when no widgets are installed.
+                    val end = requireNotNull(plan?.end)
+                    val delay = Duration.between(LocalDateTime.now(), end).toMillis().coerceAtLeast(0) + 60_000L
+                    val guard = OneTimeWorkRequestBuilder<DndSchedulerWorker>()
+                        .setInitialDelay(delay, TimeUnit.MILLISECONDS).build()
+                    WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+                        MODE_GUARD, ExistingWorkPolicy.REPLACE, guard
+                    )
+                }
+                CourseAlarmReceiver.toggleMode(applicationContext, active, mode)
             }
-            if (endDateTime.isAfter(now)) {
-                if (nextEndAlarm == null || endDateTime.isBefore(nextEndAlarm)) nextEndAlarm = endDateTime
-            }
+            if (plan?.end != null && plan.start == null) cancelDndAlarm(1)
+            Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // A failed database read at the end of class must not strand a silenced phone.
+            runCatching { CourseAlarmReceiver.toggleMode(applicationContext, false, mode) }
+            Log.w(TAG, "自动模式校准失败", error)
+            Result.retry()
         }
-        return Pair(nextStartAlarm, nextEndAlarm)
     }
 
-    private suspend fun isCurrentlyInDndTime(): Boolean {
-        val now = LocalDateTime.now(ZoneId.systemDefault())
-        val todayStr = now.toLocalDate().format(DATE_FORMATTER)
-        val courses = widgetRepository.getWidgetCoursesByDateRange(todayStr, todayStr).first()
-            .filter { !it.isSkipped }
-        val nowTime = now.toLocalTime()
-        for (course in courses) {
-            val startTime = runCatching { LocalTime.parse(course.startTime) }.getOrNull() ?: continue
-            val endTime = runCatching { LocalTime.parse(course.endTime) }.getOrNull() ?: continue
-            if (!nowTime.isBefore(startTime) && nowTime.isBefore(endTime)) return true
+    private suspend fun readPlan(): CourseModePlan {
+        val today = LocalDateTime.now().toLocalDate()
+        val courses = widgetRepository.getWidgetCoursesByDateRange(
+            today.format(DATE_FORMATTER), today.plusDays(DND_SCHEDULER_CHECK_DAYS - 1).format(DATE_FORMATTER)
+        ).first()
+        val intervals = courses.mapNotNull { course ->
+            if (course.isSkipped) return@mapNotNull null
+            val start = courseAlarmTime(course.date, course.startTime) ?: return@mapNotNull null
+            val end = courseAlarmTime(course.date, course.endTime) ?: return@mapNotNull null
+            start to end
         }
-        return false
+        return courseModePlan(LocalDateTime.now(), intervals)
     }
 
-    /**
-     * 设置一个精确的模式闹钟。
-     */
     private fun scheduleDndAlarm(dateTime: LocalDateTime, isStartAction: Boolean) {
         val triggerTimeMillis = dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
@@ -161,13 +139,7 @@ class DndSchedulerWorker(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (!alarmManager.canScheduleExactAlarms()) {
-                Log.w(TAG, "无法设置精确闹钟：缺少权限")
-                return
-            }
-        }
-
+        // Permission loss between preflight and this operation is handled by applyCourseMode.
         alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTimeMillis, pendingIntent)
         Log.i(TAG, "已调度模式闹钟 [${if(isStartAction) "开启" else "关闭"}]: $dateTime (ID: $requestCode)")
     }
@@ -176,24 +148,19 @@ class DndSchedulerWorker(
      * 取消所有由模式 Scheduler 设置的闹钟。
      */
     private fun cancelDndAlarms() {
-        // 循环注销 50001 (开启) 和 50002 (关闭)
-        listOf(1, 2).forEach { offset ->
-            val requestCode = DND_ALARM_ID_BASE + offset
-            val intent = Intent(applicationContext, CourseAlarmReceiver::class.java).apply {
-                this.action = "com.xingheyuzhuan.shiguangschedule.ACTION_COURSE_REMIND"
-            }
-            val pendingIntent = PendingIntent.getBroadcast(
-                applicationContext,
-                requestCode,
-                intent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-            )
-            pendingIntent?.let {
-                alarmManager.cancel(it)
-                it.cancel()
-                val label = if (offset == 1) "开启" else "关闭"
-                Log.d(TAG, "已从系统注销模式[$label]闹钟，ID: $requestCode")
-            }
+        cancelDndAlarm(1)
+        cancelDndAlarm(2)
+    }
+
+    private fun cancelDndAlarm(offset: Int) {
+        val intent = Intent(applicationContext, CourseAlarmReceiver::class.java).apply {
+            action = "com.xingheyuzhuan.shiguangschedule.ACTION_COURSE_REMIND"
         }
+        val pending = PendingIntent.getBroadcast(
+            applicationContext, DND_ALARM_ID_BASE + offset, intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        ) ?: return
+        alarmManager.cancel(pending)
+        pending.cancel()
     }
 }

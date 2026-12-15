@@ -5,10 +5,11 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
+import androidx.lifecycle.ViewModel
 import com.nevoit.cresto.R
 import com.nevoit.cresto.feature.settings.util.SettingsManager
 
-internal class HomeCompletionSoundPlayer(context: Context) {
+internal class HomeCompletionSoundPlayer(context: Context) : ViewModel() {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val notificationManager =
@@ -24,17 +25,15 @@ internal class HomeCompletionSoundPlayer(context: Context) {
         )
         .build()
 
-    private val completeSoundId = soundPool.load(appContext, R.raw.complete, 1)
+    private val completeSoundId: Int
 
     @Volatile
     private var isLoaded = false
 
     init {
-        soundPool.setOnLoadCompleteListener { _, sampleId, status ->
-            if (sampleId == completeSoundId && status == 0) {
-                isLoaded = true
-            }
-        }
+        // This pool holds one sample. Install the callback before starting the async load.
+        soundPool.setOnLoadCompleteListener { _, _, status -> isLoaded = status == 0 }
+        completeSoundId = soundPool.load(appContext, R.raw.complete, 1)
     }
 
     fun playIfAllowed() {
@@ -50,7 +49,7 @@ internal class HomeCompletionSoundPlayer(context: Context) {
         soundPool.play(completeSoundId, 1f, 1f, 1, 0, 1f)
     }
 
-    fun release() {
+    override fun onCleared() {
         soundPool.release()
     }
 }

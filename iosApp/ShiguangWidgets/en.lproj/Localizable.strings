@@ -28,6 +28,7 @@
 "无课程" = "No classes";
 "待更新" = "Refresh needed";
 "待办事项" = "Tasks";
+"待办数据不可用，请打开应用刷新" = "Tasks unavailable. Open the app to refresh.";
 "暂无待办事项" = "No tasks";
 "添加新待办事项" = "Add task";
 "撤销完成" = "Undo completion";

@@ -13,7 +13,9 @@ internal data class SyncTable(
     val autoId: Boolean = false,
     val references: Map<String, String> = emptyMap(),
     val requiredReferences: Set<String> = emptySet()
-)
+) {
+    val fixedRequiredParents = requiredReferences.associateWith { references.getValue(it) }
+}
 
 // Wire field names are frozen independently of future Room schema revisions.
 internal val courseSyncTables = listOf(
@@ -96,6 +98,86 @@ internal val todoSyncTables = listOf(
 internal val allSyncTables = courseSyncTables + todoSyncTables
 internal val syncTableOrder = allSyncTables.mapIndexed { index, table -> table.name to index }.toMap()
 
+// Binding.targetId is a polymorphic foreign key: unlike an ordinary Room FK, the
+// database cannot enforce it for us. Apply and reconciliation must agree on it.
+internal fun SyncTable.requiredParents(body: JsonObject): Map<String, String> {
+    if (name != "course_time_bindings") return fixedRequiredParents
+    val kind = if (body["targetType"]?.jsonPrimitive?.content == "COMBO") "time_table_combos" else "time_tables"
+    return fixedRequiredParents + ("targetId" to kind)
+}
+
+private fun JsonObject.text(field: String) = this[field]?.jsonPrimitive?.contentOrNull
+
+/**
+ * Completing a todo and undoing it can also create/delete rows on the same device.
+ * Merge these side effects as a unit, not as independent user deletions.
+ */
+internal fun reconcileOfflineOccurrences(
+    anchor: Map<String, JsonObject>, local: Map<String, JsonObject>, remote: Map<String, CloudChange>,
+    target: MutableMap<String, JsonObject>, conflictKeys: Set<String>
+) {
+    val keepLocalChildren = mutableSetOf<String>()
+    val keepRemoteChildren = mutableSetOf<String>()
+    for (key in conflictKeys) {
+        if (!key.startsWith("todo_items/") || key in target) continue
+        val original = anchor[key] ?: continue
+        val sourceKey = "todo_items/" + (original.text("generatedFromTodoId") ?: continue)
+        val series = original.text("seriesId") ?: continue
+        val survivor = local[key] ?: remote[key]?.body ?: continue
+        val source = target[sourceKey] ?: continue
+        val reopened = if (key in local) remote[sourceKey]?.body else local[sourceKey]
+        // Only an automatic undo of a previously untouched generated row qualifies.
+        // Explicit purges and deleted/detached series keep the usual tombstone policy.
+        if (original.text("deletedAt") != null || original.text("occurrenceEditedAt") != null ||
+            original.text("isCompleted") != "0" || survivor.text("deletedAt") != null ||
+            survivor.text("seriesId") != series || source.text("seriesId") != series ||
+            source.text("deletedAt") != null || anchor[sourceKey]?.text("isCompleted") != "1" ||
+            reopened?.text("isCompleted") != "0" || reopened.text("deletedAt") != null ||
+            "repeat_rules/" + (survivor.text("repeatRuleId") ?: continue) !in target) continue
+        if (survivor.text("occurrenceEditedAt") == null && survivor.text("isCompleted") == "0" &&
+            survivor["isPinned"] == original["isPinned"] && survivor["flag"] == original["flag"]) continue
+        target[key] = survivor
+        val children = if (key in local) keepLocalChildren else keepRemoteChildren
+        children.add(RecordKey.decode(key).id)
+    }
+    if (keepLocalChildren.isNotEmpty()) for ((key, child) in local) {
+        if (key.startsWith("sub_todo_items/") && child.text("parentId") in keepLocalChildren) target[key] = child
+    }
+    if (keepRemoteChildren.isNotEmpty()) for ((key, change) in remote) {
+        val child = change.body ?: continue
+        if (key.startsWith("sub_todo_items/") && child.text("parentId") in keepRemoteChildren) target[key] = child
+    }
+
+    // A device may have generated the next row before seeing a whole-series soft
+    // delete. Mirror that soft delete (never a purge), preserving the rule and edits.
+    val archivedLocally = mutableMapOf<String, JsonPrimitive>()
+    val archivedRemotely = mutableMapOf<String, JsonPrimitive>()
+    for ((key, original) in anchor) {
+        if (!key.startsWith("todo_items/") || original.text("deletedAt") != null) continue
+        val series = original.text("seriesId") ?: continue
+        val deletedAt = target[key]?.text("deletedAt") ?: continue
+        if (local[key]?.text("deletedAt") != null) archivedLocally[series] = JsonPrimitive(deletedAt)
+        if (remote[key]?.body?.text("deletedAt") != null) archivedRemotely[series] = JsonPrimitive(deletedAt)
+    }
+    if (archivedLocally.isEmpty() && archivedRemotely.isEmpty()) return
+    // A surviving original, an explicit restore or a new independent template
+    // is enough to keep generating occurrences. A partial deletion must stay partial.
+    for ((key, row) in target) {
+        if (!key.startsWith("todo_items/") || row.text("deletedAt") != null) continue
+        val series = row.text("seriesId") ?: continue
+        val independent = key in anchor || row.text("generatedFromTodoId") == null
+        if (independent || key in local) archivedLocally.remove(series)
+        if (independent || remote[key]?.body != null) archivedRemotely.remove(series)
+    }
+    if (archivedLocally.isEmpty() && archivedRemotely.isEmpty()) return
+    for ((key, row) in target) {
+        if (!key.startsWith("todo_items/") || key in anchor || row.text("deletedAt") != null) continue
+        val series = row.text("seriesId") ?: continue
+        val stamp = archivedLocally[series] ?: archivedRemotely[series] ?: continue
+        target[key] = JsonObject(row + ("deletedAt" to stamp))
+    }
+}
+
 internal fun normalizeRelations(
     target: MutableMap<String, JsonObject>,
     conflicts: MutableMap<String, JsonObject>,
@@ -111,12 +193,13 @@ internal fun normalizeRelations(
             else -> emptyList()
         }
         for ((key, body) in target.filterKeys { it.substringBefore('/') == table.name }) {
-            val missing = (table.requiredReferences + nullable).mapNotNull { field ->
+            val required = table.requiredParents(body)
+            val missing = (required.keys + nullable).mapNotNull { field ->
                 val id = body[field]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val parent = "${table.references.getValue(field)}/$id"
+                val parent = "${required[field] ?: table.references.getValue(field)}/$id"
                 (field to parent).takeIf { parent !in target }
             }
-            if (missing.any { (field, parent) -> field in table.requiredReferences && parent in removedParents }) {
+            if (missing.any { (field, parent) -> field in required && parent in removedParents }) {
                 target.remove(key)
                 removedParents.add(key)
                 conflicts.getOrPut(key) { JsonObject(mapOf("local" to body,

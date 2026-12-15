@@ -8,7 +8,8 @@ import org.junit.Test
 class CourseAlarmInputsTest {
     @Test fun clockEventsAndRestoreRebuildSchedules() {
         for (action in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED,
-            Intent.ACTION_TIMEZONE_CHANGED, CourseClockReceiver.RESTORED)) {
+            Intent.ACTION_TIMEZONE_CHANGED, android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
+            android.app.NotificationManager.ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED, CourseClockReceiver.RESTORED)) {
             assertTrue(action, CourseClockReceiver.shouldRefresh(action))
         }
         assertFalse(CourseClockReceiver.shouldRefresh(null))

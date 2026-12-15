@@ -11,6 +11,7 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepositor
 import com.xingheyuzhuan.shiguangschedule.data.repository.TimeScheduleRepository
 import com.xingheyuzhuan.shiguangschedule.navigation.AddEditCourseChannel
 import com.xingheyuzhuan.shiguangschedule.navigation.PresetCourseData
+import com.xingheyuzhuan.shiguangschedule.ui.schedule.courseDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -86,20 +88,23 @@ class AddEditCourseViewModel(
             val styleFlow = styleSettingsRepository.styleFlow
             val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
 
-            val timeSlotsFlow = appSettingsFlow.flatMapLatest { settings ->
+            // A grid tap can target a different timetable than today's (e.g. summer hours).
+            val presetWeek = initialPresetData?.presetWeeks?.singleOrNull()
+            val presetDay = initialPresetData?.day
+            val slotsAndConfig = appSettingsFlow.flatMapLatest { settings ->
                 val tid = settings.currentCourseTableId
-                timeScheduleRepository.observeEffectiveTimeSlots(tid, today)
-            }
-
-            val courseConfigFlow = appSettingsFlow.flatMapLatest { settings ->
-                val tid = settings.currentCourseTableId
-                appSettingsRepository.getCourseTableConfigFlow(tid)
+                appSettingsRepository.getCourseTableConfigFlow(tid).flatMapLatest { config ->
+                    val presetDate = if (presetWeek != null && presetDay != null) {
+                        config?.courseDate(presetWeek, presetDay)
+                    } else null
+                    timeScheduleRepository.observeEffectiveTimeSlots(tid, presetDate ?: today)
+                        .map { slots -> slots to config }
+                }
             }
 
             combine(
-                timeSlotsFlow,
+                slotsAndConfig,
                 appSettingsFlow,
-                courseConfigFlow,
                 styleFlow,
                 if (courseId != null) {
                     appSettingsFlow.flatMapLatest { settings ->
@@ -116,7 +121,7 @@ class AddEditCourseViewModel(
                 } else {
                     flowOf(emptyList())
                 }
-            ) { timeSlots, appSettings, courseConfig, currentStyle, relatedCourseWithWeeks ->
+            ) { (timeSlots, courseConfig), appSettings, currentStyle, relatedCourseWithWeeks ->
                 _uiState.update { currentState ->
                     val totalWeeks = courseConfig?.semesterTotalWeeks ?: 20
                     val currentColorMaps = currentStyle.courseColorMaps
@@ -312,9 +317,15 @@ class AddEditCourseViewModel(
         }
     }
 
-    fun onDelete() {
+    internal fun deletionPlan(): CourseDeletionPlan? = originalDbIds.takeIf { it.isNotEmpty() }?.let {
+        CourseDeletionPlan(initialName, courseId, it.toSet())
+    }
+
+    internal fun onDelete(plan: CourseDeletionPlan, scope: CourseDeletionScope) {
+        val ids = plan.idsFor(scope)
+        if (ids.isEmpty() || plan != deletionPlan()) return
         viewModelScope.launch {
-            editCourses(UiEvent.DeleteSuccess) { courseTableRepository.deleteCoursesByIds(originalDbIds.toList()) }
+            editCourses(UiEvent.DeleteSuccess) { courseTableRepository.deleteCoursesByIds(ids) }
         }
     }
 

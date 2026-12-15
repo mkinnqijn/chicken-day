@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -81,13 +80,12 @@ fun BoxScope.HomeScreen(
     val settingsViewModel: SettingsViewModel = viewModel()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val completionSoundPlayer = remember(context) { HomeCompletionSoundPlayer(context) }
+    // The main tab host owns the player even while this page is not composed.
+    val completionSoundPlayer = if (settingsViewModel.isCompletionSoundEnabled.value) {
+        viewModel<HomeCompletionSoundPlayer> { HomeCompletionSoundPlayer(context.applicationContext) }
+    } else null
     var lastCompletionSoundAtMs by remember { mutableLongStateOf(0L) }
     val completionSoundThrottleMs = 200L
-
-    DisposableEffect(completionSoundPlayer) {
-        onDispose { completionSoundPlayer.release() }
-    }
 
     val homeTodos by viewModel.homeTodos.collectAsStateWithLifecycle()
     val homeGroups by viewModel.homeGroups.collectAsStateWithLifecycle()
@@ -169,7 +167,7 @@ fun BoxScope.HomeScreen(
     val onTodoCompleted: (Offset) -> Unit = { position ->
         val now = SystemClock.elapsedRealtime()
         if (now - lastCompletionSoundAtMs >= completionSoundThrottleMs) {
-            completionSoundPlayer.playIfAllowed()
+            completionSoundPlayer?.playIfAllowed()
             lastCompletionSoundAtMs = now
         }
 

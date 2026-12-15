@@ -38,7 +38,8 @@ data class TodoBackupDto(
     val occurrenceEditedAt: String? = null, // ISO_LOCAL_DATE_TIME
     val location: String = "",
     val groupId: Int? = null,
-    val deletedAt: String? = null // ISO_LOCAL_DATE_TIME
+    val deletedAt: String? = null, // ISO_LOCAL_DATE_TIME
+    val notes: String = "" // Optional in v8 and absent from earlier Android backups.
 )
 
 @Serializable
