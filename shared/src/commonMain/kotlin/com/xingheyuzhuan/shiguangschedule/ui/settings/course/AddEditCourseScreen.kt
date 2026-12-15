@@ -1,6 +1,10 @@
 package com.xingheyuzhuan.shiguangschedule.ui.settings.course
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +36,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
@@ -52,6 +60,10 @@ import shiguangschedule.shared.generated.resources.common_action_exit_without_sa
 import shiguangschedule.shared.generated.resources.common_dialog_msg_unsaved_changes
 import shiguangschedule.shared.generated.resources.common_dialog_title_abandon_changes
 import shiguangschedule.shared.generated.resources.delete_24px
+import shiguangschedule.shared.generated.resources.confirm_delete
+import shiguangschedule.shared.generated.resources.course_delete_same_name_scope
+import shiguangschedule.shared.generated.resources.course_delete_opened_scheme_scope
+import shiguangschedule.shared.generated.resources.course_delete_scope_warning
 import shiguangschedule.shared.generated.resources.check_24px
 import shiguangschedule.shared.generated.resources.label_widget_short_name
 import shiguangschedule.shared.generated.resources.hint_widget_short_name
@@ -87,6 +99,7 @@ fun AddEditCourseScreen(
 
     // 拦截退出弹窗状态
     var showExitConfirmDialog by remember { mutableStateOf(false) }
+    var deletePlan by remember(courseId) { mutableStateOf<CourseDeletionPlan?>(null) }
 
     // 提示文本资源
     val saveSuccessText = stringResource(Res.string.toast_save_success)
@@ -127,6 +140,7 @@ fun AddEditCourseScreen(
                     ToastManager.show(deleteSuccessText)
                     onBack()
                 }
+                is UiEvent.WriteFailed -> ToastManager.show(event.message)
                 UiEvent.Cancel -> onBack()
             }
         }
@@ -150,8 +164,8 @@ fun AddEditCourseScreen(
                     }
                 },
                 actions = {
-                    if (uiState.isEditing) {
-                        IconButton(onClick = viewModel::onDelete) {
+                    if (uiState.isEditing && viewModel.deletionPlan() != null) {
+                        IconButton(onClick = { deletePlan = viewModel.deletionPlan() }) {
                             Icon(vectorResource(Res.drawable.delete_24px), contentDescription = stringResource(Res.string.a11y_delete))
                         }
                     }
@@ -349,6 +363,13 @@ fun AddEditCourseScreen(
         }
     }
 
+    deletePlan?.let { plan ->
+        CourseDeletionDialog(plan, onDismiss = { deletePlan = null }) { scope ->
+            deletePlan = null
+            viewModel.onDelete(plan, scope)
+        }
+    }
+
     // 退出确认弹窗
     if (showExitConfirmDialog) {
         AlertDialog(
@@ -376,4 +397,50 @@ fun AddEditCourseScreen(
             }
         )
     }
+}
+
+@Composable
+internal fun CourseDeletionDialog(
+    plan: CourseDeletionPlan,
+    onDismiss: () -> Unit,
+    onConfirm: (CourseDeletionScope) -> Unit
+) {
+    val openedLabel = stringResource(Res.string.course_delete_opened_scheme_scope)
+    val groupLabel = stringResource(Res.string.course_delete_same_name_scope, plan.schemeCount, plan.savedName)
+    val choices = buildList {
+        if (plan.canDeleteOpenedScheme) add(CourseDeletionScope.OpenedScheme to openedLabel)
+        if (plan.schemeCount > 1 || !plan.canDeleteOpenedScheme) add(CourseDeletionScope.SameNameSchemes to groupLabel)
+    }
+    var scope by remember(plan) { mutableStateOf(choices.first().first) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.confirm_delete)) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                Text(stringResource(Res.string.course_delete_scope_warning))
+                choices.forEach { (choice, label) ->
+                    Row(
+                        Modifier.fillMaxWidth().testTag("course-delete-scope-"+choice.name)
+                            .selectable(selected = scope == choice, role = Role.RadioButton, onClick = { scope = choice })
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = scope == choice, onClick = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(label)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(scope) }, modifier = Modifier.testTag("course-delete-confirm")) {
+                Text(stringResource(Res.string.confirm_delete), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag("course-delete-cancel")) {
+                Text(stringResource(Res.string.common_action_continue_editing))
+            }
+        }
+    )
 }

@@ -29,7 +29,9 @@ import okio.openZip
 import okio.use
 import org.jetbrains.compose.resources.getString
 import org.koin.core.annotation.KoinViewModel
+import shiguangschedule.shared.generated.resources.webdav_password_reenter
 import shiguangschedule.shared.generated.resources.Res
+import shiguangschedule.shared.generated.resources.backup_err_move
 import shiguangschedule.shared.generated.resources.backup_err_connect_failed
 import shiguangschedule.shared.generated.resources.backup_err_corrupted
 import shiguangschedule.shared.generated.resources.backup_err_empty
@@ -96,7 +98,8 @@ class BackupViewModel(
                         baseUrl = config?.baseUrl ?: "",
                         username = config?.username ?: "",
                         rootPath = config?.rootPath ?: "ShiguangSchedule",
-                        hasSavedPassword = !config?.password.isNullOrBlank()
+                        hasSavedPassword = !config?.password.isNullOrBlank(),
+                        testResult = if (config != null && config.password.isEmpty()) TestResult.Error(getString(Res.string.webdav_password_reenter)) else state.testResult
                     )
                 }
             }
@@ -126,7 +129,9 @@ class BackupViewModel(
             testClient?.close()
 
             if (isConnected) {
-                apiConfigRepository.saveWebDavConfig(testConfig)
+                try { apiConfigRepository.saveWebDavConfig(testConfig) } catch (failure: Exception) {
+                    _uiState.update { it.copy(isTesting = false, testResult = TestResult.Error(failure.message.orEmpty())) }; return@launch
+                }
                 _uiState.update { it.copy(isTesting = false, testResult = TestResult.Success) }
             } else {
                 val errMsg = getString(Res.string.backup_err_connect_failed)
@@ -150,6 +155,7 @@ class BackupViewModel(
     /**
      * 将全量应用数据打包并上传备份至 WebDAV 服务器
      */
+    @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
     fun backupToWebDav() {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, testResult = TestResult.Idle) }
@@ -168,33 +174,29 @@ class BackupViewModel(
                 return@launch
             }
 
+            var publishFailed = false
             val success = withContext(Dispatchers.IO) {
                 try {
                     val tempDir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY
 
-                    // 1. 生成并上传元数据 meta.json
-                    val metaPath = tempDir / "meta.json"
-                    FileSystem.SYSTEM.write(metaPath) {
-                        writeUtf8(Json.encodeToString(BackupMeta.serializer(), backupPackage.meta))
-                    }
-                    if (!client.uploadFile(metaPath, "$FIXED_BACKUP_DIR/meta.json")) return@withContext false
-
-                    // 2. 逐模块生成并上传 cbor 数据文件
-                    for ((key, bytes) in backupPackage.payloadMap) {
-                        val modulePath = tempDir / "$key.cbor"
-                        FileSystem.SYSTEM.write(modulePath) {
-                            write(bytes)
+                    publishWebDavBackup(backupPackage, publish = { staged, destination ->
+                        client.publishFile("$FIXED_BACKUP_DIR/$staged", "$FIXED_BACKUP_DIR/$destination").also { publishFailed = !it }
+                    }) { name, bytes ->
+                        val local = tempDir / "publish-${kotlin.uuid.Uuid.random()}"
+                        try {
+                            FileSystem.SYSTEM.write(local) { write(bytes) }
+                            client.uploadFile(local, "$FIXED_BACKUP_DIR/$name")
+                        } finally {
+                            FileSystem.SYSTEM.delete(local, mustExist = false)
                         }
-                        if (!client.uploadFile(modulePath, "$FIXED_BACKUP_DIR/$key.cbor")) return@withContext false
                     }
-                    true
                 } catch (_: Exception) {
                     false
                 }
             }
 
             client.close()
-            val resultErrorMsg = getString(Res.string.backup_err_upload_failed)
+            val resultErrorMsg = getString(if (publishFailed) Res.string.backup_err_move else Res.string.backup_err_upload_failed)
             _uiState.update {
                 it.copy(
                     isBusy = false,
@@ -207,6 +209,7 @@ class BackupViewModel(
     /**
      * 从 WebDAV 服务器拉取备份数据并恢复应用数据
      */
+    @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
     fun restoreFromWebDav() {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, testResult = TestResult.Idle) }
@@ -219,36 +222,18 @@ class BackupViewModel(
 
             val result = withContext(Dispatchers.IO) {
                 try {
-                    val tempDir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY
-                    val metaPath = tempDir / "meta_restore.json"
-
-                    val corruptedMsg = getString(Res.string.backup_err_corrupted)
-                    if (!client.downloadFile("$FIXED_BACKUP_DIR/meta.json", metaPath)) {
-                        return@withContext Result.failure(Exception(corruptedMsg))
-                    }
-
-                    // 读取并解析元数据
-                    val metaText = FileSystem.SYSTEM.read(metaPath) { readUtf8() }
-                    val meta = Json.decodeFromString(BackupMeta.serializer(), metaText)
-
-                    // 批量下载并校验各模块数据文件
-                    val payloadMap = mutableMapOf<String, ByteArray>()
-                    for (module in meta.modules) {
-                        val modulePath = tempDir / "${module.key}_restore.cbor"
-                        if (client.downloadFile("$FIXED_BACKUP_DIR/${module.key}.cbor", modulePath)) {
-                            val bytes = FileSystem.SYSTEM.read(modulePath) { readByteArray() }
-                            payloadMap[module.key] = bytes
+                    suspend fun download(name: String): ByteArray {
+                        val local = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "restore-${kotlin.uuid.Uuid.random()}"
+                        try {
+                            check(client.downloadFile("$FIXED_BACKUP_DIR/$name", local)) { "Missing or unreadable backup file: $name" }
+                            return FileSystem.SYSTEM.read(local) { readByteArray() }
+                        } finally {
+                            FileSystem.SYSTEM.delete(local, mustExist = false)
                         }
                     }
-
-                    if (payloadMap.isEmpty()) {
-                        return@withContext Result.failure(Exception(corruptedMsg))
-                    }
-
-                    val availableModules = meta.modules.filter { payloadMap.containsKey(it.key) }
-                    val safeMeta = meta.copy(modules = availableModules)
-
-                    val packageObj = AppBackupPackage(safeMeta, payloadMap)
+                    val meta = Json.decodeFromString(BackupMeta.serializer(), download("meta.json").decodeToString())
+                    val payloadMap = meta.modules.associate { it.key to download(meta.remoteModuleName(it.key)) }
+                    val packageObj = AppBackupPackage(meta, payloadMap)
                     backupRepository.restoreFullSoftwareBackup(packageObj)
                 } catch (e: Exception) {
                     Result.failure(e)
@@ -331,42 +316,11 @@ class BackupViewModel(
                 sink.writeAll(source)
             }
 
-            var meta: BackupMeta? = null
-            val payloadMap = mutableMapOf<String, ByteArray>()
-
-            // 使用 Okio ZipFileSystem 读取解压
-            val zipFs = FileSystem.SYSTEM.openZip(tempZipPath)
-            val filesInZip = zipFs.list("/".toPath())
-
-            for (filePath in filesInZip) {
-                val fileName = filePath.name
-                when {
-                    fileName == "meta.json" -> {
-                        val content = zipFs.read(filePath) { readUtf8() }
-                        meta = Json.decodeFromString(BackupMeta.serializer(), content)
-                    }
-                    fileName.endsWith(".cbor") -> {
-                        val key = fileName.removeSuffix(".cbor")
-                        val bytes = zipFs.read(filePath) { readByteArray() }
-                        payloadMap[key] = bytes
-                    }
-                }
+            val packageObj = try {
+                readLocalBackup(tempZipPath)
+            } finally {
+                FileSystem.SYSTEM.delete(tempZipPath, mustExist = false)
             }
-
-            // 清理临时文件
-            FileSystem.SYSTEM.delete(tempZipPath)
-
-            val corruptedMsg = getString(Res.string.backup_err_corrupted)
-            val finalMeta = meta ?: throw Exception(corruptedMsg)
-
-            if (payloadMap.isEmpty()) {
-                throw Exception(corruptedMsg)
-            }
-
-            val availableModules = finalMeta.modules.filter { payloadMap.containsKey(it.key) }
-            val safeMeta = finalMeta.copy(modules = availableModules)
-
-            val packageObj = AppBackupPackage(safeMeta, payloadMap)
             backupRepository.restoreFullSoftwareBackup(packageObj).getOrThrow()
 
             _uiState.update { it.copy(isBusy = false, testResult = TestResult.Success) }
@@ -383,4 +337,41 @@ class BackupViewModel(
             false
         }
     }
+}
+
+internal fun BackupMeta.remoteModuleName(key: String): String {
+    require(BackupModule.entries.any { it.key == key }) { "Unknown backup module: $key" }
+    val prefix = generation?.let {
+        require(it.matches(Regex("[a-f0-9-]{36}"))) { "Invalid backup generation" }
+        "$it-"
+    }.orEmpty()
+    return "$prefix$key.cbor"
+}
+
+@OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+internal suspend fun publishWebDavBackup(
+    backup: AppBackupPackage,
+    publish: suspend (String, String) -> Boolean,
+    upload: suspend (String, ByteArray) -> Boolean
+): Boolean {
+    val meta = backup.meta.copy(generation = kotlin.uuid.Uuid.random().toString())
+    for (module in meta.modules) {
+        val data = backup.payloadMap.getValue(module.key)
+        if (!upload(meta.remoteModuleName(module.key), data)) return false
+    }
+    val staged = "${meta.generation}.json"
+    if (!upload(staged, Json.encodeToString(BackupMeta.serializer(), meta).encodeToByteArray())) return false
+    return publish(staged, "meta.json")
+}
+
+internal fun readLocalBackup(path: okio.Path): AppBackupPackage {
+    val zip = FileSystem.SYSTEM.openZip(path)
+    val meta = zip.read("/meta.json".toPath()) { Json.decodeFromString(BackupMeta.serializer(), readUtf8()) }
+    val payload = meta.modules.associate { module ->
+        require(BackupModule.entries.any { it.key == module.key }) { "Unknown backup module: ${module.key}" }
+        val entry = "/${module.key}.cbor".toPath()
+        require(zip.exists(entry)) { "Missing backup module: ${module.key}" }
+        module.key to zip.read(entry) { readByteArray() }
+    }
+    return AppBackupPackage(meta, payload)
 }

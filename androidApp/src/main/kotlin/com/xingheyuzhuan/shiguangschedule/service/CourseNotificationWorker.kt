@@ -1,19 +1,23 @@
 package com.xingheyuzhuan.shiguangschedule.service
 
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import com.xingheyuzhuan.shiguangschedule.widget.WorkManagerHelper
+import kotlinx.coroutines.CancellationException
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.WidgetRepository
 import kotlinx.coroutines.flow.first
-import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import org.koin.android.annotation.KoinWorker
@@ -33,6 +37,13 @@ class CourseNotificationWorker(
     private val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     companion object {
+        fun enqueue(context: Context) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "CourseNotificationWorker_Sync_Update", ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<CourseNotificationWorker>().build()
+            )
+        }
+
         private const val TAG = "CourseNotificationWorker"
         private const val WIDGET_SYNC_DAYS = 7L
 
@@ -41,14 +52,16 @@ class CourseNotificationWorker(
     }
 
     override suspend fun doWork(): Result {
+        if (applicationContext.isLibraryProtected()) return Result.retry()
         return try {
             val appSettings = appSettingsRepository.getAppSettings().first()
 
-            // 论开关状态，先清空 50010 - 50110 范围内的所有旧闹钟槽位
-            cancelAllAlarms()
-
-            // 如果开关没开，清理完直接结束
-            if (!appSettings.reminderEnabled) return Result.success()
+            // Maintain the rolling alarm horizon even without a cloud account or home widgets.
+            WorkManagerHelper.updateDailyCoverage(applicationContext, appSettings.reminderEnabled)
+            if (!appSettings.reminderEnabled) {
+                cancelAllAlarms()
+                return Result.success()
+            }
 
             val remindBeforeMinutes = appSettings.remindBeforeMinutes
             val now = LocalDateTime.now()
@@ -61,13 +74,15 @@ class CourseNotificationWorker(
 
             val zoneId = ZoneId.systemDefault()
 
+            // A transient database failure must not wipe the previous alarms.
+            cancelAllAlarms()
             // 按顺序为未来课程分配槽位并设置闹钟
-            coursesToRemind.take(ALARM_SLOT_COUNT).forEachIndexed { index, course ->
-                val courseDate = LocalDate.parse(course.date)
-                val startDT = LocalDateTime.of(courseDate, LocalTime.parse(course.startTime))
-                val remindTime = startDT.minusMinutes(remindBeforeMinutes.toLong())
-
-                if (remindTime.isAfter(now)) {
+            coursesToRemind.mapNotNull { course ->
+                val time = courseAlarmTime(course.date, course.startTime)
+                    ?: return@mapNotNull null
+                val remindTime = time.minusMinutes(remindBeforeMinutes.toLong())
+                if (remindTime.isAfter(now)) course to remindTime else null
+            }.sortedBy { it.second }.take(ALARM_SLOT_COUNT).forEachIndexed { index, (course, remindTime) ->
                     setAlarmInternal(
                         requestCode = ALARM_SLOT_START_ID + index,
                         courseId = course.id,
@@ -76,13 +91,14 @@ class CourseNotificationWorker(
                         position = course.position,
                         teacher = course.teacher
                     )
-                }
             }
 
             Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "同步课程提醒失败", e)
-            Result.failure()
+            Result.retry()
         }
     }
 

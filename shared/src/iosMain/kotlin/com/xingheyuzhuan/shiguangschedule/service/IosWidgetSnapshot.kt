@@ -8,7 +8,7 @@ import com.xingheyuzhuan.shiguangschedule.ui.formatCourseNameForDisplay
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-internal const val IOS_WIDGET_CACHE_DAYS = 35
+internal const val IOS_WIDGET_CACHE_DAYS = com.xingheyuzhuan.shiguangschedule.data.sync.WIDGET_SNAPSHOT_DAYS
 internal val iosWidgetJson = Json { encodeDefaults = true }
 
 @Serializable

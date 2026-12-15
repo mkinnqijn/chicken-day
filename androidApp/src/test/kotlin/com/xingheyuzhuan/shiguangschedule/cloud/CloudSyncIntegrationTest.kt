@@ -38,6 +38,32 @@ import java.util.concurrent.Executors
 @Config(sdk = [35], application = Application::class)
 class CloudSyncIntegrationTest {
     @Test
+    @Config(shadows = [BackupPreferences::class], instrumentedPackages = ["com.tencent.mmkv"])
+    fun seriesStaysDormantInTrashAndRestoredPinSurvivesUndo() = runBlocking {
+        Device().use { device ->
+            val dao = device.todoDb.todoDao()
+            val repository = device.todoRepository
+            val date = LocalDate.parse("2026-12-15")
+            val rule = RepeatRule("rule", "series", RepeatFrequency.Weekly, anchorDate = date)
+            dao.insertRepeatRule(rule)
+            val id = dao.insertTodo(TodoItem(title = "练习", dueDate = date, repeatRuleId = rule.id,
+                seriesId = rule.seriesId, occurrenceDate = date)).toInt()
+            repository.deleteSeries(dao.getAllTodosSnapshot().single())
+            assertTrue(repository.getTodosByDate(date.plusWeeks(1)).first().isEmpty())
+            assertEquals(1, dao.getAllTodosSnapshot().size)
+            repository.restoreById(id)
+            assertEquals(rule, dao.getRepeatRuleByIdSnapshot(rule.id))
+            val next = repository.updateCompletedStatusByIds(listOf(id), true, date.atNoon()).insertedTodos.single()
+            repository.updatePinned(next.id, true)
+            repository.updateCompletedStatusByIds(listOf(id), false, null)
+            assertTrue(dao.getAllTodosSnapshot().single { it.id == next.id }.isPinned)
+            repository.deleteSeries(dao.getAllTodosSnapshot().single { it.id == id })
+            repository.deletePermanentlyByIds(listOf(id, next.id))
+            assertTrue(dao.getAllRepeatRulesSnapshot().isEmpty())
+        }
+    }
+
+    @Test
     fun firstMergeRetainsBothLibrariesAndSyncsOfflineEditsAndTombstones() = runBlocking {
         Device().use { a -> Device().use { b ->
             val cloud = TestLedger()
@@ -182,6 +208,90 @@ class CloudSyncIntegrationTest {
             assertTrue(b.pendingDailyDates().isEmpty())
             assertEquals(tomorrow, target.getRecentlyDeletedTodosWithSubTodos().first().single().todoItem.occurrenceDate)
         } }
+    }
+
+    @Test
+    @Config(shadows = [BackupPreferences::class], instrumentedPackages = ["com.tencent.mmkv"])
+    fun duplicateSeriesBackupAddsOnlyMissingOccurrences() = runBlocking {
+        Device().use { device ->
+            val repo = device.todoRepository
+            val common = """"title":"same","dueDate":null,"creationDateTime":"2026-12-01T12:00:00",
+                "isCompleted":false,"flag":0,"completedDateTime":null,"startTime":null,"endTime":null"""
+            fun row(id: Int, series: Int, day: Int, parent: Int? = null) =
+                """{"id":$id,$common,"seriesId":"s$series","repeatRuleId":"r$series","occurrenceDate":"2026-12-0$day","generatedFromTodoId":$parent}"""
+            fun backup(rows: List<String>, children: String) = """{"exportedAt":"now","repeatRules":[
+                {"id":"r1","seriesId":"s1","frequency":"Daily","anchorDate":"2026-12-01"},
+                {"id":"r2","seriesId":"s2","frequency":"Daily","anchorDate":"2026-12-01"},
+                {"id":"r3","seriesId":"s3","frequency":"Weekly","anchorDate":"2026-12-01"}],
+                "todos":[${rows.joinToString()}],"subTodos":[$children]}"""
+            val partial = backup(listOf(row(20, 2, 1)),
+                """{"id":2,"parentId":20,"description":"right","isCompleted":false}""")
+            val full = backup(listOf(row(11, 1, 2, 10), row(21, 2, 2, 20), row(10, 1, 1),
+                row(20, 2, 1), row(30, 3, 1), """{"id":90,$common}"""),
+                """{"id":1,"parentId":10,"description":"left","isCompleted":false},
+                   {"id":2,"parentId":20,"description":"right","isCompleted":false}""")
+            val skip = DuplicatePolicy.SKIP_DUPLICATES
+            assertEquals(1, repo.importFromJson(partial, skip).imported)
+            val unchanged = device.snapshot()
+            assertEquals(1, repo.previewImportDuplicates(full).duplicate)
+            assertEquals(unchanged, device.snapshot())
+            assertEquals(5, repo.importFromJson(full, skip).imported)
+            assertEquals(6, repo.previewImportDuplicates(full).duplicate)
+            assertEquals(0, repo.importFromJson(full, skip).imported)
+            val rows = device.todoDb.todoDao().getAllTodosSnapshot()
+            assertEquals(3, rows.mapNotNull { it.seriesId }.distinct().size)
+            assertEquals(1, rows.count { it.seriesId == null })
+            val children = device.todoDb.todoDao().getAllSubTodosSnapshot().associateBy { it.parentId }
+            val next = rows.filter { it.generatedFromTodoId != null }
+            assertEquals(setOf("left", "right"), next.map { children.getValue(it.generatedFromTodoId!!).description }.toSet())
+            next.forEach { child -> assertEquals(child.seriesId, rows.single { it.id == child.generatedFromTodoId }.seriesId) }
+            // Both rows in series 1 are now different from their exported content.
+            val dao = device.todoDb.todoDao()
+            for (item in rows.filter { it.seriesId == "s1" }) dao.updateTodo(item.copy(title = "local edit"))
+            assertEquals(0, repo.importFromJson(full, skip).imported)
+            val independent = partial.replace("s2", "independent-series").replace("r2", "independent-rule")
+            assertEquals(0, repo.previewImportDuplicates(independent).duplicate)
+            assertEquals(1, repo.importFromJson(independent, skip).imported)
+            assertEquals(2, dao.getAllTodosSnapshot().count { it.title == "local edit" })
+
+        }
+    }
+
+    @Test
+    @Config(shadows = [BackupPreferences::class], instrumentedPackages = ["com.tencent.mmkv"])
+    fun backupNotesRoundTripAndTrashDoesNotHideLiveTasks() = runBlocking {
+        Device().use { source -> Device().use { target ->
+            val policy = DuplicatePolicy.SKIP_DUPLICATES
+            val item = TodoItem(title = "复习", notes = "第七章")
+            source.todoDb.todoDao().insertTodo(item)
+            val json = source.todoRepository.exportToJson()
+            val repo = target.todoRepository
+            val dao = target.todoDb.todoDao()
+            assertEquals(1, repo.importFromJson(json, policy).imported)
+            val original = dao.getAllTodosSnapshot().single()
+            assertEquals("第七章", original.notes)
+            assertEquals(1, repo.previewImportDuplicates(json).duplicate)
+            val otherNote = json.replace("第七章", "第八章")
+            assertEquals(0, repo.previewImportDuplicates(otherNote).duplicate)
+            dao.softDeleteByIds(listOf(original.id), LocalDateTime.now())
+            assertEquals(0, repo.previewImportDuplicates(json).duplicate)
+            assertEquals(1, repo.importFromJson(json, policy).imported)
+            assertEquals(0, repo.importFromJson(json, policy).imported)
+            assertEquals("第七章", dao.getAllTodosSnapshot().single { it.deletedAt == null }.notes)
+        } }
+    }
+
+    // Windows JVM tests have no Android MMKV native library. Keep calendar mirroring disabled.
+    @org.robolectric.annotation.Implements(className = "com.tencent.mmkv.MMKV", isInAndroidSdk = false)
+    class BackupPreferences {
+        companion object {
+            @JvmStatic @org.robolectric.annotation.Implementation
+            fun defaultMMKV(): com.tencent.mmkv.MMKV = com.tencent.mmkv.MMKV::class.java
+                .getDeclaredConstructor(Long::class.javaPrimitiveType).apply { isAccessible = true }.newInstance(0L)
+        }
+        @org.robolectric.annotation.Implementation fun decodeBool(key: String, fallback: Boolean) = fallback
+        @org.robolectric.annotation.Implementation fun decodeInt(key: String, fallback: Int) = fallback
+        @org.robolectric.annotation.Implementation fun decodeString(key: String, fallback: String?) = fallback
     }
 
     @Test

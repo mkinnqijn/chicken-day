@@ -174,4 +174,7 @@
     <string name="ios_agenda_ai_http_error">模型请求失败（HTTP %1$d）。</string>
     <string name="ios_agenda_ai_bad_response">模型返回的待办格式无效，请重试。</string>
     <string name="ios_agenda_ai_no_results">模型没有提取到可用的待办。</string>
+    <string name="ios_agenda_quick_none">无</string>
+    <string name="ios_agenda_quick_next_week">下周</string>
+    <string name="ios_agenda_quick_custom">自定义</string>
 </resources>

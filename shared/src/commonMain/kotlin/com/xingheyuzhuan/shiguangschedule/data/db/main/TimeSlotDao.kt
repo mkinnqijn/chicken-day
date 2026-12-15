@@ -19,6 +19,10 @@ interface TimeSlotDao {
     @Query("SELECT * FROM time_slots WHERE timeTableId = :timeTableId ORDER BY number ASC")
     fun getTimeSlotsByTimeTableId(timeTableId: String): Flow<List<TimeSlot>>
 
+    // One Room snapshot for the base timetable and the distinct overrides used by the pager.
+    @Query("SELECT * FROM time_slots WHERE timeTableId IN (:ids) ORDER BY timeTableId, number")
+    fun observeTimeSlotsByTableIds(ids: List<String>): Flow<List<TimeSlot>>
+
     /**
      * 一次性（suspend）查询指定作息表的所有时间段，按节次编号升序排列。
      */

@@ -34,6 +34,11 @@ import androidx.navigation3.runtime.metadata
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.CourseTableRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import org.koin.mp.KoinPlatform
 import com.xingheyuzhuan.shiguangschedule.data.model.StartScreen
 import com.xingheyuzhuan.shiguangschedule.ui.components.AdaptiveNavigationScaffold
 import com.xingheyuzhuan.shiguangschedule.ui.schedule.WeeklyScheduleScreen
@@ -128,7 +133,21 @@ private fun AppNavigation(
 
     LaunchedEffect(requestedDestination) {
         if (requestedDestination != null) {
-            onNavigate(requestedDestination)
+            // A notification can outlive a deleted course or a switch of the active table.
+            val target = if (requestedDestination is Destination.AddEditCourse && requestedDestination.courseId != null) {
+                val found = try {
+                    val koin = KoinPlatform.getKoin()
+                    val table = koin.get<AppSettingsRepository>().getAppSettingsOnce().currentCourseTableId
+                    koin.get<CourseTableRepository>().getCoursesWithWeeksByTableId(table).first()
+                        .any { it.course.id == requestedDestination.courseId }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+                if (found) requestedDestination else Destination.CourseSchedule
+            } else requestedDestination
+            onNavigate(target)
             onDestinationOpened()
         }
     }
@@ -253,7 +272,9 @@ internal fun ScreenContent(
             settingsSwitch = settingsSwitch,
             viewModel = koinViewModel(viewModelStoreOwner = mainScreenViewModelStoreOwner)
         )
-        Destination.TodaySchedule -> agenda()
+        Destination.TodaySchedule -> androidx.compose.runtime.CompositionLocalProvider(
+            LocalViewModelStoreOwner provides mainScreenViewModelStoreOwner
+        ) { agenda() }
         Destination.DayPlan -> overview()
         Destination.ManageCourseTables -> ManageCourseTablesScreen(onBack)
         Destination.CourseTableConversion -> CourseTableConversionScreen(onNavigate, onBack, calendarIcsPath = calendarIcsPath)

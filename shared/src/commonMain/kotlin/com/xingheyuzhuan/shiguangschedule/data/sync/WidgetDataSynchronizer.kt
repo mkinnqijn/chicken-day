@@ -48,7 +48,9 @@ import kotlin.time.Duration.Companion.milliseconds
  * 负责主数据库与 Widget 数据库之间的数据同步（跨平台共享核心逻辑）。
  * 持续监听应用设置、课表及作息调度变化，自动计算并写入优化后的 Widget 专用数据库。
  */
-@Single(createdAtStart = true)
+internal const val WIDGET_SNAPSHOT_DAYS = 7
+
+@Single
 class WidgetDataSynchronizer(
     private val appSettingsRepository: AppSettingsRepository,
     private val courseTableRepository: CourseTableRepository,
@@ -56,7 +58,7 @@ class WidgetDataSynchronizer(
     private val widgetRepository: WidgetRepository
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val widgetSyncDays = 7 // 每次同步未来 7 天的数据
+    private val widgetSyncDays = WIDGET_SNAPSHOT_DAYS // 每次同步未来 7 天的数据
     private val isStarted = MutableStateFlow(false)
 
     // 内部通道：用于向各平台分发“数据同步完成”的通知信号
@@ -92,11 +94,7 @@ class WidgetDataSynchronizer(
             synchronize(appSettings, config, coursesWithWeeks)
         }
 
-    init {
-        // 自动触发启动
-        startSync()
-    }
-
+    // Platform startup calls startSync only after the import recovery gate succeeds.
     /**
      * 启动自动同步监听（跨平台调用入口）。
      * 会对数据库流的变化进行防抖处理，并在每次同步完成后发出通知。
@@ -104,8 +102,7 @@ class WidgetDataSynchronizer(
     @OptIn(FlowPreview::class)
     fun startSync() {
         // 确保防重：若已经启动过则直接返回
-        if (isStarted.value) return
-        isStarted.value = true
+        if (!isStarted.compareAndSet(expect = false, update = true)) return
 
         // 1. 监听课表数据与小组件所需数据的实时变更
         syncFlow

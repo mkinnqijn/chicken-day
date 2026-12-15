@@ -18,3 +18,12 @@ for page in courses courses-with-data settings overview overview-with-data agend
     exit 1
   fi
 done
+
+# Test the actual R8 build too. Use only the disposable CI emulator.
+app=com.mkinnqijn.chickenday.dev
+adb install -r -g androidApp/build/outputs/apk/optimized/*-x86_64-optimized.apk
+adb shell am force-stop "$app"
+adb shell am start -W -n "$app/com.xingheyuzhuan.shiguangschedule.MainActivity" | tee "$logs/optimized-launch.txt"
+PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-check-android-tabs.py
+python3 .github/scripts/check-android-tabs.py
+adb shell dumpsys gfxinfo "$app" framestats > "$logs/optimized-frames.txt"

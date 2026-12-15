@@ -179,8 +179,12 @@ fun GlasenseMenu(
     menuState: MenuState,
     backdrop: LayerBackdrop,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onHidden: () -> Unit = {}
 ) {
+    var isMenuInComposition by remember { mutableStateOf(false) }
+    if (!menuState.isVisible && !isMenuInComposition) return
+
     var menuSize by remember { mutableStateOf(IntSize.Zero) }
     val windowInfo = LocalWindowInfo.current
     val viewport = IntSize(windowInfo.containerSize.width, windowInfo.containerSize.height)
@@ -227,11 +231,10 @@ fun GlasenseMenu(
 
     val scaleAni = remember { Animatable(0.4f) }
     val alphaAni = remember { Animatable(0f) }
-    var isMenuInComposition by remember { mutableStateOf(false) }
     val hapticController = LocalHapticFeedback.current
 
     LaunchedEffect(isReady, isMenuInComposition, menuState.isVisible) {
-        if (isReady && isMenuInComposition) {
+        if (isReady && isMenuInComposition && menuState.isVisible) {
             coroutineScope {
                 launch { scaleAni.animateTo(1f, spring(0.8f, 450f, 0.001f)) }
                 launch { alphaAni.animateTo(1f) }
@@ -251,6 +254,7 @@ fun GlasenseMenu(
             }
             isMenuInComposition = false
             isReady = false
+            onHidden()
         }
     }
 

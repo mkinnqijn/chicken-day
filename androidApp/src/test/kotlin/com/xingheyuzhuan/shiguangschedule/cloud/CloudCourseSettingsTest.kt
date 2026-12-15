@@ -68,7 +68,14 @@ class CloudCourseSettingsTest {
             second.apply(emptyMap(), records) { cloud.getValue(it) }
             assertEquals(records, second.snapshot())
 
+            val unavailable = mutableSetOf<String>()
+            assertTrue(file.delete())
+            assertEquals(records - key, first.snapshot { unavailable.add(it) })
+            assertEquals(setOf(key), unavailable)
+            unavailable.clear()
             styles.setBackgroundImagePath("")
+            first.snapshot { unavailable.add(it) }
+            assertTrue(unavailable.isEmpty())
             val removal: Map<String, JsonObject?> = mapOf(key to null)
             second.apply(records, removal) { error("Deletion should use the tombstone without downloading") }
             assertEquals(first.snapshot(), second.snapshot())

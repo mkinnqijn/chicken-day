@@ -14,11 +14,12 @@
 
 | Artifact | 内容 |
 | --- | --- |
-| `android-upgradeable-apks` | `main` 配置固定测试签名后提供。一般手机选 arm64-v8a，x64 模拟器选 x86_64。 |
+| `android-upgradeable-apks` | `main` 配置固定测试签名后提供，使用 R8 优化并保留原测试版包名。一般手机选 arm64-v8a，x64 模拟器选 x86_64。 |
+| `android-optimized-apks` | 未配置固定签名时提供的临时签名优化包，可用于独立测试设备。 |
 | `android-debug-apks` | 临时签名调试 APK，用于 PR、分支和未配置固定签名时的构建。 |
 | `android-reports` | 单元测试、模拟器 UI 测试报告，四个主页面及待办编辑器截图，构建日志与 Logcat。 |
 | `ios-simulator-app` | Apple Silicon iOS 模拟器应用 ZIP。 |
-| `ios-unsigned-ipa` | 含 WidgetKit 扩展的未签名 IPA。真机使用前需要以有效签名和 App Group 授权对应用及扩展签名。 |
+| `ios-unsigned-ipa` | 含 WidgetKit 扩展的 Release 版未签名 IPA。真机使用前需要以有效签名和 App Group 授权对应用及扩展签名。 |
 | `ios-reports` | Kotlin 测试报告、Swift 小组件测试、XCTest 结果包、交互截图、动画录屏及编译日志。 |
 | `windows-x64-packages` | 内置 Java 运行环境的 EXE 安装包、便携 ZIP 及 SHA-256 校验和。 |
 | `windows-reports` | 桌面测试报告、Compose 页面截图、构建和打包日志。 |

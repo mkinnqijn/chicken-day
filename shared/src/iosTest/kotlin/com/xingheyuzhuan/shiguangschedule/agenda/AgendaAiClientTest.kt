@@ -18,6 +18,32 @@ class AgendaAiClientTest {
     private val now = LocalDateTime.parse("2026-12-04T12:00")
 
     @Test
+    fun keepsAllCandidatesAndEndOnlyDeadlines() = runBlocking {
+        val rows = buildJsonArray {
+            repeat(51) { index -> add(buildJsonObject {
+                put("title", "task-$index")
+                put("date", "2026-12-04")
+                put("endTime", "15:00")
+                put("isCompleted", index == 50)
+            }) }
+        }
+        val payload = buildJsonObject { put("items", rows) }.toString()
+        val body = buildJsonObject {
+            putJsonArray("choices") { addJsonObject { putJsonObject("message") { put("content", payload) } } }
+        }
+        val http = HttpClient(MockEngine { respond(body.toString()) })
+        try {
+            val result = AgendaAiClient(http).extract(settings, "synthetic", "tasks", null, now, emptyList())
+            assertEquals(51, result.size)
+            assertEquals(null, result.last().draft.startTime)
+            assertEquals("15:00", result.last().draft.endTime)
+            assertEquals(true, result.last().completed)
+        } finally {
+            http.close()
+        }
+    }
+
+    @Test
     fun sendsMultimodalAndTextRequestsAndParsesDrafts() = runBlocking {
         val image = "data:image/jpeg;base64,ZmFrZQ=="
         val requests = mutableListOf<JsonObject>()

@@ -24,12 +24,13 @@ object TinyNativeRenderer {
 
         // 设置点击跳转
         val intent = Intent(context, MainActivity::class.java).apply {
+            action = MainActivity.OPEN_COURSE_SCHEDULE
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pendingIntent = PendingIntent.getActivity(context, 0, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         rv.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
-        rv.bindWidgetCloudSync(context)
+        rv.bindWidgetCloudSync(context, compactHeight = true)
 
         // 数据准备
         val currentWeek = if (snapshot.current_week <= 0) null else snapshot.current_week

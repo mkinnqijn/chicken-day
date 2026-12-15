@@ -1,11 +1,19 @@
 // WorkManagerHelper.kt
 package com.xingheyuzhuan.shiguangschedule.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import com.xingheyuzhuan.shiguangschedule.widget.compact.CompactNativeProvider
+import com.xingheyuzhuan.shiguangschedule.widget.double_days.DoubleDaysNativeProvider
+import com.xingheyuzhuan.shiguangschedule.widget.list_vertical.ListVerticalNativeProvider
+import com.xingheyuzhuan.shiguangschedule.widget.tiny.TinyNativeProvider
 import android.content.Context
 import android.util.Log
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.xingheyuzhuan.shiguangschedule.service.CourseNotificationWorker
+import com.xingheyuzhuan.shiguangschedule.service.needsCourseCoverage
 import java.util.concurrent.TimeUnit
 
 /**
@@ -27,18 +35,36 @@ object WorkManagerHelper {
             uiUpdateWorkRequest
         )
 
-        // 调度完整数据同步任务 (每天一次)
-        val fullDataSyncWorkRequest = PeriodicWorkRequestBuilder<FullDataSyncWorker>(1, TimeUnit.DAYS).build()
+        enqueueDaily(context)
+    }
+
+    private fun enqueueDaily(context: Context) {
+        // KEEP preserves the next run when a frequently edited table emits again.
+        val daily = PeriodicWorkRequestBuilder<FullDataSyncWorker>(1, TimeUnit.DAYS)
+            .setInitialDelay(1, TimeUnit.DAYS).build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            FULL_DATA_SYNC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            fullDataSyncWorkRequest
+            FULL_DATA_SYNC_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, daily
         )
     }
 
+    internal fun updateDailyCoverage(context: Context, reminders: Boolean) {
+        val manager = AppWidgetManager.getInstance(context)
+        val widgets = hasActiveProvider { manager.getAppWidgetIds(ComponentName(context, it)) }
+        if (needsCourseCoverage(reminders, widgets)) enqueueDaily(context)
+        else WorkManager.getInstance(context).cancelUniqueWork(FULL_DATA_SYNC_WORK_NAME)
+    }
+
+    internal fun hasActiveProvider(instances: (Class<*>) -> IntArray): Boolean =
+        listOf(CompactNativeProvider::class.java, TinyNativeProvider::class.java,
+            DoubleDaysNativeProvider::class.java, ListVerticalNativeProvider::class.java)
+            .any { instances(it).isNotEmpty() }
+
     fun cancelAllWork(context: Context) {
-        Log.d("WidgetWorkManager", "正在取消所有小组件定期任务...")
+        val manager = AppWidgetManager.getInstance(context)
+        if (hasActiveProvider { manager.getAppWidgetIds(ComponentName(context, it)) }) return
+        Log.d("WidgetWorkManager", "正在取消小组件界面定期任务...")
         WorkManager.getInstance(context).cancelUniqueWork(UI_UPDATE_WORK_NAME)
-        WorkManager.getInstance(context).cancelUniqueWork(FULL_DATA_SYNC_WORK_NAME)
+        // The daily data task may still be needed for reminders without widgets.
+        CourseNotificationWorker.enqueue(context)
     }
 }

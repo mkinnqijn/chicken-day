@@ -66,7 +66,7 @@ internal object IosAgendaAiPreferences {
     }
 }
 
-internal data class RecognizedAgendaTodo(val draft: IosTodoDraft, val children: List<String>)
+internal typealias RecognizedAgendaTodo = AgendaReviewItem<IosTodoDraft>
 internal class AgendaAiError(val explanation: StringResource, val status: Int? = null) : Exception()
 
 internal val agendaAiClient by lazy {
@@ -114,6 +114,7 @@ internal class AgendaAiClient(private val client: HttpClient) {
             只返回 JSON 对象，包含 quantity（数量）和 items（待办数组）。
             每项必须包含 title（不含时间和地点）和 date（yyyy-MM-dd，没有日期用今天）。
             有明确时间或地点时填写 startTime、endTime（HH:mm）与 location。
+            只有截止时间时只填 endTime。已完成的事项填 isCompleted=true。
             若提及分组，仅可使用这些名称：${groups.joinToString("、") { it.name }}。
             若明确提到提醒，可填写 reminderMode（BeforeStart 或 BeforeDueDate），
             reminderOffsetMinutes、reminderDayOffset、reminderTime（HH:mm）。
@@ -156,7 +157,7 @@ internal class AgendaAiClient(private val client: HttpClient) {
             ?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty().trim()
         if (content == "Error: No tasks") return emptyList()
         val payload = content.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-        return Json.parseToJsonElement(payload).jsonObject.getValue("items").jsonArray.take(50).mapNotNull { item ->
+        return Json.parseToJsonElement(payload).jsonObject.getValue("items").jsonArray.mapNotNull { item ->
             val row = item as? JsonObject ?: return@mapNotNull null
             fun field(vararg keys: String) = keys.firstNotNullOfOrNull { key ->
                 (row[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeUnless(String::isBlank)
@@ -167,7 +168,7 @@ internal class AgendaAiClient(private val client: HttpClient) {
             val date = field("date")?.agendaDate() ?: return@mapNotNull null
             val title = field("title") ?: return@mapNotNull null
             val start = time("startTime")
-            val end = time("endTime")?.takeIf { start != null && it >= start }
+            val end = time("endTime")?.takeIf { start == null || it >= start }
             val reminder = when (field("reminderMode")) {
                 "BeforeStart" -> field("reminderOffsetMinutes")?.toLongOrNull()?.takeIf { start != null && it >= 0 }
                     ?.let { IosAgendaReminder("BeforeStart", offsetMinutes = it) }
@@ -192,7 +193,8 @@ internal class AgendaAiClient(private val client: HttpClient) {
                         else -> null
                     }
                     text?.trim()?.takeIf(String::isNotEmpty)
-                }.distinct()
+                }.distinct(),
+                completed = field("isCompleted", "completed")?.toBooleanStrictOrNull() == true
             )
         }
     }

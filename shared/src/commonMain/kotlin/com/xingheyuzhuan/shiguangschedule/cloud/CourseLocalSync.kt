@@ -21,6 +21,7 @@ import kotlinx.serialization.json.long
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 import okio.FileSystem
+import okio.IOException
 import okio.Path
 import okio.Path.Companion.toPath
 
@@ -90,14 +91,18 @@ fun FileSystem.writeAtomically(path: Path, bytes: ByteArray) {
 class CloudWallpaperFiles(private val fs: FileSystem, private val cache: Path, private val filesDir: Path) {
     fun capture(path: String): String? {
         if (path.isBlank()) return null
-        val source = path.toPath()
-        val size = fs.metadataOrNull(source)?.size ?: return null
-        require(size in 1..MAX_WALLPAPER_BYTES.toLong()) { "Wallpaper exceeds sync size limit" }
-        val bytes = fs.read(source) { readByteArray() }
-        val hash = bytes.toByteString().sha256().hex()
-        val staged = cache / hash
-        if (!fs.exists(staged)) fs.writeAtomically(staged, bytes)
-        return hash
+        return try {
+            val source = path.toPath()
+            val size = fs.metadataOrNull(source)?.size ?: return null
+            if (size !in 1..MAX_WALLPAPER_BYTES.toLong()) return null
+            val bytes = fs.read(source) { readByteArray(size).takeIf { exhausted() } } ?: return null
+            val hash = bytes.toByteString().sha256().hex()
+            val staged = cache / hash
+            if (!fs.exists(staged)) fs.writeAtomically(staged, bytes)
+            hash
+        } catch (_: IOException) {
+            null // Local file unavailable: defer only the wallpaper record.
+        }
     }
 
     fun stagedBytes(hash: String): ByteArray? {
@@ -132,7 +137,7 @@ class CoursePreferencesSync(
             KEY_MANUAL_SKIPPED_DATES, KEY_EXCLUDED_OFFICIAL_SKIPPED_DATES).associateBy { it.name }
     }
 
-    suspend fun snapshot(): Map<String, JsonObject> {
+    suspend fun snapshot(onUnavailable: (String) -> Unit = {}): Map<String, JsonObject> {
         val settings = preferences.data.first()
         val proto = style.getStyleProto()
         return buildMap {
@@ -140,7 +145,11 @@ class CoursePreferencesSync(
                 settings.asMap()[key]?.let { put(preferenceId(name), preferenceBody(name, it)) }
             }
             styleBody(proto)?.let { put(STYLE, it) }
-            wallpaperBody(proto.background_image_path.orEmpty())?.let { put(WALLPAPER, it) }
+            val path = proto.background_image_path.orEmpty()
+            if (path.isNotBlank()) {
+                val body = wallpaperBody(path)
+                if (body == null) onUnavailable(WALLPAPER) else put(WALLPAPER, body)
+            }
         }
     }
 
@@ -178,6 +187,10 @@ class CoursePreferencesSync(
             val currentPath = current.background_image_path.orEmpty()
             if (WALLPAPER !in changes) return@updateCloudStyle proto.copy(background_image_path = currentPath)
             val currentWallpaper = wallpaperBody(currentPath)
+            // The local file may have changed after planning. Do not overwrite
+            // an unavailable local image with a remote version in that window.
+            if (currentPath.isNotBlank() && currentWallpaper == null)
+                return@updateCloudStyle proto.copy(background_image_path = currentPath)
             val desiredWallpaper = projectedBody(expected[WALLPAPER], currentWallpaper, changes[WALLPAPER])
             val path = when (desiredWallpaper) {
                 currentWallpaper -> currentPath

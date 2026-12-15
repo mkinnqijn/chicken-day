@@ -13,6 +13,8 @@ import com.xingheyuzhuan.shiguangschedule.data.repository.StyleSettingsRepositor
 import com.xingheyuzhuan.shiguangschedule.data.sync.WidgetDataSynchronizer
 import com.xingheyuzhuan.shiguangschedule.tool.SecureCrypto
 import com.xingheyuzhuan.shiguangschedule.tool.ZipUtils
+import com.xingheyuzhuan.shiguangschedule.windows.DesktopImportRecovery
+import com.xingheyuzhuan.shiguangschedule.windows.dataRoot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +35,10 @@ import okio.SYSTEM
 import org.koin.core.qualifier.named
 import org.koin.mp.KoinPlatform
 
-internal class DesktopCloudSync(val todos: DesktopTodoStore) {
+internal class DesktopCloudSync(
+    val todos: DesktopTodoStore,
+    internal val importRecovery: DesktopImportRecovery = DesktopImportRecovery(dataRoot)
+) {
     private val koin = KoinPlatform.getKoin()
     private val fs = FileSystem.SYSTEM
     private val storage = koin.get<AppStorage>()
@@ -59,7 +64,7 @@ internal class DesktopCloudSync(val todos: DesktopTodoStore) {
     private val api = config()?.let(::SupabaseApi)
     val account: CloudAccount? = api?.let {
         CloudAccount(it, object : CloudSessionVault {
-            override suspend fun read() = crypto.readCloudSession()?.let { syncJson.decodeFromString<CloudSession>(it) }
+            override suspend fun read() = crypto.readCloudSession()?.let { runCatching { syncJson.decodeFromString<CloudSession>(it) }.getOrNull() }
             override suspend fun write(session: CloudSession?) =
                 crypto.writeCloudSession(session?.let { syncJson.encodeToString(it) })
         }, object : LocalAccountBinding {
@@ -95,17 +100,24 @@ internal class DesktopCloudSync(val todos: DesktopTodoStore) {
     )
     private val engine = SyncEngine(FileSyncCheckpoint(fs, root / "checkpoint.json"), library)
 
-    private val scheduler = CloudSyncScheduler(scope, awake, ::performSync)
+    private val scheduler by lazy { CloudSyncScheduler(scope, awake, ::performSync) }
 
-    internal suspend fun <T> exclusive(action: suspend () -> T): T = lock.withLock { action() }
+    internal suspend fun <T> exclusive(action: suspend () -> T): T = lock.withLock {
+        importRecovery.checkWritable()
+        action()
+    }
 
     init {
-        kotlinx.coroutines.runBlocking(Dispatchers.IO) { com.xingheyuzhuan.shiguangschedule.windows.DesktopBackup.recoverInterrupted(this@DesktopCloudSync) }
-        scope.launch {
-            todos.refresh()
-            publishAgenda()
+        val recovered = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+            com.xingheyuzhuan.shiguangschedule.windows.DesktopBackup.recoverInterrupted(this@DesktopCloudSync)
         }
-        if (account != null && api != null) start(account, api)
+        if (recovered) {
+            scope.launch {
+                todos.refresh()
+                publishAgenda()
+            }
+            if (account != null && api != null) start(account, api)
+        }
     }
 
     private fun start(account: CloudAccount, api: SupabaseApi) {
@@ -138,7 +150,7 @@ internal class DesktopCloudSync(val todos: DesktopTodoStore) {
     }
 
     fun requestSync() {
-        if (account?.session?.value != null) scheduler.request()
+        if (importRecovery.available && account?.session?.value != null) scheduler.request()
     }
 
     fun setAwake(value: Boolean) {
@@ -155,9 +167,11 @@ internal class DesktopCloudSync(val todos: DesktopTodoStore) {
         agendaCalendar.refresh(visible)
     }
 
-    suspend fun syncNow(): Boolean = account != null && scheduler.awaitSync()
+    suspend fun syncNow(): Boolean = importRecovery.available && account != null && scheduler.awaitSync()
 
     private suspend fun performSync(): Boolean = lock.withLock {
+        // A request queued before import must recheck after waiting for its mutex.
+        if (!importRecovery.available) return@withLock false
         val auth = account ?: return@withLock false
         report.restoreSuccessTime()
         try {

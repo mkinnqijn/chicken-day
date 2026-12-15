@@ -15,7 +15,40 @@ struct WidgetSnapshotTests {
         testTransitions(snapshot, calendar: utc)
         try testSnapshotRefresh(snapshot)
         try testAgendaWidget(calendar: utc)
-        print("7 WidgetSnapshot test groups passed")
+        try testCourseWidgetRefresh()
+        try testAgendaTimeline(calendar: utc)
+        print("9 WidgetSnapshot test groups passed")
+    }
+
+    static func testCourseWidgetRefresh() throws {
+        let now = date("2026-11-30T09:00:00Z")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        typealias Feedback = CourseWidgetRefreshFeedback
+        expect(Feedback.load(from: file, now: now) == nil, "No result before the first refresh")
+        expect(Feedback.load(from: nil, now: now)?.phase == .failed, "Missing App Group cannot be success")
+        for phase: Feedback.Phase in [.working, .synced, .localOnly, .failed] {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "phase": phase.rawValue, "timestamp": now.timeIntervalSince1970
+            ])
+            try data.write(to: file, options: .atomic)
+            let result = Feedback.load(from: file, now: now)!
+            expect(result.visible(at: now, snapshotAvailable: true) == phase, "Receipt round trip")
+            expect(result.visible(at: now.addingTimeInterval(-1), snapshotAvailable: true) == nil, "Future result is ignored")
+            expect(result.visible(at: now.addingTimeInterval(300), snapshotAvailable: true) == nil, "Old badges expire")
+            expect(result.visible(at: now, snapshotAvailable: false) == (phase == .working ? .working : .failed),
+                   "Unreadable snapshots cannot be marked synced")
+            let end = now.addingTimeInterval(300)
+            if phase == .working {
+                let timeout = now.addingTimeInterval(30)
+                expect(result.visible(at: timeout, snapshotAvailable: true) == .failed, "Interrupted refresh cannot spin forever")
+                expect(result.transitions(after: now) == [timeout, end], "Timeline covers interruption and expiry")
+            } else {
+                expect(result.transitions(after: now) == [end], "Terminal state has one cleanup entry")
+            }
+        }
+        try Data("corrupt".utf8).write(to: file)
+        expect(Feedback.load(from: file, now: now) == nil, "Malformed receipt cannot become success")
     }
 
     static func testAgendaWidget(calendar: Calendar) throws {
@@ -36,16 +69,45 @@ struct WidgetSnapshotTests {
         expect(sections.map(\.id) == ["", "2026-11-30", "2026-12-01"], "Agenda sections cover overdue, today and upcoming")
         expect(sections.map(\.title) == ["已过期", "今天 11/30", "明天 12/1"], "Agenda headers use Android's date labels")
         expect(sections.map(\.totalCount) == [2, 1, 1], "Section totals exclude completed and include hidden overdue rows")
-        expect(WidgetDate.courseWidgetLabel(now, calendar: calendar) == "11.30 周一", "Course headers show the date and weekday")
+        let weekday = DateFormatter()
+        weekday.locale = WidgetLanguage.locale
+        weekday.timeZone = calendar.timeZone
+        weekday.dateFormat = "EEE"
+        expect(WidgetDate.courseWidgetLabel(now, calendar: calendar) == "11.30 " + weekday.string(from: now),
+               "Course headers use the selected language and the widget time zone")
         expect(sections.map { $0.items.map(\.id) } == [[2], [3, 5], [4]], "Agenda rows honor completion and overdue limits")
         let timed = AgendaWidgetItem(id: 7, title: "Due later", dueDate: "2026-11-30", endDate: "2026-11-30",
                                      startTime: "09:30", endTime: "10:00", completed: false, completedAt: nil)
         let detailed = AgendaWidgetItem(id: 8, title: "Detailed", dueDate: "2026-11-29", endDate: "2026-12-02",
                                       startTime: "09:30", endTime: "10:00", completed: false, completedAt: nil, location: "Library")
-        expect(detailed.rowHeight(large: false, compact: true) == 48, "Small row fits two title lines and location")
-        expect(detailed.rowHeight(large: false, compact: false) == 50, "Medium row fits three metadata lines")
-        expect(detailed.rowHeight(large: true, compact: false) == 56, "Large row fits larger metadata")
-        expect(payload.items[0].rowHeight(large: false, compact: false) == 34, "plain rows keep their original height")
+        expect(payload.items[0].details().isEmpty, "Title-only rows leave the entire detail area to the title")
+        expect(timed.details().map(\.text) == ["09:30 - 10:00"], "Small and wide widgets both show time")
+        expect(detailed.details().map(\.text) == ["11/29 - 12/2", "09:30 - 10:00", "Library"],
+               "Show date, time and location in Android order")
+        expect(detailed.details(condensed: true).map(\.text) == ["09:30 - 10:00"],
+               "A tight last row still shows the time")
+        expect(detailed.row(large: false, small: true, width: 90).height == 79,
+               "Small row fits title plus all three details")
+        let completedRow = payload.items[4].row(large: false, small: false, width: 172)
+        expect(completedRow.height == 48 && payload.items[4].row(large: false, small: false, width: 172,
+                                                                 condensed: true).height == 48,
+               "Neither normal nor tight completed rows can clip the 48-point hide target")
+        expect(completedRow.columnWidth == 108, "The trailing column yields to the title and hide target")
+        expect(detailed.row(large: false, small: false, width: 230).height == 50, "Medium row fits three metadata lines")
+        expect(detailed.row(large: true, small: false, width: 264).height == 56, "Large row fits larger metadata")
+        let plain = payload.items[0].row(large: false, small: false, width: 230)
+        expect(plain.height == 34 && plain.columnWidth == 0, "Title-only rows do not reserve an empty column")
+        let long = AgendaWidgetItem(id: 9, title: "完成设计与建造课程实验的检验记录和总结报告，交上去之前检查格式", dueDate: "2026-11-30",
+                                    endDate: "2026-11-30", startTime: "09:00", endTime: "11:00", completed: false,
+                                    completedAt: nil, location: "北洋园校区第四十八教学楼三楼设计与建造开放实验室")
+        let wide = long.row(large: false, small: false, width: 230)
+        expect(wide.columnWidth == 112 && wide.height == 72 && wide.titleLimit == 4 && wide.locationLimit == 3,
+               "Long titles and locations can wrap instead of colliding with the next row")
+        let tight = long.row(large: false, small: false, width: 230, condensed: true)
+        expect(tight.height == 34 && tight.details.map(\.text) == ["09:00 - 11:00"] && tight.titleLimit == 1,
+               "A short final slot still carries the time")
+        let narrow = long.row(large: false, small: true, width: 74)
+        expect(narrow.columnWidth == 0 && narrow.height == 66, "Small rows stack metadata below the title")
         let transitions = AgendaWidgetSection.timelineDates(after: now, items: payload.items + [timed], calendar: calendar)
         expect(transitions == [now, date("2026-11-30T09:01:00Z"), date("2026-11-30T10:00:00Z"),
                                date("2026-12-01T00:00:00Z")], "Agenda refreshes at completion expiry, deadline and midnight")
@@ -81,7 +143,57 @@ struct WidgetSnapshotTests {
         expect(legacy.items.first?.id == 8 && !legacy.showOverdue, "Existing installed snapshots remain readable")
     }
 
+    static func testAgendaTimeline(calendar: Calendar) throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        expect(AgendaWidgetPayload.read(from: nil) == nil, "Missing App Group must show unavailable")
+        expect(AgendaWidgetPayload.read(from: file) == nil, "A failed snapshot read is not an empty list")
+        try Data("not json".utf8).write(to: file)
+        expect(AgendaWidgetPayload.read(from: file) == nil, "A corrupt snapshot must not show no tasks")
+        try Data("[]".utf8).write(to: file)
+        expect(AgendaWidgetPayload.read(from: file)?.items.isEmpty == true, "Valid empty snapshots stay empty")
+
+        let now = date("2026-11-30T09:00:00Z")
+        var items: [AgendaWidgetItem] = []
+        for index in 0..<2000 {
+            let day = index % 2 == 0 ? "2026-11-29" : "2026-12-01"
+            items.append(AgendaWidgetItem(id: Int64(index), title: "Static", dueDate: day, endDate: day,
+                                          startTime: nil, endTime: nil, completed: false, completedAt: nil))
+        }
+        items.append(AgendaWidgetItem(id: 2000, title: "Due", dueDate: "2026-11-30", endDate: "2026-11-30",
+                                      startTime: "09:15", endTime: "09:30", completed: false, completedAt: nil))
+        items.append(AgendaWidgetItem(id: 2001, title: "Undo", dueDate: "2026-11-29", endDate: "2026-11-29",
+                                      startTime: nil, endTime: nil, completed: true,
+                                      completedAt: "2026-11-30T08:59", createdAt: "2026-11-29T08:59"))
+        let payload = AgendaWidgetPayload(items: items, showOverdue: true, overdueLimit: 3)
+        let entries = AgendaWidgetSection.timeline(after: now, payload: payload, calendar: calendar)
+        expect(entries.count == 4, "Emit now, expiry, deadline and midnight")
+        for entry in entries {
+            let expected = AgendaWidgetSection.make(items: items, at: entry.date, calendar: calendar,
+                                                    showOverdue: true, overdueLimit: 3)
+            expect(entry.sections.map(\.id) == expected.map(\.id), "Grouping matches a full snapshot")
+            expect(entry.sections.map(\.totalCount) == expected.map(\.totalCount), "Preserve complete counts")
+            for (visible, full) in zip(entry.sections, expected) {
+                expect(visible.items.map(\.id) == full.items.prefix(16).map(\.id),
+                       "Fill rows after expiry without changing order, even at midnight")
+            }
+        }
+        var deadlines: [AgendaWidgetItem] = []
+        for minute in 1...50 {
+            let time = String(format: "10:%02d", minute)
+            deadlines.append(AgendaWidgetItem(id: Int64(minute), title: "Due", dueDate: "2026-11-30",
+                                               endDate: "2026-11-30", startTime: nil, endTime: time,
+                                               completed: false, completedAt: nil))
+        }
+        let busy = AgendaWidgetPayload(items: deadlines, showOverdue: true, overdueLimit: 2)
+        let window = AgendaWidgetSection.timeline(after: now, payload: busy, calendar: calendar)
+        expect(window.count == 32, "Timeline memory is bounded")
+        let next = AgendaWidgetSection.timeline(after: window.last!.date, payload: busy, calendar: calendar)
+        expect(next[1].date == date("2026-11-30T10:32:00Z"), "Next rolling window resumes from the last entry")
+    }
+
     static func testNamesAndWireFormat(_ snapshot: ScheduleSnapshot) throws {
+        testCourseListMetrics(snapshot)
         let named = snapshot.courses[0]
         expect(named.name == "大学物理（上）", "Original database name must remain unchanged")
         expect(named.formattedName == "大学物理(上)", "Exporter supplies the formatted full name")
@@ -92,9 +204,28 @@ struct WidgetSnapshotTests {
         expect(snapshot.courses[2].narrowDisplayName == "大学英语(听说)", "Whitespace-only abbreviation falls back")
         expect(snapshot.courses[3].narrowDisplayName == "工程数学(上)", "Null abbreviation falls back")
         expect(snapshot.courses[2].timeRange == "12:30", "Absent end time leaves only the existing time")
+        expect(snapshot.courses.prefix(4).map(\.narrowInfo) == ["A203", "B201", "李老师", ""],
+               "Narrow course rows use teacher beside time when the location is absent, else inline time with title")
+        expect(snapshot.courses.prefix(4).map(\.narrowTeacher) == ["张老师", "", "", ""],
+               "Only show a separate teacher row when both fields are present")
         let data = try JSONEncoder().encode(snapshot)
         let decoded = try JSONDecoder().decode(ScheduleSnapshot.self, from: data)
         expect(decoded == snapshot, "JSON round trip preserves course and palette fields")
+    }
+
+    static func testCourseListMetrics(_ snapshot: ScheduleSnapshot) {
+        expect(snapshot.courses[3].startLabel == "14:00" && snapshot.courses[3].endLabel == "15:00",
+               "List times occupy separate lines with no seconds")
+        expect(snapshot.courses[2].startLabel == "12:30" && snapshot.courses[2].endLabel.isEmpty,
+               "Do not render a blank end-time placeholder")
+        for (height, count, expected) in [(43, 1, 0), (89, 3, 2), (110, 4, 2), (121, 9, 2),
+                                          (300, 7, 6), (300, 1, 1), (300, 0, 0)] {
+            let metrics = CourseListMetrics(height: Double(height), count: count)
+            expect(metrics.visibleCount == expected, "Only complete course rows are rendered")
+            let used = Double(expected) * metrics.rowHeight + Double(max(0, expected - 1))
+            expect(used <= Double(height) && metrics.rowHeight <= 60, "Course rows and dividers fit together")
+            expect(expected == 0 || metrics.rowHeight >= 44, "Leave space for title, location and teacher")
+        }
     }
 
     static func testPalette(_ snapshot: ScheduleSnapshot) {
@@ -143,7 +274,7 @@ struct WidgetSnapshotTests {
         expect(WidgetDate.dayKey(moment, calendar: tokyo) == "2026-11-02", "Grouping is by local date")
         expect(snapshot.week(on: date("2026-11-02T05:15:00Z"), calendar: newYork) == 2, "Week calculation survives DST")
         expect(snapshot.day(at: date("2026-10-25T12:00:00Z"), calendar: utc) == .vacation, "Before term is vacation")
-        expect(snapshot.day(at: date("2026-11-10T12:00:00Z"), calendar: utc) == .vacation, "After term is vacation")
+        expect(snapshot.day(at: date("2026-11-10T12:00:00Z"), calendar: utc) == .expired, "Expired snapshots prompt a refresh even beyond the cached term")
         let sundayStart = ScheduleSnapshot(
             semesterStartDate: snapshot.semesterStartDate, semesterTotalWeeks: snapshot.semesterTotalWeeks,
             firstDayOfWeek: 7, dataThroughDate: snapshot.dataThroughDate,
@@ -185,6 +316,8 @@ struct WidgetSnapshotTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent(ScheduleSnapshot.filename)
         try JSONEncoder().encode(snapshot).write(to: url, options: .atomic)
+        let written = WidgetDate.calendar().date(from: DateComponents(year: 2026, month: 10, day: 30, hour: 12))!
+        try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: url.path)
         let initial = try ScheduleSnapshot.load(from: url)
         expect(initial == snapshot, "Snapshot loader reads the first valid file")
 
@@ -195,8 +328,16 @@ struct WidgetSnapshotTests {
             colors: [CourseColorSnapshot(lightArgb: "FFFF0000", darkArgb: "FFFF00FF")]
         )
         try JSONEncoder().encode(refreshed).write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: url.path)
         let newlyLoaded = try ScheduleSnapshot.load(from: url)
         expect(newlyLoaded == refreshed && newlyLoaded != initial, "New data and color writes are loaded after a timeline refresh")
+        var legacy = refreshed
+        legacy.dataThroughDate = "2026-12-03"
+        try JSONEncoder().encode(legacy).write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: url.path)
+        let bounded = try ScheduleSnapshot.load(from: url)
+        expect(bounded.dataThroughDate == "2026-11-05", "Old 35-day snapshots contain only seven days")
+
     }
 
     static func loadFixture() throws -> ScheduleSnapshot {

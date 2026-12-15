@@ -47,6 +47,13 @@ internal object Reminders {
             else -> null
         }
     }.getOrNull()
+    // A placeholder snapshot must never clear notifications already registered with Windows.
+    fun whenLoaded(snapshot: DesktopAgendaSnapshot, courses: List<WidgetCourse>?, settings: AppSettingsModel?,
+                   zone: ZoneId = ZoneId.systemDefault()): List<Reminder>? {
+        if (!snapshot.loaded || courses == null || settings == null) return null
+        return wanted(snapshot.visibleTodos(), courses, settings, zone = zone)
+    }
+
     fun wanted(todos: List<DesktopTodo>, courses: List<WidgetCourse>, settings: AppSettingsModel,
         now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): List<Reminder> {
         if (WindowsPrefs.getBoolean("paused", false)) return emptyList()

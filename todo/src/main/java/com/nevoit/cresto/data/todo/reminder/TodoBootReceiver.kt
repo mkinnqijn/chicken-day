@@ -2,6 +2,7 @@ package com.nevoit.cresto.data.todo.reminder
 
 import android.content.BroadcastReceiver
 import android.content.Context
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.content.Intent
 import com.nevoit.cresto.data.todo.TodoDatabase
 import kotlinx.coroutines.CoroutineScope
@@ -12,6 +13,7 @@ import org.koin.core.context.GlobalContext
 
 class TodoBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (context.isLibraryProtected()) return
         if (intent.action != Intent.ACTION_BOOT_COMPLETED &&
             intent.action != Intent.ACTION_MY_PACKAGE_REPLACED &&
             intent.action != Intent.ACTION_TIME_CHANGED &&

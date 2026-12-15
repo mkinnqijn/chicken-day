@@ -1,6 +1,7 @@
 package com.nevoit.cresto.feature.detail
 
 import android.os.Bundle
+import com.nevoit.cresto.data.todo.showLibraryProblemIfNeeded
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -16,6 +17,7 @@ class DetailActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (showLibraryProblemIfNeeded()) return
         WindowCompat.setDecorFitsSystemWindows(window, false)
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false

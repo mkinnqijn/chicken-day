@@ -1,0 +1,9 @@
+<resources>
+    <string name="agenda_review_title">檢查辨識結果</string>
+    <string name="agenda_review_completion">第 %1$d 項的完成狀態</string>
+    <string name="agenda_review_remove">移除</string>
+    <string name="agenda_review_add_all">全部新增（%1$d）</string>
+    <string name="agenda_review_close">關閉</string>
+    <string name="agenda_review_refresh_failed">待辦已儲存，但後續重新整理失敗。</string>
+    <string name="agenda_review_save_failed">新增失敗，候選內容已保留，請檢查後重試。</string>
+</resources>

@@ -100,6 +100,12 @@ actual class SecureCrypto {
         }
     }
 
+    actual fun discard(reference: CryptoResult) {
+        if (reference.iv != IV_MARKER || reference.encryptedData.length != 44) return
+        val query = keychainQuery(reference.encryptedData)
+        try { SecItemDelete(query) } finally { CFRelease(query) }
+    }
+
     actual fun decrypt(encryptedData: String, ivString: String): String? {
         if (encryptedData.isEmpty() || ivString.isEmpty()) return null
         if (ivString != IV_MARKER) return null

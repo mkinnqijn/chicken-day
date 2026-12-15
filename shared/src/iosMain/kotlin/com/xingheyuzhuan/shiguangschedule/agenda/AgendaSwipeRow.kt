@@ -11,6 +11,8 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,9 +35,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -48,16 +52,19 @@ import kotlin.math.sign
 @Composable
 internal fun AgendaSwipeRow(
     id: Long, open: Long?, enabled: Boolean, pinned: Boolean, deleted: Boolean, allowPin: Boolean, onOpen: (Long?) -> Unit,
-    pin: () -> Unit, delete: () -> Unit, content: @Composable () -> Unit
+    pin: () -> Unit, delete: () -> Unit,
+    promote: (() -> Unit)? = null, canPromote: Boolean = true, content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val width = LocalWindowInfo.current.containerSize.width.toFloat()
-    val reveal = with(density) { 72.dp.toPx() }
+    // Pin at the start, promote and remove together at the end.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val reveal = with(density) { (if (promote == null) 72.dp else 132.dp).toPx() }
     val fast = with(density) { 500.dp.toPx() }
     val iconThreshold = with(density) { 36.dp.toPx() }
-    val deepThreshold = with(density) { 132.dp.toPx() }
+    val deepThreshold = reveal + with(density) { 60.dp.toPx() }
     var offset by remember(id) { mutableFloatStateOf(0f) }
     var revealedSide by remember(id) { mutableFloatStateOf(0f) }
     var deep by remember(id) { mutableStateOf(false) }
@@ -114,15 +121,35 @@ internal fun AgendaSwipeRow(
                 else -> Res.string.ios_agenda_pin
             })
             val icon = if (side < 0f) Res.drawable.agenda_trash else if (deleted) Res.drawable.agenda_arrow_counterclockwise else if (pinned) Res.drawable.agenda_pin_slash else Res.drawable.agenda_pin
-            Box(Modifier.align(if (side > 0f) Alignment.CenterStart else Alignment.CenterEnd)
-                .padding(horizontal = 12.dp).size(48.dp).graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
-                .clip(CircleShape).background(actionColor).clickable(enabled = shown && enabled, role = Role.Button) { performAction(side) },
-                contentAlignment = Alignment.Center) {
-                Icon(painterResource(icon), label, Modifier.size(28.dp), tint = Color.White)
+            Row(
+                Modifier.align(if (side > 0f) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 12.dp).graphicsLayer { this.alpha = alpha },
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (side < 0f && promote != null) {
+                    Box(Modifier.size(48.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+                        .clip(CircleShape).background(if (canPromote) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable(enabled = shown && enabled && canPromote, role = Role.Button) {
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onOpen(null)
+                            promote()
+                        }, contentAlignment = Alignment.Center) {
+                        Icon(painterResource(Res.drawable.agenda_promote_child),
+                            stringResource(Res.string.ios_agenda_promote_child), Modifier.size(28.dp),
+                            tint = if (canPromote) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Box(Modifier.size(48.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+                    .clip(CircleShape).background(actionColor).clickable(enabled = shown && enabled, role = Role.Button) {
+                        performAction(side)
+                    }, contentAlignment = Alignment.Center) {
+                    Icon(painterResource(icon), label, Modifier.size(28.dp), tint = Color.White)
+                }
             }
         }
-        Box(Modifier.fillMaxWidth().graphicsLayer { translationX = offset }.draggable(
-            enabled = enabled && !flying, orientation = Orientation.Horizontal,
+        Box(Modifier.fillMaxWidth().graphicsLayer { translationX = if (rtl) -offset else offset }.draggable(
+            enabled = enabled && !flying, orientation = Orientation.Horizontal, reverseDirection = rtl,
             state = rememberDraggableState { delta ->
                 val next = if (allowPin) offset + delta else (offset + delta).coerceAtMost(0f)
                 val beyond = (abs(offset) - reveal).coerceAtLeast(0f)

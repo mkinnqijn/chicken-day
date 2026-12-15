@@ -45,6 +45,9 @@ interface TimeTableComboDao {
     @Query("SELECT * FROM time_table_combo_rules WHERE comboId = :comboId")
     suspend fun getRuleListByComboId(comboId: String): List<TimeTableComboRule>
 
+    @Query("SELECT * FROM time_table_combo_rules WHERE id = :id LIMIT 1")
+    suspend fun getRuleById(id: String): TimeTableComboRule?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRules(rules: List<TimeTableComboRule>)
 

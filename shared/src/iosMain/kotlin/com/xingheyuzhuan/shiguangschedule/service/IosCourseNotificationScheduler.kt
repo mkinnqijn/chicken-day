@@ -117,6 +117,8 @@ internal class IosCourseNotificationScheduler(
                     course.position.takeIf(String::isNotBlank)?.let { "$positionLabel: $it" },
                     course.teacher.takeIf(String::isNotBlank)?.let { "$teacherLabel: $it" }
                 ).joinToString("\n"))
+                setCategoryIdentifier("chicken-course-reminder")
+                setUserInfo(mapOf("courseId" to course.id))
                 setSound(UNNotificationSound.defaultSound())
             }
             val trigger = UNCalendarNotificationTrigger.triggerWithDateMatchingComponents(

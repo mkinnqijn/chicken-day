@@ -26,7 +26,10 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -89,13 +92,23 @@ import com.nevoit.glasense.theme.tokens.Springs
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
 import java.time.LocalDate
-import java.time.LocalTime
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import kotlin.time.Duration.Companion.milliseconds
 
 private val thisYearFormatter = DateTimeFormatter.ofPattern("M/d")
 private val otherYearFormatter = DateTimeFormatter.ofPattern("yyyy/M/d")
 private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+// Share one minute tick across the list. Read the State only inside the date metadata.
+internal val LocalTodoClock = staticCompositionLocalOf<State<LocalDateTime>?> { null }
+
+@Composable
+internal fun rememberTodoClock(): State<LocalDateTime> = produceState(remember { LocalDateTime.now() }) {
+    while (true) {
+        delay(60_000L - System.currentTimeMillis() % 60_000L + 100L)
+        value = LocalDateTime.now()
+    }
+}
 
 /**
  * A composable function that displays a single to-do item with a checkbox, title, due date, flag.
@@ -188,17 +201,9 @@ fun TodoItemRow(
                 }
             }
         } else {
-            var today by remember { mutableStateOf(LocalDate.now()) }
-            var nowTime by remember { mutableStateOf(LocalTime.now()) }
-
-            LaunchedEffect(Unit) {
-                while (true) {
-                    val delayToNextMinute = 60_000L - (System.currentTimeMillis() % 60_000L) + 100L
-                    delay(delayToNextMinute.milliseconds)
-                    today = LocalDate.now()
-                    nowTime = LocalTime.now()
-                }
-            }
+            val now by (LocalTodoClock.current ?: rememberTodoClock())
+            val today = now.toLocalDate()
+            val nowTime = now.toLocalTime()
 
             val isDateRange = itemTodo.hasDateRange()
             val semanticEndDate = itemTodo.semanticEndDate()

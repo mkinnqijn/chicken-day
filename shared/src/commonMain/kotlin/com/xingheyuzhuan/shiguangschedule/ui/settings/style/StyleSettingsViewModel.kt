@@ -24,6 +24,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.xingheyuzhuan.shiguangschedule.ui.components.ToastManager
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -90,50 +93,19 @@ class StyleSettingsViewModel(
      * 更新或设置壁纸
      * 优化：直接接收裁切/压缩后的图片字节数组 (ByteArray)，避免在 ViewModel 中处理 UI 层的 ImageBitmap
      */
-    fun saveCroppedWallpaper(imageBytes: ByteArray) = viewModelScope.launch(Dispatchers.IO) {
-        try {
-            val currentStyle = styleRepository.getStyleOnce()
-            val currentPath = currentStyle.backgroundImagePath ?: ""
+    private val wallpaperLock = Mutex()
 
-            if (currentPath.isNotEmpty()) {
-                val oldPath = currentPath.toPath()
-                if (fileSystem.exists(oldPath)) {
-                    fileSystem.delete(oldPath)
-                }
+    fun saveCroppedWallpaper(imageBytes: ByteArray) = replaceWallpaper(imageBytes)
+    fun removeWallpaper() = replaceWallpaper(null)
+
+    private fun replaceWallpaper(bytes: ByteArray?) = viewModelScope.launch(Dispatchers.IO) {
+        wallpaperLock.withLock {
+            val old = styleRepository.getStyleOnce().backgroundImagePath?.takeIf { it.isNotBlank() }?.toPath()
+            try {
+                replaceWallpaperFile(fileSystem, filesDir, old, bytes) { styleRepository.setBackgroundImagePath(it) }
+            } catch (failure: Exception) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) { ToastManager.show(failure.message ?: failure.toString()) }
             }
-
-            val newFileName = "wallpaper_${Uuid.random()}.jpg"
-            val newFile = filesDir / newFileName
-
-            // 直接将字节写入文件
-            fileSystem.write(newFile) {
-                write(imageBytes)
-            }
-
-            styleRepository.setBackgroundImagePath(newFile.toString())
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    /**
-     * 彻底移除壁纸
-     * 逻辑：根据数据库记录的路径删除物理文件，然后清空记录。
-     */
-    fun removeWallpaper() = viewModelScope.launch(Dispatchers.IO) {
-        try {
-            val currentStyle = styleRepository.getStyleOnce()
-            val pathStr = currentStyle.backgroundImagePath ?: ""
-
-            if (pathStr.isNotEmpty()) {
-                val path = pathStr.toPath()
-                if (fileSystem.exists(path)) {
-                    fileSystem.delete(path)
-                }
-            }
-            styleRepository.setBackgroundImagePath("")
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
     }
 
@@ -150,7 +122,7 @@ class StyleSettingsViewModel(
      */
     fun resetEverything() = viewModelScope.launch(Dispatchers.IO) {
         // 先调用移除壁纸逻辑清理物理文件
-        removeWallpaper()
+        removeWallpaper().join()
         // 再重置数据库所有项
         styleRepository.resetAllStyleSettings()
     }
@@ -372,4 +344,22 @@ class StyleSettingsViewModel(
         TimeSlot(timeTableId = dummyTableId, number = 7, startTime = "16:00", endTime = "16:45"),
         TimeSlot(timeTableId = dummyTableId, number = 8, startTime = "16:55", endTime = "17:40")
     )
+}
+
+
+@OptIn(ExperimentalUuidApi::class)
+internal suspend fun replaceWallpaperFile(
+    files: FileSystem, directory: Path, old: Path?, bytes: ByteArray?, commit: suspend (String) -> Unit
+) {
+    val target = bytes?.let { directory / "wallpaper_${Uuid.random()}.jpg" }
+    try {
+        if (target != null) files.write(target, mustCreate = true) { write(requireNotNull(bytes)) }
+        commit(target?.toString().orEmpty())
+    } catch (failure: Exception) {
+        if (target != null) runCatching { files.delete(target, mustExist = false) }
+        throw failure
+    }
+    if (old?.parent == directory && old.name.startsWith("wallpaper_")) {
+        runCatching { files.delete(old, mustExist = false) }
+    }
 }

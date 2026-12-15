@@ -1,6 +1,7 @@
 package com.xingheyuzhuan.shiguangschedule.data.repository
 
-import androidx.room3.Transaction
+import androidx.room3.withWriteTransaction
+import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.db.main.Course
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseDao
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
@@ -30,6 +31,7 @@ import kotlin.uuid.Uuid
 @OptIn(ExperimentalUuidApi::class)
 @Single
 class CourseTableRepository(
+    private val database: MainAppDatabase,
     private val courseTableDao: CourseTableDao,
     private val courseDao: CourseDao,
     private val courseWeekDao: CourseWeekDao,
@@ -48,9 +50,9 @@ class CourseTableRepository(
     /**
      * 种入初始默认数据（当不存在任何课表时触发）
      */
-    private suspend fun seedDefaultData() {
-        if (courseTableDao.getAllCourseTables().first().isNotEmpty()) {
-            return
+    private suspend fun seedDefaultData() = database.withWriteTransaction<Unit> {
+        if (courseTableDao.countTables() > 0) {
+            return@withWriteTransaction
         }
 
         val tableId = Uuid.random().toString()
@@ -79,7 +81,7 @@ class CourseTableRepository(
         val defaultTimeSlotsForNewTable = defaultTimeSlots.map {
             it.copy(timeTableId = tableId)
         }
-        timeScheduleRepository.saveExclusiveTimeTable(exclusiveTable, defaultTimeSlotsForNewTable)
+        timeScheduleRepository.writeExclusiveTimeTable(exclusiveTable, defaultTimeSlotsForNewTable)
 
         println("数据库初始化数据已完成写入")
     }
@@ -104,8 +106,7 @@ class CourseTableRepository(
      *
      * @param name 新课表的名称
      */
-    @Transaction
-    suspend fun createNewCourseTable(name: String) {
+    suspend fun createNewCourseTable(name: String) = database.withWriteTransaction<Unit> {
         val newTable = CourseTable(
             id = Uuid.random().toString(),
             name = name,
@@ -121,7 +122,7 @@ class CourseTableRepository(
         val defaultTimeSlotsForNewTable = defaultTimeSlots.map {
             it.copy(timeTableId = newTable.id)
         }
-        timeScheduleRepository.saveExclusiveTimeTable(exclusiveTable, defaultTimeSlotsForNewTable)
+        timeScheduleRepository.writeExclusiveTimeTable(exclusiveTable, defaultTimeSlotsForNewTable)
 
         // 3. 插入默认课表配置
         val newConfig = CourseTableConfig(courseTableId = newTable.id)
@@ -140,13 +141,13 @@ class CourseTableRepository(
      *
      * @return 如果删除成功返回 true，否则返回 false。
      */
-    suspend fun deleteCourseTable(courseTable: CourseTable): Boolean {
-        val allTables = courseTableDao.getAllCourseTables().first()
-        if (allTables.size <= 1) {
-            return false
+    suspend fun deleteCourseTable(courseTable: CourseTable): Boolean = database.withWriteTransaction {
+        if (courseTableDao.countTables() <= 1) {
+            return@withWriteTransaction false
         }
         courseTableDao.delete(courseTable)
-        return true
+        courseTableDao.deleteUnusedExclusiveTimeTable(courseTable.id)
+        true
     }
 
     /**
@@ -163,8 +164,17 @@ class CourseTableRepository(
     /**
      * 插入或更新一个课程，并同时更新其对应的周数列表。
      */
-    @Transaction
-    suspend fun upsertCourse(course: Course, weekNumbers: List<Int>) {
+    suspend fun upsertCourse(course: Course, weekNumbers: List<Int>) = database.withWriteTransaction<Unit> {
+        writeCourse(course, weekNumbers)
+    }
+
+    suspend fun saveCourseSchemes(removed: List<String>, schemes: List<Pair<Course, List<Int>>>) =
+        database.withWriteTransaction<Unit> {
+            deleteCoursesByIds(removed)
+            schemes.forEach { (course, weeks) -> writeCourse(course, weeks) }
+        }
+
+    private suspend fun writeCourse(course: Course, weekNumbers: List<Int>) {
         // take(300) 会截取前 300 个字符，如果为 null 则返回 null
         val safeRemark = course.remark?.take(300)?.ifBlank { null }
 
@@ -184,7 +194,8 @@ class CourseTableRepository(
         val courseWeeks = weekNumbers.map { week ->
             CourseWeek(courseId = processedCourse.id, weekNumber = week)
         }
-        courseWeekDao.updateCourseWeeks(processedCourse.id, courseWeeks)
+        courseWeekDao.deleteByCourseId(processedCourse.id)
+        courseWeekDao.insertAll(courseWeeks)
     }
 
     /**
@@ -226,7 +237,6 @@ class CourseTableRepository(
      * 执行调课操作
      * @param mode 传入 TweakMode.MERGE, TweakMode.OVERWRITE 或 TweakMode.EXCHANGE
      */
-    @Transaction
     suspend fun tweakCoursesOnDate(
         mode: TweakMode,
         courseTableId: String,
@@ -234,7 +244,7 @@ class CourseTableRepository(
         fromDay: Int,
         toWeek: Int,
         toDay: Int
-    ) {
+    ) = database.withWriteTransaction<Unit> {
         // 1. 获取来源(A)和目标(B)的数据快照
         val sourceList = courseDao.getCoursesWithWeeksByDayAndWeek(courseTableId, fromDay, fromWeek).first()
         val targetList = courseDao.getCoursesWithWeeksByDayAndWeek(courseTableId, toDay, toWeek).first()
@@ -320,11 +330,10 @@ class CourseTableRepository(
      * * @param tableId 课表唯一 ID
      * @param weekDayPairs 周次与星期的组合列表 (Pair<周次, 星期>)
      */
-    @Transaction
     suspend fun deleteCoursesOnDates(
         tableId: String,
         weekDayPairs: List<Pair<Int, Int>>
-    ) {
+    ) = database.withWriteTransaction<Unit> {
         weekDayPairs.forEach { (week, day) ->
             // 查找在该课表、该周、该天下的所有课程记录
             val coursesToDelete = getCoursesForDay(tableId, week, day).first()

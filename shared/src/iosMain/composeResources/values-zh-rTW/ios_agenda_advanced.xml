@@ -1,0 +1,22 @@
+<resources>
+    <string name="ios_agenda_editor_time">時間</string>
+    <string name="ios_agenda_all_day">全天</string>
+    <string name="ios_agenda_time_range">時間段</string>
+    <string name="ios_agenda_multi_day">跨天</string>
+    <string name="ios_agenda_start_date">開始日期</string>
+    <string name="ios_agenda_due_morning">當天 08:00</string>
+    <string name="ios_agenda_before_1_min">提前 1 分鐘</string>
+    <string name="ios_agenda_before_5_min">提前 5 分鐘</string>
+    <string name="ios_agenda_before_30_min">提前 30 分鐘</string>
+    <string name="ios_agenda_before_1_hour">提前 1 小時</string>
+    <string name="ios_agenda_before_2_hours">提前 2 小時</string>
+    <string name="ios_agenda_before_minutes">提前 %1$s 分鐘</string>
+    <string name="ios_agenda_before_days">提前 %1$s 天 · %2$s</string>
+    <string name="ios_agenda_on_due_date">當天 %1$s</string>
+    <string name="ios_agenda_custom_reminder">自訂提醒</string>
+    <string name="ios_agenda_promote_child">轉為獨立待辦</string>
+    <string name="ios_agenda_child_promoting">將轉為獨立待辦：%1$s</string>
+    <string name="ios_agenda_child_removing">將刪除：%1$s</string>
+    <string name="ios_agenda_child_undo">撤銷</string>
+    <string name="ios_agenda_repeat_cycle">重複週期</string>
+</resources>

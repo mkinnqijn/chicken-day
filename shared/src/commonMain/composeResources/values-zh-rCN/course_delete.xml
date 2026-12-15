@@ -1,0 +1,5 @@
+<resources>
+    <string name="course_delete_opened_scheme_scope">只删除刚打开的排课方案（含它的所有周次）</string>
+    <string name="course_delete_same_name_scope">删除当前课表中「%2$s」的全部 %1$d 个排课方案</string>
+    <string name="course_delete_scope_warning">删除后无法撤销；尚未保存的改动不会保留。</string>
+</resources>

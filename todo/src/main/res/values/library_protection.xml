@@ -1,0 +1,6 @@
+<resources>
+    <string name="library_protected">Local data protected</string>
+    <string name="library_incompatible">This app supports agenda databases v%2$d–%3$d. The existing database is v%1$d. Sync is paused. Install a compatible version without uninstalling or clearing app data.</string>
+    <string name="library_cannot_open">The agenda database could not be read or upgraded. Sync is paused. Check storage and restart the app. Do not uninstall or clear app data.</string>
+    <string name="library_incomplete_restore">The previous timetable import could not be recovered. Sync is paused. Check storage and restart the app. Do not uninstall or clear app data.</string>
+</resources>

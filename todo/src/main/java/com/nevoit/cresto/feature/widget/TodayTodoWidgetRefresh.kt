@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import com.nevoit.cresto.data.todo.isLibraryProtected
 import android.content.Intent
 import android.util.Log
 import androidx.glance.appwidget.GlanceAppWidgetManager
@@ -50,6 +51,7 @@ object TodayTodoWidgetRefresh {
         .getAppWidgetIds(ComponentName(context, TodayTodoWidgetReceiver::class.java)).isNotEmpty()
 
     fun request(context: Context, triggerSource: String = "unspecified") {
+        if (context.isLibraryProtected()) return
         if (!hasWidgets(context)) return
         // Rendering reads the latest database state, so coalesce rapid edits into one refresh.
         WorkManager.getInstance(context).enqueueUniqueWork(
@@ -118,7 +120,10 @@ object TodayTodoWidgetRefresh {
 
 class TodayTodoWidgetRefreshWorker(context: Context, parameters: WorkerParameters) :
     CoroutineWorker(context, parameters) {
-    override suspend fun doWork(): Result = try {
+    override suspend fun doWork(): Result =
+        if (applicationContext.isLibraryProtected()) Result.success() else refresh()
+
+    private suspend fun refresh(): Result = try {
         if (BuildConfig.DEBUG) {
             val trigger = inputData.getString(TodayTodoWidgetRefresh.INPUT_TRIGGER_SOURCE)
             Log.d("CrestoWidgetLayout", "data refresh source=$trigger")

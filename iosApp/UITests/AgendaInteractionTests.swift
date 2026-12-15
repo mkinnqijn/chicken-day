@@ -15,7 +15,14 @@ final class AgendaInteractionTests: XCTestCase {
         add.tap()
         XCTAssertTrue(element("New to-do", in: app).waitForExistence(timeout: 10))
         element("Advanced options", in: app).tap()
-        XCTAssertTrue(button(startingWith: "Start time", in: app).waitForExistence(timeout: 10))
+        let startTime = element("agenda-editor-start-time", in: app)
+        tryShow(startTime, inEditor: app)
+        XCTAssertTrue(startTime.label.contains("Start time") || element("Start time", in: app).exists)
+        startTime.tap()
+        let confirm = element("Confirm", in: app)
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        confirm.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 8))
         recordScreenshot("english-todo-editor", app)
         element("Cancel", in: app).tap()
         element("Settings", in: app).tap()
@@ -62,31 +69,41 @@ final class AgendaInteractionTests: XCTestCase {
         let heading = element("新建待办事项", in: app)
         XCTAssertTrue(heading.waitForExistence(timeout: 10))
         recordScreenshot("todo-editor", app)
-        let titleField = app.textViews["标题"]
+        let titleField = editorTitle(in: app)
         XCTAssertTrue(titleField.waitForExistence(timeout: 10))
 
         element("高级选项", in: app).tap()
         let collapse = element("收起高级选项", in: app)
-        let startTime = button(startingWith: "开始时间", in: app)
-        XCTAssertTrue(startTime.waitForExistence(timeout: 10))
+        XCTAssertTrue(collapse.waitForExistence(timeout: 8))
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8), "Advanced options should release the quick-add title's keyboard")
         recordScreenshot("advanced-options", app)
-        let date = button(startingWith: "日期", in: app)
-        XCTAssertTrue(date.waitForExistence(timeout: 8))
+        let date = element("agenda-editor-date", in: app)
+        tryShow(date, inEditor: app)
         date.tap()
         let confirmDate = element("确定", "Confirm", in: app)
         XCTAssertTrue(confirmDate.waitForExistence(timeout: 8))
         recordScreenshot("date-picker", app)
         confirmDate.tap()
         XCTAssertTrue(confirmDate.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8), "Closing the date picker must not restore the title keyboard")
+        let startTime = element("agenda-editor-start-time", in: app)
+        tryShow(startTime, inEditor: app)
         startTime.tap()
         let confirmTime = element("确定", "Confirm", in: app)
         XCTAssertTrue(confirmTime.waitForExistence(timeout: 8))
         recordScreenshot("time-picker", app)
         confirmTime.tap()
 
+        tryShow(collapse, inEditor: app, scrollingDown: false)
         collapse.tap()
         XCTAssertTrue(collapse.waitForNonExistence(timeout: 10))
-        element("今天", in: app).tap()
+        let quickDate = element("agenda-quick-date", "日期", in: app)
+        XCTAssertTrue(quickDate.waitForExistence(timeout: 10))
+        quickDate.tap()
+        let today = element("今天", in: app)
+        XCTAssertTrue(today.waitForExistence(timeout: 10))
+        today.tap()
         titleField.tap()
         dismissKeyboardIntroduction(in: app)
         let title = "CI task " + String(UUID().uuidString.prefix(8))
@@ -129,20 +146,64 @@ final class AgendaInteractionTests: XCTestCase {
             let id = try XCTUnwrap(Int64(taggedTitle.identifier.dropFirst("agenda-todo-".count)))
             let url = try XCTUnwrap(URL(string: "chickenday://agenda?todo=\(id)"))
             let details = element("待办详情", "To-do details", in: app)
-            let detailTitle = app.textViews.matching(NSPredicate(format: "value == %@", title)).firstMatch
+            let detailTitle = editorTitle(in: app)
+            func assertDetailTitle() {
+                XCTAssertTrue(detailTitle.waitForExistence(timeout: 10))
+                XCTAssertEqual(detailTitle.value as? String, title)
+            }
             element("课表", "课程表", "Courses", in: app).tap()
             app.open(url)
             XCTAssertTrue(details.waitForExistence(timeout: 15))
-            XCTAssertTrue(detailTitle.waitForExistence(timeout: 10))
+            assertDetailTitle()
             app.terminate()
             app.open(url)
             XCTAssertTrue(details.waitForExistence(timeout: 15))
-            XCTAssertTrue(detailTitle.waitForExistence(timeout: 10))
+            assertDetailTitle()
             recordScreenshot("todo-details-cold-link", app)
             app.open(try XCTUnwrap(URL(string: "chickenday://agenda?todo=9223372036854775807")))
             XCTAssertTrue(details.waitForNonExistence(timeout: 10))
             XCTAssertTrue(add.waitForExistence(timeout: 10))
         }
+    }
+
+    private func editorTitle(in app: XCUIApplication) -> XCUIElement {
+        let tagged = element("agenda-editor-title", in: app)
+        if tagged.waitForExistence(timeout: 3) { return tagged }
+        return element("标题", "Title", "標題", in: app)
+    }
+
+    // Compose exports only the visible part of the animated scroll view to iOS accessibility.
+    // Use the editor's own viewport instead of depending on XCUIElement's UIKit class or asking
+    // XCTest to locate a control by a merged localized label below the current viewport.
+    private func tryShow(_ target: XCUIElement, inEditor app: XCUIApplication, scrollingDown: Bool = true,
+                         file: StaticString = #filePath, line: UInt = #line) {
+        let editor = element("agenda-editor-scroll", in: app)
+        if !target.isHittable {
+            let heading = element("新建待办事项", "New to-do", in: app)
+            XCTAssertTrue(heading.waitForExistence(timeout: 8), "Missing agenda editor", file: file, line: line)
+            for _ in 0..<5 {
+                if target.isHittable { break }
+                let viewport = editor.exists ? editor.frame : CGRect(
+                    x: app.frame.minX, y: heading.frame.maxY,
+                    width: app.frame.width, height: max(1, app.frame.maxY - heading.frame.maxY)
+                )
+                let origin = app.coordinate(withNormalizedOffset: .zero)
+                func scrollPoint(_ fraction: CGFloat) -> XCUICoordinate {
+                    origin.withOffset(CGVector(
+                        dx: viewport.midX - app.frame.minX,
+                        dy: viewport.minY - app.frame.minY + viewport.height * fraction
+                    ))
+                }
+                let lower = scrollPoint(0.79)
+                let upper = scrollPoint(0.27)
+                if scrollingDown {
+                    lower.press(forDuration: 0.05, thenDragTo: upper)
+                } else {
+                    upper.press(forDuration: 0.05, thenDragTo: lower)
+                }
+            }
+        }
+        XCTAssertTrue(target.isHittable, "Editor control is not visible after scrolling: \(target)", file: file, line: line)
     }
 
     private func dismissKeyboardIntroduction(in app: XCUIApplication) {

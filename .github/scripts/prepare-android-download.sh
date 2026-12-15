@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-input_dir=androidApp/build/outputs/apk/debug
+input_dir=androidApp/build/outputs/apk/optimized
 if [[ -z ${UPLOAD_KEYSTORE_B64:-} && -z ${UPLOAD_KEYSTORE_PASSWORD:-} ]]; then
-  printf 'artifact_name=android-debug-apks\napk_glob=%s/*.apk\n' "$input_dir" >> "$GITHUB_OUTPUT"
+  printf 'artifact_name=android-optimized-apks\napk_glob=%s/*.apk\n' "$input_dir" >> "$GITHUB_OUTPUT"
   echo '### Android APK: temporary debug signing (not for upgrades)' >> "$GITHUB_STEP_SUMMARY"
   exit 0
 fi
@@ -15,7 +15,7 @@ fi
 shopt -s nullglob
 apks=("$input_dir"/*.apk)
 if (( ${#apks[@]} == 0 )); then
-  echo '::error::No Android debug APKs to sign.'
+  echo '::error::No optimized Android APKs to sign.'
   exit 1
 fi
 

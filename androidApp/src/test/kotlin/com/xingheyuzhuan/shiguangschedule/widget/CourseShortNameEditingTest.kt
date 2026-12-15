@@ -39,8 +39,8 @@ class CourseShortNameEditingTest {
             val settings = AppSettingsRepository(MemoryStore(emptyPreferences()), db.courseTableDao(), db.courseTableConfigDao())
             val style = StyleSettingsRepository(MemoryStore(ScheduleGridStyleProto()))
             val times = TimeScheduleRepository(db, db.timeTableDao(), db.timeSlotDao(), db.courseTimeBindingDao(), db.timeTableComboDao())
-            val courses = CourseTableRepository(db.courseTableDao(), db.courseDao(), db.courseWeekDao(), times, settings)
-            val converter = CourseConversionRepository(db.courseDao(), db.courseWeekDao(), db.timeSlotDao(), settings, style, times)
+            val courses = CourseTableRepository(db, db.courseTableDao(), db.courseDao(), db.courseWeekDao(), times, settings)
+            val converter = CourseConversionRepository(db, db.courseDao(), db.courseWeekDao(), db.timeSlotDao(), settings, style, times)
             val json = """{"courses":[
                 {"id":"a","name":"正式名称","teacher":"教师甲","position":"教室甲","day":1,"weeks":[4,6],"startSection":1,"endSection":2,"widgetShortName":"旧简称"},
                 {"id":"b","name":"正式名称","teacher":"教师乙","position":"教室乙","day":5,"weeks":[4,6],"startSection":1,"endSection":2,"widgetShortName":"旧简称"}

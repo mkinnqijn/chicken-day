@@ -1,0 +1,8 @@
+<resources>
+    <string name="course_widget_sync_idle">同步課表</string>
+    <string name="widget_sync_queued">已要求重新整理，可再次點按</string>
+    <string name="widget_sync_working">正在同步課表</string>
+    <string name="widget_sync_done">課表已同步，點按可再同步</string>
+    <string name="widget_sync_local">只更新本機課表，未同步雲端</string>
+    <string name="widget_sync_failed">課表未能同步，點按重試</string>
+</resources>

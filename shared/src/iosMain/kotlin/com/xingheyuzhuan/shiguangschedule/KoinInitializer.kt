@@ -3,7 +3,6 @@ package com.xingheyuzhuan.shiguangschedule
 import com.xingheyuzhuan.shiguangschedule.data.di.DatabaseModule
 import com.xingheyuzhuan.shiguangschedule.data.di.DataStoreModule
 import com.xingheyuzhuan.shiguangschedule.data.di.SharedModule
-import com.xingheyuzhuan.shiguangschedule.service.IOS_WIDGET_CACHE_DAYS
 import org.koin.core.annotation.ComponentScan
 import org.koin.core.annotation.KoinApplication
 import org.koin.core.annotation.Module
@@ -11,6 +10,9 @@ import org.koin.core.annotation.Named
 import org.koin.core.annotation.Single
 import org.koin.plugin.module.dsl.startKoin
 import platform.Foundation.NSBundle
+import com.xingheyuzhuan.shiguangschedule.data.repository.recoverCourseImports
+import org.koin.mp.KoinPlatform
+import com.xingheyuzhuan.shiguangschedule.service.IosSyncReceiver
 
 @Module(includes = [
     DatabaseModule::class,
@@ -19,10 +21,6 @@ import platform.Foundation.NSBundle
 ])
 @ComponentScan("com.xingheyuzhuan.shiguangschedule")
 class IosAppModule {
-    @Single
-    @Named("WidgetCacheDays")
-    fun provideWidgetCacheDays(): Int = IOS_WIDGET_CACHE_DAYS
-
     @Single
     @Named("AppVersionCode")
     fun provideAppVersionCode(): Int {
@@ -49,6 +47,18 @@ class IosScheduleAppConfig
 // covers SwiftUI replacing the controller after a scene is recreated.
 private val iosKoin by lazy { startKoin<IosScheduleAppConfig> {} }
 
-internal fun initKoin() {
-    iosKoin
+// Widget intents and background refresh can arrive before MainViewController.
+// Keep a failed startup read-only for this process; the next cold start retries.
+private val importsReady by lazy {
+    try {
+        iosKoin
+        val koin = KoinPlatform.getKoin()
+        koin.recoverCourseImports()
+        koin.get<IosSyncReceiver>()
+        true
+    } catch (_: Exception) {
+        false
+    }
 }
+
+internal fun initKoin(): Boolean = importsReady
