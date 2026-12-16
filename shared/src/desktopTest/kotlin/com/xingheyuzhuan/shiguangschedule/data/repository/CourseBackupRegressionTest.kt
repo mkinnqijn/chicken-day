@@ -152,4 +152,163 @@ class CourseBackupRegressionTest {
             assertFalse(settings.getCourseConfigOnce("legacy")!!.showWeekends)
         }
     }
+
+    @Test fun invalidMiddleRowRejectsTheEntireJsonOrListWithoutReplacingOriginalCourses() = runBlocking {
+        database {
+            seedSchedules()
+            val before = share("a")
+            val row = before.courses.single().copy(id = null)
+            val malformed = listOf(
+                row.copy(day = 0), row.copy(day = 8),
+                row.copy(weeks = listOf(1, 0)), row.copy(weeks = listOf(1, 21)),
+                row.copy(startSection = null), row.copy(endSection = null),
+                row.copy(startSection = 0), row.copy(startSection = 2, endSection = 1),
+                row.copy(endSection = 2), // Bound combo only has one period.
+                row.copy(isCustomTime = true, customStartTime = "09:00", customEndTime = "08:00")
+            )
+            for (bad in malformed) {
+                val rows = listOf(row.copy(name = "First"), bad, row.copy(name = "Last"))
+                val json = Wire.json.encodeToString(Wire.CourseTableImportModel(rows))
+                assertFailsWith<IllegalArgumentException>("JSON: $bad") {
+                    conversion.importCourseTableFromJson("a", Wire.json.decodeFromString(json))
+                }
+                assertEquals(before, share("a"))
+                assertFailsWith<IllegalArgumentException>("list: $bad") {
+                    conversion.importCoursesFromList("a", rows)
+                }
+                assertEquals(before, share("a"))
+            }
+        }
+    }
+
+    @Test fun importUsesIncomingSemesterAndBoundPlanRatherThanStaleOrExclusiveDefaults() = runBlocking {
+        database {
+            seedSchedules()
+            val original = share("a")
+            val binding = assertNotNull(original.schedule)
+            val library = assertNotNull(binding.library)
+            val longer = library.copy(tables = library.tables.map {
+                if (it.id != "base") it else it.copy(timeSlots = it.timeSlots + Wire.TimeSlotJsonModel(2, "10:00", "10:50"))
+            })
+            val row = original.courses.single().copy(id = null, day = 7, weeks = listOf(1, 24), endSection = 2)
+            val model = original.copy(
+                config = requireNotNull(original.config).copy(semesterTotalWeeks = 24),
+                schedule = binding.copy(library = longer),
+                courses = listOf(row)
+            )
+            conversion.importCourseTableFromJson("b", model)
+            assertEquals(2, times.getEffectiveTimeSlotsOnce("b", LocalDate.parse("2026-12-01")).size)
+            val current = share("b")
+            assertEquals(listOf(1, 24), current.courses.single().weeks.sorted())
+            // No config/slots in a partial import: validate against the existing active plan.
+            conversion.importCoursesFromList("b", listOf(row))
+            val imported = share("b")
+            for (invalid in listOf(
+                Wire.CourseConfigJsonModel(semesterTotalWeeks = Int.MAX_VALUE),
+                Wire.CourseConfigJsonModel(semesterTotalWeeks = 0),
+                Wire.CourseConfigJsonModel(firstDayOfWeek = 8)
+            )) {
+                assertFailsWith<IllegalArgumentException> { conversion.importCourseConfig("b", invalid) }
+                assertFailsWith<IllegalArgumentException> {
+                    conversion.importCourseTableFromJson("b", model.copy(courses = emptyList(), config = invalid))
+                }
+            }
+            assertFailsWith<IllegalArgumentException> { conversion.importCoursesFromList("b", listOf(row.copy(weeks = listOf(25)))) }
+            assertFailsWith<IllegalArgumentException> {
+                conversion.importCourseTableFromJson("b", model.copy(config = Wire.CourseConfigJsonModel(semesterTotalWeeks = 23)))
+            }
+            // Rebind to the one-period exclusive plan; neither the new binding nor the new course should survive.
+            assertFailsWith<IllegalArgumentException> {
+                conversion.importCourseTableFromJson("b", model.copy(schedule = null))
+            }
+            assertEquals(imported, share("b"))
+        }
+    }
+
+    @Test fun legacyFilesMayOmitTimetablesAndCustomPeriodsAndKeepEmptyWeekRows() = runBlocking {
+        database {
+            // No timetable at all, as in an old single-table file restored to a new database.
+            val model = Wire.json.decodeFromString<Wire.CourseTableImportModel>("""{"courses":[
+                {"name":"Math","teacher":"","position":"","day":1,"startSection":1,"endSection":2,"weeks":[1,20]},
+                {"name":"Extra","teacher":"","position":"","day":7,"isCustomTime":true,"customStartTime":"21:00","customEndTime":"21:45","weeks":[20]},
+                {"name":"Cleared","teacher":"","position":"","day":3,"startSection":1,"endSection":1,"weeks":[]}
+            ]}""")
+            conversion.importCourseTableFromJson("a", model)
+            val imported = share("a").courses.associateBy { it.name }
+            assertEquals(3, imported.size)
+            assertEquals(2, imported.getValue("Math").endSection)
+            assertEquals("21:45", imported.getValue("Extra").customEndTime)
+            assertNull(imported.getValue("Extra").startSection)
+            // Quick delete can remove the last occurrence without deleting the course.
+            assertTrue(imported.getValue("Cleared").weeks.isEmpty())
+        }
+    }
+
+    @Test fun snapshotsKeepDormantWeeksAndPeriodsButRejectInvalidCoordinates() = runBlocking {
+        database {
+            seedSchedules()
+            val longer = listOf(TimeSlot("a", 1, "08:00", "08:45"), TimeSlot("a", 2, "09:00", "09:45"))
+            times.saveExclusiveTimeTable(TimeTable("a", null, 0), longer)
+            times.bindCourseTableToTimeSchedule("a", TargetType.SINGLE, "a")
+            val row = share("a").courses.single().copy(endSection = 2, weeks = listOf(1, 20))
+            conversion.importCoursesFromList("a", listOf(row))
+            // Both actions are allowed by Settings and deliberately leave saved courses intact.
+            settings.insertOrUpdateCourseConfig(requireNotNull(settings.getCourseConfigOnce("a")).copy(semesterTotalWeeks = 17))
+            times.bindCourseTableToTimeSchedule("a", TargetType.SINGLE, "base")
+            val exported = share("a")
+            conversion.importCourseTableFromJson("b", exported)
+            val imported = share("b")
+            assertEquals(17, imported.config?.semesterTotalWeeks)
+            assertEquals(listOf(1, 20), imported.courses.single().weeks.sorted())
+            assertEquals(2, imported.courses.single().endSection)
+            assertEquals("09:00", start("b"))
+            val saved = exported.courses.single()
+            for (bad in listOf(saved.copy(day = 8), saved.copy(weeks = listOf(31)), saved.copy(endSection = 1440))) {
+                assertFailsWith<IllegalArgumentException> {
+                    conversion.importCourseTableFromJson("b", exported.copy(courses = listOf(bad)))
+                }
+            }
+            assertEquals(imported, share("b"))
+            val archive = requireNotNull(backup.createFullSoftwareBackup(listOf(BackupModule.COURSE)))
+            backup.restoreFullSoftwareBackup(archive).getOrThrow()
+            assertEquals(imported, share("b"))
+            // Reactivating the old range exposes the stored occurrence again.
+            settings.insertOrUpdateCourseConfig(requireNotNull(settings.getCourseConfigOnce("b")).copy(semesterTotalWeeks = 20))
+            times.bindCourseTableToTimeSchedule("b", TargetType.SINGLE, "b")
+            assertEquals(2, times.getEffectiveTimeSlotsOnce("b", LocalDate.parse("2026-12-01")).size)
+            assertEquals(listOf(1, 20), share("b").courses.single().weeks.sorted())
+        }
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    @Test fun fullRestoreRejectsInvalidSecondTableAndRollsBackEarlierTables() = runBlocking {
+        database {
+            seedSchedules()
+            val before = share("a")
+            val source = requireNotNull(conversion.exportCourseTableToJson("a"))
+            val first = Wire.SingleTablePack("x", "First", 1, source.copy(
+                schedule = Wire.ScheduleBinding("SINGLE", "y"),
+                courses = listOf(source.courses.single().copy(endSection = 2))
+            ))
+            val second = Wire.SingleTablePack("y", "Second", 2, source.copy(
+                schedule = null, courses = emptyList(), timeSlots = source.timeSlots + Wire.TimeSlotJsonModel(2, "09:00", "09:45")
+            ))
+            val backupFile = requireNotNull(backup.createFullSoftwareBackup(listOf(BackupModule.COURSE)))
+            suspend fun restore(last: Wire.SingleTablePack): Result<Unit> {
+                val envelope = Wire.TotalAppBackupEnvelope(0, 1, "x", listOf(first, last))
+                val bytes = Wire.cbor.encodeToByteArray(Wire.TotalAppBackupEnvelope.serializer(), envelope)
+                return backup.restoreFullSoftwareBackup(backupFile.copy(payloadMap = mapOf("course" to bytes)))
+            }
+            val bad = source.courses.single().copy(id = "bad", endSection = 0)
+            val malformed = second.copy(tableData = second.tableData.copy(courses = listOf(bad)))
+            assertIs<IllegalArgumentException>(restore(malformed).exceptionOrNull())
+            assertEquals(setOf("a", "b", "c"), db.courseTableDao().getTableIds().toSet())
+            assertEquals("b", settings.storedCourseSelection())
+            assertEquals(before, share("a"))
+            restore(second).getOrThrow()
+            assertEquals("x", settings.storedCourseSelection())
+            assertEquals("y", times.getBinding("x")?.targetId)
+            assertEquals(2, share("x").courses.single().endSection)
+        }
+    }
 }

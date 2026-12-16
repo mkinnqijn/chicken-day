@@ -1,0 +1,5 @@
+<resources>
+    <string name="todo_detail_missing">This to-do was deleted or no longer exists.</string>
+    <string name="todo_detail_load_failed">Couldn’t load this to-do.</string>
+    <string name="todo_detail_retry">Retry</string>
+</resources>

@@ -82,9 +82,64 @@ class CourseConversionRepository(
         }
     }
 
-    private fun validateCustomCourseTimeOrThrow(course: ImportCourseJsonModel) {
-        if (!course.isCustomTime) return
+    private companion object {
+        const val MAX_WEEKS = 30 // Semester length offered in Settings.
+        // Non-overlapping HH:mm periods, from 00:00 through 23:59.
+        const val MAX_SECTIONS = 23 * 60 + 59
+    }
 
+    private fun validateCourseConfigOrThrow(config: CourseConfigJsonModel) {
+        require(config.semesterTotalWeeks in 1..MAX_WEEKS) { "学期总周数应为 1 到 30" }
+        require(config.firstDayOfWeek in 1..7) { "每周起始日无效" }
+    }
+
+    // An exported snapshot keeps dormant courses when the user shortens the semester
+    // or switches to a shorter schedule. Recognize the file shape, not a trusted source:
+    // even an exact snapshot must pass all structural and absolute bounds below.
+    private fun CourseTableImportModel.isSnapshot(): Boolean =
+        config?.showWeekends != null && schedule != null && timeSlots != null &&
+            courses.all { !it.id.isNullOrBlank() && it.color != null }
+
+    /** Validate all rows before replacement. The final timetable may be bound later. */
+    private suspend fun validateCoursesOrThrow(
+        tableId: String,
+        courses: List<ImportCourseJsonModel>,
+        config: CourseConfigJsonModel? = null,
+        snapshot: Boolean = false
+    ): Int {
+        config?.let(::validateCourseConfigOrThrow)
+        val totalWeeks = if (snapshot) MAX_WEEKS else (
+            config?.semesterTotalWeeks ?: appSettingsRepository.getCourseConfigOnce(tableId)?.semesterTotalWeeks
+            ?: CourseTableConfig(tableId).semesterTotalWeeks
+        ).coerceAtMost(MAX_WEEKS)
+        var lastSection = 0
+        courses.forEachIndexed { index, course ->
+            require(course.day in 1..7) { "第 ${index + 1} 条课程的星期无效" }
+            // Quick delete may legitimately clear a course's last week.
+            require(course.weeks.all { it in 1..totalWeeks }) { "第 ${index + 1} 条课程的周次超出学期范围" }
+            if (course.isCustomTime) {
+                validateCustomCourseTimeOrThrow(course)
+            } else {
+                val start = course.startSection
+                val end = course.endSection
+                require(start != null && end != null && start >= 1 && end in start..MAX_SECTIONS) {
+                    "第 ${index + 1} 条课程的节次无效"
+                }
+                lastSection = maxOf(lastSection, end)
+            }
+        }
+        return lastSection
+    }
+
+    /** Check once per table, inside the import transaction, after resolving shared plans. */
+    private suspend fun validateBoundSections(tableId: String, lastSection: Int) {
+        if (lastSection == 0) return
+        val slots = timeScheduleRepository.getEffectiveTimeSlotsOnce(tableId, date = null)
+        // Legacy course-only files may precede timetable setup.
+        require(slots.isEmpty() || lastSection <= slots.size) { "课程第 ${lastSection} 节超出作息表范围" }
+    }
+
+    private fun validateCustomCourseTimeOrThrow(course: ImportCourseJsonModel) {
         val startTime = course.customStartTime
         val endTime = course.customEndTime
 
@@ -130,7 +185,7 @@ class CourseConversionRepository(
         tableId: String,
         coursesJsonModel: List<ImportCourseJsonModel>
     ) = database.withWriteTransaction<Unit> {
-        coursesJsonModel.forEach { validateCustomCourseTimeOrThrow(it) }
+        validateBoundSections(tableId, validateCoursesOrThrow(tableId, coursesJsonModel))
 
         val currentStyle = styleSettingsRepository.styleFlow.first()
         val colorSize = currentStyle.courseColorMaps.size
@@ -208,7 +263,8 @@ class CourseConversionRepository(
         showWeekends: Boolean? = null,
         fullRestore: Boolean = false
     ) {
-        courseTableJsonModel.courses.forEach { validateCustomCourseTimeOrThrow(it) }
+        val snapshot = fullRestore || courseTableJsonModel.isSnapshot()
+        val lastSection = validateCoursesOrThrow(tableId, courseTableJsonModel.courses, courseTableJsonModel.config, snapshot)
         courseTableJsonModel.timeSlots?.let { validateTimeSlotsOrThrow(it) }
 
         val preserveColors = showWeekends != null || fullRestore
@@ -333,6 +389,7 @@ class CourseConversionRepository(
                 targetId = tableId
             )
         }
+        if (!snapshot) validateBoundSections(tableId, lastSection)
     }
 
     /**
@@ -377,6 +434,7 @@ class CourseConversionRepository(
         tableId: String,
         configJsonModel: CourseConfigJsonModel
     ) = database.withWriteTransaction<Unit> {
+        validateCourseConfigOrThrow(configJsonModel)
         val currentConfig = appSettingsRepository.getCourseConfigOnce(tableId)
 
         val updatedConfig = CourseTableConfig(

@@ -11,9 +11,7 @@ import com.nevoit.cresto.data.todo.TodoItem
 import com.nevoit.cresto.data.todo.TodoItemWithSubTodos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneId
+import java.time.Duration
 import java.time.ZoneOffset
 import java.util.TimeZone
 
@@ -67,16 +65,16 @@ class TodoCalendarSyncManager(context: Context) {
             return@withContext CalendarSyncResult(todoItem.id, CalendarSyncStatus.SkippedNoPermission)
         }
 
-        val calendarId = findWritableCalendarId()
-            ?: return@withContext CalendarSyncResult(
-                todoItem.id,
-                CalendarSyncStatus.SkippedNoWritableCalendar
-            )
-        val timing = todoItem.toEventTiming()
-            ?: return@withContext CalendarSyncResult(todoItem.id, CalendarSyncStatus.SkippedNoDueDate)
-        val values = todo.toEventValues(calendarId, timing)
-
         runCatching {
+            val calendarId = findWritableCalendarId()
+                ?: return@withContext CalendarSyncResult(
+                    todoItem.id,
+                    CalendarSyncStatus.SkippedNoWritableCalendar
+                )
+            val timing = todoItem.toEventTiming()
+                ?: return@withContext CalendarSyncResult(todoItem.id, CalendarSyncStatus.SkippedNoDueDate)
+            val values = todo.toEventValues(calendarId, timing)
+
             val existingEventId = todoItem.calendarEventId
                 ?.takeIf { eventExists(it) }
                 ?.takeIf { updateEvent(it, values) }
@@ -196,36 +194,34 @@ class TodoCalendarSyncManager(context: Context) {
 
     private fun TodoItem.toEventTiming(): EventTiming? {
         val date = dueDate ?: return null
+        val lastDate = endDate?.coerceAtLeast(date) ?: date
         if (startTime == null && endTime == null) {
-            val startMillis = date.atStartOfDay().toInstantMillis(ZoneOffset.UTC)
-            val endMillis = (endDate ?: date).coerceAtLeast(date)
-                .plusDays(1)
-                .atStartOfDay()
-                .toInstantMillis(ZoneOffset.UTC)
             return EventTiming(
-                startMillis = startMillis,
-                endMillis = endMillis,
+                startMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+                endMillis = lastDate.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
                 allDay = true,
                 timeZoneId = "UTC"
             )
         }
 
-        val start = startTime ?: endTime?.minusHours(1) ?: LocalTime.of(9, 0)
-        val rawEnd = endTime ?: start.plusHours(1)
-        val eventEndDate = endDate?.coerceAtLeast(date)
-            ?: if (rawEnd.isAfter(start)) date else date.plusDays(1)
-        val zoneId = ZoneId.systemDefault()
+        val timeZone = TimeZone.getDefault()
+        val zone = timeZone.toZoneId()
+        val first = date.atTime(startTime ?: requireNotNull(endTime))
+        val last = lastDate.atTime(endTime ?: requireNotNull(startTime))
+        // Explicit same-day (or stale) dates use the same overnight rule as a missing end date.
+        val until = if (startTime != null && endTime != null && last <= first) last.plusDays(1) else last
+        // Apply the one-hour default to a dated instant, not a clock that wraps at midnight.
+        val start = first.atZone(zone).let { if (startTime == null) it.minusHours(1) else it }
+        val end = until.atZone(zone).let { if (endTime == null) it.plusHours(1) else it }
+        // A spring-forward gap can shift only the start. Preserve the intended wall-clock duration.
+        val resolvedEnd = if (end.isAfter(start)) end else start.plus(Duration.between(first, until))
 
         return EventTiming(
-            startMillis = date.atTime(start).toInstantMillis(zoneId),
-            endMillis = eventEndDate.atTime(rawEnd).toInstantMillis(zoneId),
+            startMillis = start.toInstant().toEpochMilli(),
+            endMillis = resolvedEnd.toInstant().toEpochMilli(),
             allDay = false,
-            timeZoneId = TimeZone.getDefault().id
+            timeZoneId = timeZone.id
         )
-    }
-
-    private fun LocalDateTime.toInstantMillis(zoneId: ZoneId): Long {
-        return atZone(zoneId).toInstant().toEpochMilli()
     }
 
     private data class EventTiming(
@@ -233,7 +229,11 @@ class TodoCalendarSyncManager(context: Context) {
         val endMillis: Long,
         val allDay: Boolean,
         val timeZoneId: String
-    )
+    ) {
+        init {
+            require(endMillis > startMillis) { "Calendar event must have a positive duration" }
+        }
+    }
 
     companion object {
         val REQUIRED_PERMISSIONS = arrayOf(

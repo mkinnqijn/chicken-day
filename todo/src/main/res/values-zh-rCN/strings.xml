@@ -253,6 +253,7 @@
     <string name="backup_json_only_hint">请选择 .json 备份文件</string>
     <string name="backup_duplicate_detected_title">检测到 %1$d 条重复</string>
     <string name="backup_duplicate_detected_message">共 %1$d 条，新增 %2$d 条。请选择导入方式。</string>
+    <string name="backup_unsupported_version">待办备份版本为 %1$d，当前仅支持版本 1 至 %2$d。未导入任何数据。</string>
     <string name="backup_precheck_failed">预检失败</string>
     <string name="backup_import_completed">导入完成</string>
     <string name="backup_import_result_message">总计 %1$d 条，导入 %2$d 条，跳过 %3$d 条。</string>

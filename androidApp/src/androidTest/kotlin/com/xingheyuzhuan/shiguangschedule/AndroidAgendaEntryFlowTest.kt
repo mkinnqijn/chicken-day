@@ -86,7 +86,9 @@ class AndroidAgendaEntryFlowTest {
         val title = "CI share " + UUID.randomUUID().toString().take(8)
         val dao = GlobalContext.get().get<TodoDatabase>().todoDao()
         // Use a synthetic AI response. No account, real content, or network is needed.
-        runBlocking { RecognitionEvents.stageSharedReview(context, listOf(EventItem(title, LocalDate.now().toString()))) }
+        val items = listOf(EventItem(title, LocalDate.now().toString()))
+        runBlocking { RecognitionEvents.stageSharedReview(context, items) }
+        val batchId = RecognitionEvents.pendingTodos.value.single { it.items == items }.id
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
                 assertNotNull(device.awaitSmokeControl(By.text(title)))
@@ -99,6 +101,8 @@ class AndroidAgendaEntryFlowTest {
                     withTimeout(10_000) {
                         while (dao.getAllTodosSnapshot().none { it.title == title }) delay(50)
                     }
+                    // Prove the confirmation button carried the durable ID all the way to Room.
+                    assertTrue(repository.insertAiGeneratedTodosWithSubTasks(items, batchId).isEmpty())
                     assertEquals(1, dao.getAllTodosSnapshot().count { it.title == title })
                 }
             }
