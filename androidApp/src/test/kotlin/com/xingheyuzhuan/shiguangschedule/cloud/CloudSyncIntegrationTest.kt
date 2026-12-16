@@ -33,7 +33,10 @@ import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -368,6 +371,49 @@ class CloudSyncIntegrationTest {
         @org.robolectric.annotation.Implementation fun decodeBool(key: String, fallback: Boolean) = fallback
         @org.robolectric.annotation.Implementation fun decodeInt(key: String, fallback: Int) = fallback
         @org.robolectric.annotation.Implementation fun decodeString(key: String, fallback: String?) = fallback
+    }
+
+    @Test
+    @Config(shadows = [BackupPreferences::class], instrumentedPackages = ["com.tencent.mmkv"])
+    fun unsupportedTodoBackupVersionsRejectPreviewAndBothImportPoliciesWithoutWrites() = runBlocking {
+        Device().use { source -> Device().use { target ->
+            source.seed("导入", "incoming")
+            target.seed("原有", "existing")
+            val original = target.snapshot()
+            val repo = target.todoRepository
+            val backup = Json.parseToJsonElement(source.todoRepository.exportToJson()).jsonObject
+            for (version in listOf(-1, 0, 9, Int.MAX_VALUE)) {
+                val json = JsonObject(backup + ("schemaVersion" to JsonPrimitive(version))).toString()
+                val preview = runCatching { repo.previewImportDuplicates(json) }
+                assertTrue("preview v$version", preview.exceptionOrNull() is IllegalArgumentException)
+                for (policy in DuplicatePolicy.entries) {
+                    val result = runCatching { repo.importFromJson(json, policy) }
+                    assertTrue("$policy v$version", result.exceptionOrNull() is IllegalArgumentException)
+                    assertEquals(original, target.snapshot())
+                }
+            }
+        } }
+    }
+
+    @Test
+    @Config(shadows = [BackupPreferences::class], instrumentedPackages = ["com.tencent.mmkv"])
+    fun todoBackupExportsExplicitVersionAndStillReadsUnversionedAndSupportedFiles() = runBlocking {
+        Device().use { source -> Device().use { target ->
+            source.seed("兼容", "source")
+            val backup = Json.parseToJsonElement(source.todoRepository.exportToJson()).jsonObject
+            assertEquals(JsonPrimitive(8), backup["schemaVersion"])
+            val repo = target.todoRepository
+            val legacy = JsonObject(backup - "schemaVersion").toString()
+            assertEquals(1, repo.previewImportDuplicates(legacy).unique)
+            assertEquals(1, repo.importFromJson(legacy, DuplicatePolicy.SKIP_DUPLICATES).imported)
+            for (version in 1..8) {
+                val json = JsonObject(backup + ("schemaVersion" to JsonPrimitive(version))).toString()
+                assertEquals(1, repo.previewImportDuplicates(json).duplicate)
+                assertEquals(0, repo.importFromJson(json, DuplicatePolicy.SKIP_DUPLICATES).imported)
+            }
+            assertEquals(1, target.todoDb.todoDao().getAllTodosSnapshot().size)
+            assertEquals(1, target.todoDb.todoDao().getAllSubTodosSnapshot().size)
+        } }
     }
 
     @Test

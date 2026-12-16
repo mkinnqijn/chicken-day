@@ -1,0 +1,5 @@
+<resources>
+    <string name="todo_detail_missing">这条待办已删除或不存在。</string>
+    <string name="todo_detail_load_failed">无法读取这条待办。</string>
+    <string name="todo_detail_retry">重试</string>
+</resources>

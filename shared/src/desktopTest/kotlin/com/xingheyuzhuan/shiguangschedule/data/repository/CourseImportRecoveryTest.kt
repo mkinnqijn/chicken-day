@@ -14,14 +14,23 @@ import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport as Wire
 import com.xingheyuzhuan.shiguangschedule.data.model.CoursePersonalization
 import com.xingheyuzhuan.shiguangschedule.data.model.PersonalizedCourseFile
 import com.xingheyuzhuan.shiguangschedule.data.model.schedule_style.ScheduleGridStyleProto
+import com.xingheyuzhuan.shiguangschedule.ui.settings.conversion.ConversionEvent
+import com.xingheyuzhuan.shiguangschedule.ui.settings.conversion.CourseTableConversionViewModel
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.ExperimentalSerializationApi
+import okio.Buffer
 import okio.ByteString.Companion.toByteString
 import okio.Path.Companion.toOkioPath
+import org.jetbrains.compose.resources.getString
+import shiguangschedule.shared.generated.resources.Res
+import shiguangschedule.shared.generated.resources.error_import_failed
+import shiguangschedule.shared.generated.resources.error_import_personalized_course
 
 @OptIn(ExperimentalSerializationApi::class)
 class CourseImportRecoveryTest {
@@ -101,6 +110,27 @@ class CourseImportRecoveryTest {
         1, CourseAppearance("DARK", true, 10, 20, false), true,
         styleBytes.toByteString().base64(), jpeg.toByteString().base64()
     ))
+
+    @Test fun malformedCourseFileShowsFailureAndKeepsAppearanceAndWallpaper() = fixture {
+        open {
+            val vm = CourseTableConversionViewModel(converter, personalized)
+            val row = Wire.ExportCourseJsonModel("bad", "Math", "", "", 1, 1, 2, 0, listOf(18), remark = null)
+            val invalid = table.copy(courses = listOf(row)) // The file specifies a 17-week term.
+            val plain = Wire.json.encodeToString(invalid)
+            val custom = PersonalizedCourseFile.encode(invalid, PersonalizedCourseFile.decode(fileText).second)
+            for ((text, hasStyle) in listOf(plain to false, custom to true)) {
+                vm.handleFileImport("old", Buffer().writeUtf8(text), hasStyle)
+                val event = withTimeout(10_000) { vm.events.first() }
+                val error = if (hasStyle) Res.string.error_import_personalized_course else Res.string.error_import_failed
+                assertEquals(ConversionEvent.ShowMessage(getString(error)), event)
+                assertNull(settings.getCourseConfigOnce("old"))
+                assertTrue(db.courseDao().getCoursesWithWeeksByTableId("old").first().isEmpty())
+                assertEquals(emptyPreferences(), files.prefs.data.value)
+                assertEquals(files.old.absolutePath, styles.getStyleProto().background_image_path)
+                assertEquals(listOf(files.old), files.root.listFiles()!!.filter { it.extension == "jpg" })
+            }
+        }
+    }
 
     @Test fun fullRestoreRecoversBeforeCommitAndNeverUndoesACommit() = fixture {
         open {

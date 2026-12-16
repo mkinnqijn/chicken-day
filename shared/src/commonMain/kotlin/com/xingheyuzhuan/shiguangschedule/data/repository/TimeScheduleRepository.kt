@@ -90,11 +90,12 @@ class TimeScheduleRepository(
             .distinctUntilChanged()
 
     /**
-     * 单次获取指定课表在特定日期的生效节次列表
+     * 单次获取指定课表在特定日期的生效节次列表。
+     * 自定义日期规则仅替换基准作息的时间；传 null 可取得导入校验所需的基准节次。
      */
     suspend fun getEffectiveTimeSlotsOnce(
         tableId: String,
-        date: LocalDate
+        date: LocalDate?
     ): List<TimeSlot> {
         val binding = courseTimeBindingDao.getBindingByCourseTableId(tableId)
             ?: return timeSlotDao.getTimeSlotsOnceByTimeTableId(tableId)
@@ -107,13 +108,13 @@ class TimeScheduleRepository(
 
         val combo = timeTableComboDao.getComboById(binding.targetId)
             ?: return timeSlotDao.getTimeSlotsOnceByTimeTableId(tableId)
-        val rules = timeTableComboDao.getRuleListByComboId(binding.targetId)
-
         val comboBaseTableId = combo.baseTimeTableId?.takeIf {
             it == tableId || timeTableDao.getTimeTableById(it) != null
         } ?: tableId
         val comboBaseSlots = timeSlotDao.getTimeSlotsOnceByTimeTableId(comboBaseTableId)
 
+        if (date == null) return comboBaseSlots
+        val rules = timeTableComboDao.getRuleListByComboId(binding.targetId)
         val matchedTargetId = matchComboTargetTableId(rules, date)
 
         if (matchedTargetId == null || matchedTargetId == comboBaseTableId) {

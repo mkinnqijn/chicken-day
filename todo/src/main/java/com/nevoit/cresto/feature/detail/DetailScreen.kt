@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -21,16 +22,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -42,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -68,9 +75,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -78,6 +89,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -166,11 +178,25 @@ fun DetailScreen(
 
     val activity = LocalActivity.current
     val context = LocalContext.current
-    val itemWithSubTodos by viewModel.getTodoWithSubTodos(todoId).collectAsState(initial = null)
+    var retry by remember(viewModel, todoId) { mutableIntStateOf(0) }
+    var isDeleting by remember(viewModel, todoId) { mutableStateOf(false) }
+    val detailState by key(viewModel, todoId, retry) {
+        remember { observeTodoDetail(todoId, viewModel::getTodoWithSubTodos) }
+            .collectAsStateWithLifecycle(initialValue = TodoDetailState.Loading)
+    }
+    // Keep the latest row available to snapshotFlow and long-lived edit callbacks.
+    val itemWithSubTodos by rememberUpdatedState((detailState as? TodoDetailState.Ready)?.item)
+    if (detailState !is TodoDetailState.Ready) {
+        // Our own delete may invalidate the query before its alarm cleanup and finish() complete.
+        DetailLoadStatus(if (isDeleting) TodoDetailState.Loading else detailState, onRetry = { retry++ })
+        return
+    }
+
     val currentItem = itemWithSubTodos
-    val repeatRule by viewModel.getRepeatRule(
-        itemWithSubTodos?.todoItem?.repeatRuleId
-    ).collectAsState(initial = null)
+    val repeatRuleId = currentItem?.todoItem?.repeatRuleId
+    val repeatRule by remember(viewModel, repeatRuleId) {
+        viewModel.getRepeatRule(repeatRuleId)
+    }.collectAsState(initial = null)
     val homeGroups by viewModel.homeGroups.collectAsState()
     val homeGroupTodoCounts by viewModel.homeGroupTodoCounts.collectAsState()
     val homeGroupNames = remember(homeGroups) { homeGroups.associate { it.id to it.name } }
@@ -238,7 +264,6 @@ fun DetailScreen(
 
     var ticker by remember { mutableIntStateOf(0) }
 
-    var isDeleting by remember(todoId) { mutableStateOf(false) }
     fun deleteFromDetail(entireSeries: Boolean) {
         val item = itemWithSubTodos?.todoItem ?: return
         if (isDeleting) return
@@ -253,7 +278,7 @@ fun DetailScreen(
                 android.util.Log.w("DetailScreen", "Could not delete the todo", failure)
                 Toast.makeText(context, R.string.todo_detail_delete_failed, Toast.LENGTH_SHORT).show()
             } finally {
-                isDeleting = false
+                if (activity?.isFinishing != true) isDeleting = false
             }
         }
     }
@@ -618,14 +643,7 @@ fun DetailScreen(
                 .fillMaxSize()
                 .layerBackdrop(backdrop2)
         ) {
-            if (currentItem == null) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    ProgressView()
-                }
-            } else {
+            if (currentItem != null) {
                 PageContent(
                     state = lazyListState,
                     modifier = Modifier
@@ -986,23 +1004,7 @@ fun DetailScreen(
             ) {
                 // This lambda is empty as the component handles its own content
             }
-            // Back button positioned at the top-start of the screen
-            GlasenseButton(
-                enabled = true,
-                shape = CircleShape,
-                onClick = { activity?.finish() }, // Closes the current activity, navigating back
-                modifier = Modifier
-                    .padding(top = statusBarHeight, start = 12.dp)
-                    .size(48.dp)
-                    .align(Alignment.TopStart),
-                colors = AppButtonColors.action()
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_forward_nav),
-                    contentDescription = stringResource(R.string.back),
-                    modifier = Modifier.width(32.dp)
-                )
-            }
+            DetailBackButton()
             val sharedInteractionSource = remember { MutableInteractionSource() }
             GlasenseButton(
                 enabled = true,
@@ -1337,6 +1339,63 @@ fun DetailScreen(
             backdrop = backdrop2,
             onDismiss = dismissMenu
         )
+    }
+}
+
+@Composable
+private fun BoxScope.DetailBackButton() {
+    val activity = LocalActivity.current
+    GlasenseButton(
+        shape = CircleShape,
+        onClick = { activity?.finish() },
+        modifier = Modifier
+            .statusBarsPadding()
+            .padding(start = 12.dp)
+            .size(48.dp)
+            .align(Alignment.TopStart),
+        colors = AppButtonColors.action()
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_forward_nav),
+            contentDescription = stringResource(R.string.back),
+            modifier = Modifier.width(32.dp)
+        )
+    }
+}
+
+@Composable
+private fun DetailLoadStatus(state: TodoDetailState, onRetry: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(AppColors.pageBackground)) {
+        if (state == TodoDetailState.Loading) {
+            ProgressView(Modifier.align(Alignment.Center).progressSemantics())
+        } else {
+            val failed = state == TodoDetailState.Failed
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .safeDrawingPadding()
+                    .padding(horizontal = 24.dp, vertical = 56.dp)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = stringResource(
+                        if (failed) R.string.todo_detail_load_failed else R.string.todo_detail_missing
+                    ),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    textAlign = TextAlign.Center,
+                    style = GlasenseTheme.type.body,
+                    color = AppColors.content
+                )
+                if (failed) {
+                    GlasenseButton(onClick = onRetry, colors = AppButtonColors.action()) {
+                        Text(stringResource(R.string.todo_detail_retry), Modifier.padding(horizontal = 20.dp))
+                    }
+                }
+            }
+        }
+        DetailBackButton()
     }
 }
 

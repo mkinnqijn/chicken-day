@@ -1,16 +1,31 @@
 package com.nevoit.cresto.data.todo.backup
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+
+internal const val TODO_BACKUP_VERSION = 8
+
+internal class UnsupportedTodoBackupVersion(val version: Int) :
+    IllegalArgumentException("Unsupported to-do backup version: $version")
 
 @Serializable
 data class TodoBackupFile(
-    val schemaVersion: Int = 8,
+    // Older Android exports omitted this default. Accept them, but always mark new exports.
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault
+    val schemaVersion: Int = TODO_BACKUP_VERSION,
     val exportedAt: String,     // ISO_LOCAL_DATE_TIME
     val todos: List<TodoBackupDto>,
     val subTodos: List<SubTodoBackupDto>,
     val repeatRules: List<RepeatRuleBackupDto> = emptyList(),
     val groups: List<TodoGroupBackupDto> = emptyList()
-)
+) {
+    init {
+        // Both preview and import deserialize this envelope before starting a transaction.
+        if (schemaVersion !in 1..TODO_BACKUP_VERSION) throw UnsupportedTodoBackupVersion(schemaVersion)
+    }
+}
 
 @Serializable
 data class TodoBackupDto(

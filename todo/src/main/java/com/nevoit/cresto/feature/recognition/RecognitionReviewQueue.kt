@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import java.io.IOException
 import java.util.UUID
 
 @Serializable
@@ -25,11 +26,14 @@ data class PendingAiTodos(
 )
 
 internal interface SharedReviewStorage {
-    suspend fun read(): List<PendingAiTodos>
+    /** Null means no file exists, rather than a successfully read, empty queue. */
+    suspend fun read(): List<PendingAiTodos>?
     suspend fun write(batches: List<PendingAiTodos>)
 }
 
-internal class RecognitionReviewQueue {
+internal class RecognitionReviewQueue(
+    private val committedShares: suspend (Set<String>) -> Set<String>
+) {
     private val _pending = MutableStateFlow<List<PendingAiTodos>>(emptyList())
     val pending = _pending.asStateFlow()
     private val storageLock = Mutex()
@@ -58,13 +62,13 @@ internal class RecognitionReviewQueue {
     suspend fun confirm(
         storage: SharedReviewStorage,
         id: String,
-        saveReviewedTodos: suspend () -> Unit
+        saveReviewedTodos: suspend (sharedReviewId: String?) -> Unit
     ) = storageLock.withLock {
         val batch = _pending.value.firstOrNull { it.id == id } ?: return@withLock
         // An already initiated confirmation survives activity/configuration changes.
         withContext(NonCancellable) {
             if (id !in committedAwaitingCleanup) {
-                saveReviewedTodos()
+                saveReviewedTodos(id.takeIf { batch.source == AiExtractSource.Share })
                 committedAwaitingCleanup.add(id)
             }
             removeLocked(storage, batch)
@@ -86,8 +90,18 @@ internal class RecognitionReviewQueue {
 
     private suspend fun restoreLocked(storage: SharedReviewStorage) {
         if (restored) return
-        val saved = storage.read()
-        _pending.update { saved + it }
+        storage.read()?.let { saved ->
+            val committed = committedShares(saved.mapTo(mutableSetOf()) { it.id })
+            val remaining = saved.filterNot { it.id in committed }
+            if (remaining.size != saved.size) {
+                try {
+                    storage.write(remaining)
+                } catch (_: IOException) {
+                    // The DB receipt still protects this draft. Don't block other reviews.
+                }
+            }
+            _pending.update { remaining + it }
+        }
         restored = true
     }
 

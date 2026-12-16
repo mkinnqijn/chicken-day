@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nevoit.cresto.data.statistics.DailyStat
 import com.nevoit.cresto.data.statistics.TodoStat
+import com.nevoit.cresto.data.todo.backup.UnsupportedTodoBackupVersion
 import com.nevoit.cresto.data.todo.calendar.CalendarSyncSummary
 import com.nevoit.cresto.data.todo.reminder.TodoAlarmScheduler
 import com.nevoit.cresto.data.utils.EventItem
@@ -38,18 +39,23 @@ data class BottomSheetUiState(
     val initialGroupId: Int? = null
 )
 
+class BackupError(cause: Throwable, val exporting: Boolean = false) {
+    val message = cause.message
+    val unsupportedVersion = (cause as? UnsupportedTodoBackupVersion)?.version
+}
+
 data class BackupUiState(
     val isExporting: Boolean = false,
     val isImporting: Boolean = false,
     val exportedJson: String? = null,
     val importResult: ImportResult? = null,
-    val errorMessage: String? = null
+    val error: BackupError? = null
 )
 
 data class ImportPreviewUiState(
     val isChecking: Boolean = false,
     val result: TodoRepository.ImportPreviewResult? = null,
-    val errorMessage: String? = null
+    val error: BackupError? = null
 )
 
 data class InsightsUiState(
@@ -452,8 +458,8 @@ class TodoViewModel(
         repository.deleteSubTodo(item)
     }
 
-    suspend fun insertAiGeneratedTodos(aiItems: List<EventItem>) {
-        repository.insertAiGeneratedTodosWithSubTasks(aiItems).forEach { todo ->
+    suspend fun insertAiGeneratedTodos(aiItems: List<EventItem>, sharedReviewId: String?) {
+        repository.insertAiGeneratedTodosWithSubTasks(aiItems, sharedReviewId).forEach { todo ->
             try {
                 alarmScheduler.schedule(todo)
             } catch (failure: Exception) {
@@ -595,7 +601,7 @@ class TodoViewModel(
         _backupUiState.update {
             it.copy(
                 isExporting = true,
-                errorMessage = null,
+                error = null,
                 importResult = null
             )
         }
@@ -613,7 +619,7 @@ class TodoViewModel(
             _backupUiState.update {
                 it.copy(
                     isExporting = false,
-                    errorMessage = e.message ?: "failed to export."
+                    error = BackupError(e, exporting = true)
                 )
             }
         }
@@ -626,7 +632,7 @@ class TodoViewModel(
         _backupUiState.update {
             it.copy(
                 isImporting = true,
-                errorMessage = null,
+                error = null,
                 importResult = null
             )
         }
@@ -646,14 +652,14 @@ class TodoViewModel(
             _backupUiState.update {
                 it.copy(
                     isImporting = false,
-                    errorMessage = e.message ?: "failed to import."
+                    error = BackupError(e)
                 )
             }
         }
     }
 
     fun clearBackupError() {
-        _backupUiState.update { it.copy(errorMessage = null) }
+        _backupUiState.update { it.copy(error = null) }
     }
 
     fun clearExportedJson() {
@@ -671,7 +677,7 @@ class TodoViewModel(
         _importPreviewState.update {
             it.copy(
                 isChecking = true,
-                errorMessage = null,
+                error = null,
                 result = null
             )
         }
@@ -682,7 +688,7 @@ class TodoViewModel(
             }
             .onFailure { e ->
                 _importPreviewState.update {
-                    it.copy(isChecking = false, errorMessage = e.message ?: "预检失败")
+                    it.copy(isChecking = false, error = BackupError(e))
                 }
             }
     }

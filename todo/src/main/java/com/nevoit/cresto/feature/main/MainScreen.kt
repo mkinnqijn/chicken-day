@@ -722,8 +722,8 @@ fun MainScreen(
                         }
                     ) { items ->
                         completeReview {
-                            RecognitionEvents.confirmPendingTodos(context, pendingTodos.id) {
-                                viewModel.insertAiGeneratedTodos(items)
+                            RecognitionEvents.confirmPendingTodos(context, pendingTodos.id) { sharedReviewId ->
+                                viewModel.insertAiGeneratedTodos(items, sharedReviewId)
                             }
                         }
                     }
