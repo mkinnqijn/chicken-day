@@ -276,11 +276,11 @@ private fun TodayTodoWidgetContent(
         }
     )
     val addIntent = widgetAddTodoIntent(context)
+    val openApp = actionStartActivity<MainActivity>()
 
     Column(
         modifier = GlanceModifier.fillMaxSize().appWidgetBackground()
             .background(colors.background).cornerRadius(24.dp)
-            .clickable(actionStartActivity<MainActivity>())
             .padding(
                 horizontal = if (expanded) 20.dp else 16.dp,
                 vertical = when {
@@ -293,7 +293,7 @@ private fun TodayTodoWidgetContent(
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = context.getString(R.string.todos),
-                modifier = GlanceModifier.defaultWeight(),
+                modifier = GlanceModifier.defaultWeight().clickable(openApp),
                 style = TextStyle(
                     color = colors.content,
                     fontSize = if (expanded) 22.sp else 19.sp,
@@ -315,7 +315,7 @@ private fun TodayTodoWidgetContent(
         }
         Spacer(GlanceModifier.height(if (expanded) 7.dp else if (spacious) 5.dp else 2.dp))
         if (visibleSections.isEmpty()) {
-            Box(GlanceModifier.fillMaxWidth().defaultWeight(), contentAlignment = Alignment.CenterStart) {
+            Box(GlanceModifier.fillMaxWidth().defaultWeight().clickable(openApp), contentAlignment = Alignment.CenterStart) {
                 Text(context.getString(R.string.upcoming_widget_empty),
                     style = TextStyle(color = colors.secondary, fontSize = 14.sp))
             }
@@ -362,6 +362,7 @@ private fun TodayTodoWidgetContent(
                         }
                     }
                 }
+                Box(GlanceModifier.fillMaxWidth().defaultWeight().clickable(openApp)) {}
             }
         }
     }
@@ -454,17 +455,27 @@ private fun TodayTodoRow(
         spacious -> 38.dp
         else -> 34.dp
     }
-    Box(
-        modifier = GlanceModifier.fillMaxWidth(),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Row(
-            modifier = GlanceModifier.fillMaxWidth()
-                .padding(vertical = if (expanded) 8.dp else if (spacious) 6.dp else 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+    val rowPadding = if (expanded) 8.dp else if (spacious) 6.dp else 4.dp
+    val checkboxWidth = if (expanded) 30.dp else 26.dp
+    val checkboxSpacing = if (expanded) 11.dp else 9.dp
+    // Keep the control itself clickable, with its artwork inside it. A transparent
+    // sibling overlay can lose the tap to the Open App fallback during host redraws.
+    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = GlanceModifier.width(checkboxWidth + checkboxSpacing)
+                .height(completionTouchTarget)
+                .clickable(
+                    actionRunCallback<ToggleWidgetTodoCompletionAction>(
+                        actionParametersOf(
+                            WidgetTodoIdKey to todo.id,
+                            WidgetTodoCompletedKey to !todo.isCompleted
+                        )
+                    )
+                ),
+            contentAlignment = Alignment.CenterStart
         ) {
             Box(
-                modifier = GlanceModifier.size(if (expanded) 30.dp else 26.dp),
+                modifier = GlanceModifier.size(checkboxWidth),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
@@ -489,68 +500,70 @@ private fun TodayTodoRow(
                     )
                 }
             }
-            Spacer(GlanceModifier.width(if (expanded) 11.dp else 9.dp))
-            Row(
-                modifier = GlanceModifier.defaultWeight()
-                    .clickable(actionStartActivity<DetailActivity>(actionParametersOf(WidgetTodoIdKey to todo.id))),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = todo.title,
-                    modifier = GlanceModifier.defaultWeight(),
-                    style = TextStyle(
-                        color = if (todo.isCompleted) colors.secondary else colors.content,
-                        fontSize = if (expanded) 16.sp else 14.sp,
-                        textDecoration = if (todo.isCompleted) TextDecoration.LineThrough
-                        else TextDecoration.None
-                    ),
-                    maxLines = titleMaxLines
-                )
-                if (hasDateRange || hasTime || hasLocation) {
-                    Spacer(GlanceModifier.width(8.dp))
-                    Column(
-                        GlanceModifier.width(
-                            widgetMetadataWidth(widgetWidthDp, expanded, spacious, todo.isCompleted).dp
+        }
+        Row(
+            modifier = GlanceModifier.defaultWeight()
+                .clickable(actionStartActivity<DetailActivity>(actionParametersOf(WidgetTodoIdKey to todo.id)))
+                .padding(vertical = rowPadding),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = todo.title,
+                modifier = GlanceModifier.defaultWeight(),
+                style = TextStyle(
+                    color = if (todo.isCompleted) colors.secondary else colors.content,
+                    fontSize = if (expanded) 16.sp else 14.sp,
+                    textDecoration = if (todo.isCompleted) TextDecoration.LineThrough
+                    else TextDecoration.None
+                ),
+                maxLines = titleMaxLines
+            )
+            if (hasDateRange || hasTime || hasLocation) {
+                Spacer(GlanceModifier.width(8.dp))
+                Column(
+                    GlanceModifier.width(
+                        widgetMetadataWidth(widgetWidthDp, expanded, spacious, todo.isCompleted).dp
+                    )
+                ) {
+                    if (hasDateRange) {
+                        WidgetMetadata(
+                            icon = R.drawable.ic_calendar,
+                            text = dateRange,
+                            colors = colors,
+                            expanded = expanded,
+                            maxLines = 1
                         )
-                    ) {
-                        if (hasDateRange) {
-                            WidgetMetadata(
-                                icon = R.drawable.ic_calendar,
-                                text = dateRange,
-                                colors = colors,
-                                expanded = expanded,
-                                maxLines = 1
-                            )
-                        }
-                        if (hasDateRange && (hasTime || hasLocation)) {
-                            Spacer(GlanceModifier.height(2.dp))
-                        }
-                        if (hasTime) {
-                            WidgetMetadata(
-                                icon = R.drawable.ic_clock,
-                                text = todo.widgetTime(),
-                                colors = colors,
-                                expanded = expanded,
-                                maxLines = 1
-                            )
-                        }
-                        if (hasTime && hasLocation) {
-                            Spacer(GlanceModifier.height(2.dp))
-                        }
-                        if (hasLocation) {
-                            WidgetMetadata(
-                                icon = R.drawable.ic_location,
-                                text = location,
-                                colors = colors,
-                                expanded = expanded,
-                                maxLines = metadataMaxLines
-                            )
-                        }
+                    }
+                    if (hasDateRange && (hasTime || hasLocation)) {
+                        Spacer(GlanceModifier.height(2.dp))
+                    }
+                    if (hasTime) {
+                        WidgetMetadata(
+                            icon = R.drawable.ic_clock,
+                            text = todo.widgetTime(),
+                            colors = colors,
+                            expanded = expanded,
+                            maxLines = 1
+                        )
+                    }
+                    if (hasTime && hasLocation) {
+                        Spacer(GlanceModifier.height(2.dp))
+                    }
+                    if (hasLocation) {
+                        WidgetMetadata(
+                            icon = R.drawable.ic_location,
+                            text = location,
+                            colors = colors,
+                            expanded = expanded,
+                            maxLines = metadataMaxLines
+                        )
                     }
                 }
             }
-            if (todo.isCompleted) {
-                Spacer(GlanceModifier.width(4.dp))
+        }
+        if (todo.isCompleted) {
+            Spacer(GlanceModifier.width(4.dp))
+            Box(GlanceModifier.padding(vertical = rowPadding)) {
                 Box(
                     modifier = GlanceModifier
                         .size(HIDE_COMPLETED_TOUCH_TARGET_DP.dp)
@@ -578,18 +591,6 @@ private fun TodayTodoRow(
                 }
             }
         }
-        Box(
-            modifier = GlanceModifier
-                .size(completionTouchTarget)
-                .clickable(
-                    actionRunCallback<ToggleWidgetTodoCompletionAction>(
-                        actionParametersOf(
-                            WidgetTodoIdKey to todo.id,
-                            WidgetTodoCompletedKey to !todo.isCompleted
-                        )
-                    )
-                )
-        ) {}
     }
 }
 
