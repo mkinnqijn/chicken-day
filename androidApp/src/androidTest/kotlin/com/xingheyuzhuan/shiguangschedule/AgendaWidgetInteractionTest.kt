@@ -25,7 +25,9 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import com.nevoit.cresto.data.todo.TodoItem
 import com.nevoit.cresto.data.todo.TodoRepository
+import com.nevoit.cresto.feature.settings.util.SettingsManager
 import com.nevoit.cresto.feature.widget.TodayTodoWidgetReceiver
+import com.nevoit.cresto.feature.widget.TodayTodoWidgetRefresh
 import java.io.File
 import java.time.LocalDate
 import kotlin.math.abs
@@ -43,7 +45,14 @@ import org.koin.core.context.GlobalContext
 @RunWith(AndroidJUnit4::class)
 class AgendaWidgetInteractionTest {
     @Test
-    fun completesUndoesAndHidesFromTheCornerWithoutOpeningDetails() {
+    fun completesUndoesAndHidesFromTheCornerWithoutOpeningDetails() =
+        exerciseWidgetCompletion(overdue = false)
+
+    @Test
+    fun overdueCheckboxWorksAfterAHostRefreshWithoutLeavingTheWidget() =
+        exerciseWidgetCompletion(overdue = true)
+
+    private fun exerciseWidgetCompletion(overdue: Boolean) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
@@ -68,7 +77,10 @@ class AgendaWidgetInteractionTest {
         }
         val repository = GlobalContext.get().get<TodoRepository>()
         val title = "CI widget " + java.util.UUID.randomUUID().toString().take(6)
-        val id = runBlocking { repository.insert(TodoItem(title = title, dueDate = LocalDate.now())).toInt() }
+        val date = LocalDate.now().minusDays(if (overdue) 1L else 0L)
+        val id = runBlocking { repository.insert(TodoItem(title = title, dueDate = date)).toInt() }
+        val oldOverdueSetting = SettingsManager.isWidgetShowOverdue
+        instrumentation.runOnMainSync { SettingsManager.isWidgetShowOverdue = overdue }
         try {
             instrumentation.uiAutomation.adoptShellPermissionIdentity(Manifest.permission.BIND_APPWIDGET)
             try {
@@ -117,16 +129,31 @@ class AgendaWidgetInteractionTest {
                     error("The widget host never settled with a visible control for $label")
                 }
                 fun clickIcon(label: String) {
-                    val bounds = renderedBounds(label)
-                    assertTrue(device.click(bounds.centerX(), bounds.centerY()))
+                    val artwork = renderedBounds(label)
+                    val target = renderedBounds(label, clickableAncestor = true)
+                    assertTrue("Checkbox must own its hit area, not use the widget-wide opener: $target",
+                        abs(target.width() - (35 * density).roundToInt()) <= 1 &&
+                            abs(target.height() - (34 * density).roundToInt()) <= 1)
+                    assertTrue(target.contains(artwork))
+                    assertTrue(device.click(artwork.centerX(), artwork.centerY()))
                 }
                 fun waitForCompletion(completed: Boolean) = runBlocking {
                     withTimeout(10_000) {
                         while (repository.getTodoByIdSnapshot(id)?.isCompleted != completed) delay(50)
                     }
                 }
+                if (overdue) {
+                    val beforeRefresh = host.renderedAt
+                    TodayTodoWidgetRefresh.request(context, "overdue_checkbox_host_test")
+                    runBlocking {
+                        withTimeout(15_000) {
+                            while (host.renderedAt <= beforeRefresh) delay(50)
+                        }
+                    }
+                }
                 clickIcon(done)
                 waitForCompletion(true)
+                assertEquals(Lifecycle.State.RESUMED, scenario.state)
                 clickIcon(undo)
                 waitForCompletion(false)
                 clickIcon(done)
@@ -138,7 +165,7 @@ class AgendaWidgetInteractionTest {
                     assertTrue("Hide target height was ${bounds.height()}px", abs(bounds.height() - expected) <= 1)
                     assertTrue(device.click(bounds.left + 1, bounds.bottom - 2))
                 }
-                output?.let { path ->
+                output?.takeUnless { overdue }?.let { path ->
                     renderedBounds(hide, clickableAncestor = true)
                     assertTrue(device.takeScreenshot(File(path, "agenda-widget-hide-target.png")))
                 }
@@ -155,7 +182,10 @@ class AgendaWidgetInteractionTest {
                 assertEquals(completed, runBlocking { repository.getTodoByIdSnapshot(id) })
             }
         } finally {
-            instrumentation.runOnMainSync { host.stopListening() }
+            instrumentation.runOnMainSync {
+                host.stopListening()
+                SettingsManager.isWidgetShowOverdue = oldOverdueSetting
+            }
             host.deleteAppWidgetId(widgetId)
             runBlocking { repository.deletePermanentlyById(id) }
         }
