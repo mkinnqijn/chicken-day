@@ -269,6 +269,7 @@
     <string name="backup_json_only_hint">Please select a .json backup file.</string>
     <string name="backup_duplicate_detected_title">Detected %1$d Duplicate Items</string>
     <string name="backup_duplicate_detected_message">Total %1$d items, %2$d new. Choose import mode.</string>
+    <string name="backup_unsupported_version">This to-do backup uses version %1$d. Only versions 1 to %2$d are supported. Nothing was imported.</string>
     <string name="backup_precheck_failed">Precheck Failed</string>
     <string name="backup_import_completed">Import Completed</string>
     <string name="backup_import_result_message">Total %1$d items, imported %2$d, skipped %3$d.</string>

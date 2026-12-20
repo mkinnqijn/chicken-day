@@ -504,10 +504,19 @@ class TodoRepository(
         syncTodoByIdIfAutoEnabled(item.parentId)
     }
 
-    suspend fun insertAiGeneratedTodosWithSubTasks(aiItems: List<com.nevoit.cresto.data.utils.EventItem>): List<TodoItem> {
-        if (aiItems.isEmpty()) return emptyList()
+    internal suspend fun committedSharedReviews(savedIds: Set<String>): Set<String> =
+        todoDatabase.withTransaction {
+            todoDatabase.openHelper.writableDatabase.reconcileSharedReviews(savedIds)
+        }
 
+    suspend fun insertAiGeneratedTodosWithSubTasks(
+        aiItems: List<com.nevoit.cresto.data.utils.EventItem>,
+        sharedReviewId: String?
+    ): List<TodoItem> {
         val insertedTodos = todoDatabase.withTransaction {
+            if (sharedReviewId != null && !todoDatabase.openHelper.writableDatabase.claimSharedReview(sharedReviewId)) {
+                return@withTransaction emptyList<TodoItem>()
+            }
             aiItems.map { eventItem ->
                 val todo = TodoItem(
                     title = eventItem.title,
@@ -575,7 +584,7 @@ class TodoRepository(
             }
         }
 
-        syncCalendarAfterCommit(insertedTodos.map { it.id })
+        if (insertedTodos.isNotEmpty()) syncCalendarAfterCommit(insertedTodos.map { it.id })
         return insertedTodos
     }
 
@@ -1083,7 +1092,6 @@ class TodoRepository(
         val groups = todoDao.getAllTodoGroupsSnapshot()
 
         val backup = TodoBackupFile(
-            schemaVersion = 8,
             exportedAt = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
             todos = todos.map {
                 TodoBackupDto(

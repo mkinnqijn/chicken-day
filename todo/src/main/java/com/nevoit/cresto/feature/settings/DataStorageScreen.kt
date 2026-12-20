@@ -53,8 +53,10 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import com.nevoit.cresto.R
+import com.nevoit.cresto.data.todo.BackupError
 import com.nevoit.cresto.data.todo.DuplicatePolicy
 import com.nevoit.cresto.data.todo.TodoViewModel
+import com.nevoit.cresto.data.todo.backup.TODO_BACKUP_VERSION
 import com.nevoit.cresto.theme.AppButtonColors
 import com.nevoit.cresto.theme.AppColors
 import com.nevoit.cresto.theme.AppSpecs
@@ -302,14 +304,19 @@ fun DataStorageScreen() {
         createBackupFileLauncher.launch("cresto_backup_$ts.json")
     }
 
-    LaunchedEffect(backupUiState.errorMessage) {
-        backupUiState.errorMessage?.let { msg ->
+    fun BackupError.displayMessage(): String? = unsupportedVersion?.let { version ->
+        context.getString(R.string.backup_unsupported_version, version, TODO_BACKUP_VERSION)
+    } ?: message
+
+    LaunchedEffect(backupUiState.error) {
+        backupUiState.error?.let { error ->
+            if (!error.exporting) pendingImportJson = null
             showDialog(
                 items = listOf(
                     DialogItemData(okText, onClick = { dismissDialog() }, isPrimary = true)
                 ),
-                title = exportFailedText,
-                message = msg
+                title = if (error.exporting) exportFailedText else importFailedText,
+                message = error.displayMessage()
             )
             viewModel.clearBackupError()
         }
@@ -380,14 +387,15 @@ fun DataStorageScreen() {
     }
 
 
-    LaunchedEffect(importPreviewState.errorMessage) {
-        importPreviewState.errorMessage?.let { msg ->
+    LaunchedEffect(importPreviewState.error) {
+        importPreviewState.error?.let { error ->
+            pendingImportJson = null
             showDialog(
                 items = listOf(
                     DialogItemData(okText, onClick = { dismissDialog() }, isPrimary = true)
                 ),
                 title = precheckFailedText,
-                message = msg
+                message = error.displayMessage()
             )
             viewModel.clearImportPreview()
         }
