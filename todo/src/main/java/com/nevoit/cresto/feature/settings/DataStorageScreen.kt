@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -194,9 +195,9 @@ fun DataStorageScreen() {
             onClick = {
                 scope.launch {
                     viewModel.clearAllData()
+                    dismissDialog()
+                    activity?.finish()
                 }
-                dismissDialog()
-                activity?.finish()
             },
             isPrimary = true,
             isDestructive = true
@@ -212,7 +213,7 @@ fun DataStorageScreen() {
             stringResource(R.string.reset),
             onClick = {
                 scope.launch {
-                    MMKV.defaultMMKV().clearAll()
+                    com.nevoit.cresto.feature.settings.util.SettingsManager.resetAll()
                 }
                 dismissDialog()
             },
@@ -642,6 +643,7 @@ private fun StorageChart(appSize: Long, dataSize: Long, cacheSize: Long) {
     val dataColor = harmonize(Amber400)
     val cacheColor = harmonize(Emerald400)
 
+    val density = LocalDensity.current
     val hierarchicalSurfaceColor = AppColors.cardBackground
 
 
@@ -656,7 +658,7 @@ private fun StorageChart(appSize: Long, dataSize: Long, cacheSize: Long) {
                 .height(16.dp)
                 .clip(Capsule())
                 .onGloballyPositioned { coordinates ->
-                    totalWidth = coordinates.size.width.dp
+                    totalWidth = with(density) { coordinates.size.width.toDp() }
                 }
         ) {
             if (appWeight > 0) {
@@ -690,9 +692,14 @@ private fun StorageChart(appSize: Long, dataSize: Long, cacheSize: Long) {
                         .background(hierarchicalSurfaceColor)
                 )
 
+                val resolvedCacheWeight = if (totalWidth > 0.dp && (cacheWeight * totalWidth) <= 8.dp) {
+                    (8.dp / totalWidth).coerceIn(0.001f, 1f)
+                } else {
+                    cacheWeight
+                }
                 Box(
                     modifier = Modifier
-                        .weight(if ((cacheWeight * totalWidth) <= 8.dp) 8.dp / totalWidth else cacheWeight)
+                        .weight(resolvedCacheWeight)
                         .fillMaxHeight()
                         .background(cacheColor)
                 )

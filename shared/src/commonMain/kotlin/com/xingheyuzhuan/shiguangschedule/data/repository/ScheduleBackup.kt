@@ -27,11 +27,11 @@ internal suspend fun MainAppDatabase.exportScheduleLibrary(
     for (binding in bindings) {
         when (TargetType.valueOf(binding.targetType)) {
             TargetType.SINGLE -> binding.targetId?.let(tableIds::add)
-            TargetType.COMBO -> comboIds.add(requireNotNull(binding.targetId))
+            TargetType.COMBO -> binding.targetId?.let(comboIds::add)
         }
     }
-    val combos = comboIds.map { id ->
-        val combo = requireNotNull(timeTableComboDao().getComboById(id)) { "组合作息不存在：$id" }
+    val combos = comboIds.mapNotNull { id ->
+        val combo = timeTableComboDao().getComboById(id) ?: return@mapNotNull null
         combo.baseTimeTableId?.let(tableIds::add)
         val rules = timeTableComboDao().getRuleListByComboId(id).sortedBy { it.startDate }.map {
             tableIds += it.targetTimeTableId
@@ -40,8 +40,8 @@ internal suspend fun MainAppDatabase.exportScheduleLibrary(
         Wire.ScheduleCombo(id, combo.name, combo.baseTimeTableId, combo.createdAt, rules)
     }
     // Full backups already contain each course table's own exclusive slots.
-    val tables = (tableIds - allCourseIds.orEmpty()).map { id ->
-        val table = requireNotNull(timeTableDao().getTimeTableById(id)) { "作息表不存在：$id" }
+    val tables = (tableIds - allCourseIds.orEmpty()).mapNotNull { id ->
+        val table = timeTableDao().getTimeTableById(id) ?: return@mapNotNull null
         val slots = timeSlotDao().getTimeSlotsOnceByTimeTableId(id).map {
             Wire.TimeSlotJsonModel(it.number, it.startTime, it.endTime, it.alias)
         }
@@ -55,8 +55,23 @@ internal suspend fun MainAppDatabase.restoreSchedules(
     bindings: Map<String, Wire.ScheduleBinding>,
     library: Wire.ScheduleLibrary,
     allCourseIds: Set<String> = emptySet(),
+    replaceExisting: Boolean = false,
     validateSlots: (List<Wire.TimeSlotJsonModel>) -> Unit
 ) {
+    if (replaceExisting) {
+        // Full restore replaces the schedule library cleanly so modified plans are not duplicated.
+        val existingCombos = timeTableComboDao().getAllCombos().first()
+        for (combo in existingCombos) {
+            timeTableComboDao().deleteRulesByComboId(combo.id)
+            timeTableComboDao().deleteComboById(combo.id)
+        }
+        val existingPublic = timeTableDao().getAllPublicTimeTables().first()
+        for (table in existingPublic) {
+            if (table.id !in allCourseIds) {
+                timeTableDao().deleteTimeTableById(table.id)
+            }
+        }
+    }
     val tables = allCourseIds.associateWith { it }.toMutableMap()
     val combos = mutableMapOf<String, String>()
     val incomingRuleIds = mutableSetOf<String>()

@@ -76,6 +76,7 @@ internal enum class AgendaSort(val label: String, val icon: DrawableResource) {
 }
 
 internal fun sortAgendaRows(rows: List<DesktopTodo>, option: AgendaSort, descending: Boolean): List<DesktopTodo> {
+    val collator = if (option == AgendaSort.Title) java.text.Collator.getInstance(java.util.Locale.SIMPLIFIED_CHINESE) else null
     fun <T : Comparable<T>> ordered(a: T, b: T) = if (descending) b.compareTo(a) else a.compareTo(b)
     return rows.sortedWith { a, b ->
         if (a.draft.pinned != b.draft.pinned) return@sortedWith b.draft.pinned.compareTo(a.draft.pinned)
@@ -97,7 +98,7 @@ internal fun sortAgendaRows(rows: List<DesktopTodo>, option: AgendaSort, descend
                 b.draft.flag == 0L -> -1
                 else -> ordered(b.draft.flag, a.draft.flag)
             }
-            AgendaSort.Title -> java.text.Collator.getInstance(java.util.Locale.SIMPLIFIED_CHINESE).compare(a.title, b.title)
+            AgendaSort.Title -> requireNotNull(collator).compare(a.title, b.title)
                 .let { if (descending) -it else it }
         }
         optionResult.takeUnless { it == 0 }
@@ -448,7 +449,10 @@ private fun agendaDateLabel(item: DesktopTodo, today: LocalDate, now: LocalTime,
         !range && start == today -> when {
             time == null -> if (markToday) AgendaDateLabel("今日到期", AgendaDateKind.Today)
                 else AgendaDateLabel(date, AgendaDateKind.Normal)
-            overdueTime -> AgendaDateLabel("已逾期 · $time", AgendaDateKind.Overdue)
+            overdueTime -> AgendaDateLabel(
+                if (markOverdue) "已逾期 · $time" else time,
+                if (markOverdue) AgendaDateKind.Overdue else if (markToday) AgendaDateKind.Today else AgendaDateKind.Normal
+            )
             firstTime != null && lastTime != null && now in firstTime..lastTime ->
                 AgendaDateLabel("进行中 · $time", if (markToday) AgendaDateKind.Today else AgendaDateKind.Normal)
             else -> AgendaDateLabel(time, if (markToday) AgendaDateKind.Today else AgendaDateKind.Normal)

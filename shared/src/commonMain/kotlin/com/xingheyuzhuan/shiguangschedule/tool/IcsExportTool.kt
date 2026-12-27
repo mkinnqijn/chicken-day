@@ -53,6 +53,7 @@ object IcsExportTool {
         // 对齐学期起始周的第一天
         val diff = (semesterStartDate.dayOfWeek.isoDayNumber - firstDayOfWeek.isoDayNumber + 7) % 7
         val alignedSemesterStart = semesterStartDate.minus(diff.toLong(), DateTimeUnit.DAY)
+        val timeSlotsCache = mutableMapOf<LocalDate, Map<Int, TimeSlot>>()
 
         courses.forEach { courseWithWeeks ->
             val course = courseWithWeeks.course
@@ -66,12 +67,9 @@ object IcsExportTool {
                     .plus(dayOffset.toLong(), DateTimeUnit.DAY)
 
                 val weekIndex = alignedSemesterStart.daysUntil(date) / 7 + 1
-                if (weekIndex > semesterTotalWeeks) return@forEach
+                if (weekIndex !in 1..semesterTotalWeeks) return@forEach
 
                 if (skippedDates?.contains(date.toString()) == true) return@forEach
-
-                val timeSlots = getTimeSlotsForDate(date)
-                val timeSlotMap = timeSlots.associateBy { it.number }
 
                 val startTime: LocalTime
                 val endTime: LocalTime
@@ -83,6 +81,9 @@ object IcsExportTool {
                         endTime = LocalTime.parse(e)
                     } catch (_: Exception) { return@forEach }
                 } else {
+                    val timeSlotMap = timeSlotsCache.getOrPut(date) {
+                        getTimeSlotsForDate(date).associateBy { it.number }
+                    }
                     val s = timeSlotMap[course.startSection]?.startTime ?: return@forEach
                     val e = timeSlotMap[course.endSection]?.endTime ?: return@forEach
                     try {
@@ -165,6 +166,12 @@ object IcsExportTool {
      * 转义 ICS 格式中的特殊字符
      */
     private fun escapeText(text: String): String {
-        return text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+        return text
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .replace("\\", "\\\\")
+            .replace(";", "\\;")
+            .replace(",", "\\,")
+            .replace("\n", "\\n")
     }
 }

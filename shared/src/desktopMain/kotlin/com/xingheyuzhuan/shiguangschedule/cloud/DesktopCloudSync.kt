@@ -21,12 +21,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,6 +54,9 @@ internal class DesktopCloudSync(
     private val crypto = koin.get<SecureCrypto>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val awake = MutableStateFlow(true)
+    private val applyingRemote = MutableStateFlow(false)
+    @Volatile
+    private var suppressLocalSyncUntilMs: Long = 0L
     private val lock = Mutex()
     val agendaPreferences = DesktopAgendaPreferences()
     val todoWidget = com.xingheyuzhuan.shiguangschedule.windows.WidgetOptions
@@ -143,10 +151,25 @@ internal class DesktopCloudSync(
                 watchCloudRealtime(account, api, user, ::requestSync)
             }
         }
-        scope.launch { course.changes().collect { requestSync() } }
-        scope.launch { todos.snapshot.collect { requestSync() } }
-        scope.launch { style.styleFlow.collect { requestSync() } }
-        scope.launch { koin.get<AppSettingsRepository>().getAppSettings().collect { requestSync() } }
+        scope.launch {
+            @OptIn(kotlinx.coroutines.FlowPreview::class)
+            merge(
+                course.changes().drop(1),
+                todos.snapshot.drop(1),
+                style.styleFlow.drop(1),
+                koin.get<AppSettingsRepository>().getAppSettings().drop(1)
+            )
+                .filter { !applyingRemote.value && System.currentTimeMillis() >= suppressLocalSyncUntilMs }
+                .debounce(750L)
+                .collect {
+                    requestSync()
+                }
+        }
+    }
+
+    fun close() {
+        scope.cancel()
+        todos.close()
     }
 
     fun requestSync() {
@@ -180,9 +203,13 @@ internal class DesktopCloudSync(
         val uid = auth.session.value?.user?.id ?: return@withLock false
         report.sync {
             viewsRefreshed = false
-            val conflicts = engine.sync(auth.transport(uid))
-            if (!viewsRefreshed) refreshViews()
-            conflicts
+            applyingRemote.value = true
+            try {
+                engine.sync(auth.transport(uid))
+            } finally {
+                if (viewsRefreshed) suppressLocalSyncUntilMs = System.currentTimeMillis() + 400L
+                applyingRemote.value = false
+            }
         }
     }
 

@@ -276,7 +276,7 @@ class WidgetDataSynchronizer(
      * 根据设定的每周起始日（如周一或周日），向前推算并对齐给定日期所在周的起始日。
      */
     private fun getStartDayOfWeek(date: LocalDate, firstDayOfWeekInt: Int): LocalDate {
-        val targetFirstDay = DayOfWeek(firstDayOfWeekInt)
+        val targetFirstDay = if (firstDayOfWeekInt in 1..7) DayOfWeek(firstDayOfWeekInt) else DayOfWeek.MONDAY
         var current = date
         while (current.dayOfWeek != targetFirstDay) {
             current = current.minus(1, DateTimeUnit.DAY)

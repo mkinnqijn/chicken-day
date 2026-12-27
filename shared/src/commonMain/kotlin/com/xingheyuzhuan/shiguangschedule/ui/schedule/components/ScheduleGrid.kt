@@ -60,11 +60,13 @@ fun ScheduleGrid(
         val weekDays = stringArrayResource(Res.array.week_days_short_names).toList()
         val visibleDays = remember(
             viewState.mergedCourses,
-            viewState.showWeekends
+            viewState.showWeekends,
+            viewState.firstDayOfWeek
         ) {
             resolveVisibleWeekDays(
                 showWeekends = viewState.showWeekends,
-                displayedCourseDays = viewState.mergedCourses.mapTo(mutableSetOf()) { it.day }
+                displayedCourseDays = viewState.mergedCourses.mapTo(mutableSetOf()) { it.day },
+                firstDayOfWeek = viewState.firstDayOfWeek
             )
         }
         val displayDays = visibleDays.map { day -> weekDays[day - 1] }
@@ -375,7 +377,17 @@ fun ScheduleGrid(
                                                 }
                                                 if (finalStart != currentItem.startSection || finalEnd != currentItem.endSection) {
                                                     currentActions.onCourseTimeAdjusted(currentItem.parentBlock, finalStart, finalEnd)
+                                                } else {
+                                                    state.isTopHandleDragging = false
+                                                    state.isBottomHandleDragging = false
+                                                    state.topHandleDragOffsetY = 0f
+                                                    state.bottomHandleDragOffsetY = 0f
                                                 }
+                                            } else {
+                                                state.isTopHandleDragging = false
+                                                state.isBottomHandleDragging = false
+                                                state.topHandleDragOffsetY = 0f
+                                                state.bottomHandleDragOffsetY = 0f
                                             }
                                         }
                                     )

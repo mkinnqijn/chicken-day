@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 trap {
     [Console]::Error.WriteLine($_.Exception.GetBaseException().Message)
@@ -55,9 +55,13 @@ foreach ($scheduled in $notifier.GetScheduledToastNotifications()) {
 foreach ($row in $wanted.Values) {
     $when = [DateTimeOffset]::FromUnixTimeSeconds([long]$row.time)
     if ($when -le [DateTimeOffset]::Now) { continue }
-    $xml = [Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime]::new()
-    $xml.LoadXml($row.xml)
-    $toast = [Windows.UI.Notifications.ScheduledToastNotification,Windows.UI.Notifications,ContentType=WindowsRuntime]::new($xml, $when)
-    $toast.Id = $row.id
-    $notifier.AddToSchedule($toast)
+    try {
+        $xml = [Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime]::new()
+        $xml.LoadXml($row.xml)
+        $toast = [Windows.UI.Notifications.ScheduledToastNotification,Windows.UI.Notifications,ContentType=WindowsRuntime]::new($xml, $when)
+        $toast.Id = $row.id
+        $notifier.AddToSchedule($toast)
+    } catch {
+        [Console]::Error.WriteLine("Toast $($row.id) skipped: $($_.Exception.GetBaseException().Message)")
+    }
 }

@@ -75,7 +75,9 @@ float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
 float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
     float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
     if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
-        return sign(coord) * normalize(max(cornerCoord, 0.0));
+        float2 clamped = max(cornerCoord, 0.0);
+        float len = length(clamped);
+        return len > 1e-5 ? sign(coord) * (clamped / len) : float2(0.0);
     } else {
         float gradX = step(cornerCoord.y, cornerCoord.x);
         return sign(coord) * float2(gradX, 1.0 - gradX);
@@ -96,7 +98,7 @@ uniform float depthEffect;
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
     float2 centeredCoord = coord - halfSize;
-    float radius = radiusAt(coord, cornerRadii);
+    float radius = radiusAt(centeredCoord, cornerRadii);
     float sd = sdRoundedRect(centeredCoord, halfSize, radius);
 
     if (-sd >= refractionHeight) {
@@ -106,10 +108,11 @@ half4 main(float2 coord) {
 
     float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-    float2 grad = normalize(
-        gradSdRoundedRect(centeredCoord, halfSize, gradRadius)
-            + depthEffect * normalize(centeredCoord)
-    );
+    float centeredLen = length(centeredCoord);
+    float2 radial = centeredLen > 1e-5 ? (centeredCoord / centeredLen) : float2(0.0);
+    float2 combined = gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * radial;
+    float combinedLen = length(combined);
+    float2 grad = combinedLen > 1e-5 ? (combined / combinedLen) : float2(0.0);
     return content.eval(coord + d * grad);
 }
 """
@@ -131,7 +134,11 @@ float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
 }
 float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
     float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
-    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) return sign(coord) * normalize(max(cornerCoord, 0.0));
+    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
+        float2 clamped = max(cornerCoord, 0.0);
+        float len = length(clamped);
+        return len > 1e-5 ? sign(coord) * (clamped / len) : float2(0.0);
+    }
     float gradX = step(cornerCoord.y, cornerCoord.x);
     return sign(coord) * float2(gradX, 1.0 - gradX);
 }
@@ -143,7 +150,7 @@ uniform float falloff;
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
     float2 centeredCoord = coord - halfSize;
-    float radius = radiusAt(coord, cornerRadii);
+    float radius = radiusAt(centeredCoord, cornerRadii);
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
     float2 grad = gradSdRoundedRect(centeredCoord, halfSize, gradRadius);
     float intensity = pow(abs(dot(grad, float2(cos(angle), sin(angle)))), falloff);

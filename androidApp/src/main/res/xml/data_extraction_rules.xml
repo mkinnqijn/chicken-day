@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
-    <cloud-backup><exclude domain="sharedpref" path="course_mode_owner.xml" /></cloud-backup>
-    <device-transfer><exclude domain="sharedpref" path="course_mode_owner.xml" /></device-transfer>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="course_mode_owner.xml" />
+        <exclude domain="file" path="mmkv" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="course_mode_owner.xml" />
+        <exclude domain="file" path="mmkv" />
+    </device-transfer>
 </data-extraction-rules>

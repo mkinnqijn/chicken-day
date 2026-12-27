@@ -939,9 +939,13 @@ class TodoRepository(
     }
 
     suspend fun deleteAll() {
+        onBeforeClearAllData?.invoke()
         todoDao.getAllTodosSnapshot().forEach { deleteCalendarEventIfPresent(it) }
-        todoDao.deleteAllTodos()
-        todoDao.deleteAllRepeatRules()
+        todoDatabase.withTransaction {
+            todoDao.deleteAllTodos()
+            todoDao.deleteAllRepeatRules()
+            todoDao.deleteAllGroups()
+        }
     }
 
     private class RepeatCompletionResultBuilder {
@@ -1558,6 +1562,8 @@ class TodoRepository(
     private data class TodoEditableSignature(
         val title: String,
         val dueDate: LocalDate?,
+        val endDate: LocalDate?,
+        val groupId: Int?,
         val flag: Int,
         val notes: String,
         val location: String,
@@ -1575,6 +1581,8 @@ class TodoRepository(
         return TodoEditableSignature(
             title = title,
             dueDate = dueDate,
+            endDate = endDate,
+            groupId = groupId,
             flag = flag,
             notes = notes,
             location = location,
@@ -1589,7 +1597,10 @@ class TodoRepository(
         )
     }
 
-    private companion object {
+    companion object {
+        /** Invoked before wiping local todo rows so cloud sync can unlink and clear checkpoints safely. */
+        var onBeforeClearAllData: (suspend () -> Unit)? = null
+
         private const val RECENTLY_DELETED_RETENTION_DAYS = 30L
         private const val SQLITE_BIND_PARAMETER_CHUNK_SIZE = 900
     }

@@ -254,30 +254,83 @@ class CourseTableRepository(
 
         when (mode) {
             TweakMode.MERGE -> {
-                // 直接移动 A -> B
-                executeMoveInternal(sourceList, toWeek, toDay, fromWeek)
+                if (fromDay == toDay && fromWeek != toWeek) {
+                    // Moving a course to the same weekday on another week:
+                    // if it already exists on toWeek, just remove fromWeek; otherwise swap the week row in place.
+                    val targetIds = targetList.map { it.course.id }.toSet()
+                    val alreadyOnTarget = sourceList.filter { it.course.id in targetIds }.map { it.course.id }
+                    if (alreadyOnTarget.isNotEmpty()) {
+                        courseWeekDao.deleteCourseWeeksForCourseAndWeek(alreadyOnTarget, fromWeek)
+                    }
+                    val toMove = sourceList.filter { it.course.id !in targetIds }
+                    if (toMove.isNotEmpty()) {
+                        val ids = toMove.map { it.course.id }
+                        courseWeekDao.deleteCourseWeeksForCourseAndWeek(ids, fromWeek)
+                        courseWeekDao.insertAll(ids.map { CourseWeek(courseId = it, weekNumber = toWeek) })
+                    }
+                } else {
+                    executeMoveInternal(sourceList, toWeek, toDay, fromWeek)
+                }
             }
 
             TweakMode.OVERWRITE -> {
                 // 先删目标日期的周次，再移动 A -> B
-                if (targetList.isNotEmpty()) {
-                    val targetIds = targetList.map { it.course.id }
-                    courseWeekDao.deleteCourseWeeksForCourseAndWeek(targetIds, toWeek)
+                if (fromDay == toDay && fromWeek != toWeek) {
+                    val sourceIds = sourceList.map { it.course.id }.toSet()
+                    val targetOnlyIds = targetList.map { it.course.id }.filter { it !in sourceIds }
+                    if (targetOnlyIds.isNotEmpty()) {
+                        courseWeekDao.deleteCourseWeeksForCourseAndWeek(targetOnlyIds, toWeek)
+                    }
+                    val targetIds = targetList.map { it.course.id }.toSet()
+                    val toMoveIds = sourceList.map { it.course.id }.filter { it !in targetIds }
+                    if (toMoveIds.isNotEmpty()) {
+                        courseWeekDao.deleteCourseWeeksForCourseAndWeek(toMoveIds, fromWeek)
+                        courseWeekDao.insertAll(toMoveIds.map { CourseWeek(courseId = it, weekNumber = toWeek) })
+                    }
+                    val bothIds = sourceList.map { it.course.id }.filter { it in targetIds }
+                    if (bothIds.isNotEmpty()) {
+                        courseWeekDao.deleteCourseWeeksForCourseAndWeek(bothIds, fromWeek)
+                    }
+                } else {
+                    if (targetList.isNotEmpty()) {
+                        val targetIds = targetList.map { it.course.id }
+                        courseWeekDao.deleteCourseWeeksForCourseAndWeek(targetIds, toWeek)
+                    }
+                    executeMoveInternal(sourceList, toWeek, toDay, fromWeek)
                 }
-                executeMoveInternal(sourceList, toWeek, toDay, fromWeek)
             }
 
             TweakMode.EXCHANGE -> {
-                // 互换：先切断双方现有周次联系
-                if (sourceList.isNotEmpty()) {
-                    courseWeekDao.deleteCourseWeeksForCourseAndWeek(sourceList.map { it.course.id }, fromWeek)
+                if (fromDay == toDay && fromWeek != toWeek) {
+                    // Same-weekday swap: courses present on both weeks are a no-op;
+                    // courses unique to one week simply move their course_weeks entry without cloning Course rows.
+                    val sourceIds = sourceList.map { it.course.id }.toSet()
+                    val targetIds = targetList.map { it.course.id }.toSet()
+                    val moveFromTo = sourceList.map { it.course.id }.filter { it !in targetIds }
+                    val moveToFrom = targetList.map { it.course.id }.filter { it !in sourceIds }
+                    if (moveFromTo.isNotEmpty()) {
+                        courseWeekDao.deleteCourseWeeksForCourseAndWeek(moveFromTo, fromWeek)
+                    }
+                    if (moveToFrom.isNotEmpty()) {
+                        courseWeekDao.deleteCourseWeeksForCourseAndWeek(moveToFrom, toWeek)
+                    }
+                    val inserts = moveFromTo.map { CourseWeek(courseId = it, weekNumber = toWeek) } +
+                        moveToFrom.map { CourseWeek(courseId = it, weekNumber = fromWeek) }
+                    if (inserts.isNotEmpty()) {
+                        courseWeekDao.insertAll(inserts)
+                    }
+                } else {
+                    // 互换：先切断双方现有周次联系
+                    if (sourceList.isNotEmpty()) {
+                        courseWeekDao.deleteCourseWeeksForCourseAndWeek(sourceList.map { it.course.id }, fromWeek)
+                    }
+                    if (targetList.isNotEmpty()) {
+                        courseWeekDao.deleteCourseWeeksForCourseAndWeek(targetList.map { it.course.id }, toWeek)
+                    }
+                    // 执行交叉移动 (originalWeek = -1 表示不重复执行删除逻辑)
+                    executeMoveInternal(sourceList, toWeek, toDay, -1)
+                    executeMoveInternal(targetList, fromWeek, fromDay, -1)
                 }
-                if (targetList.isNotEmpty()) {
-                    courseWeekDao.deleteCourseWeeksForCourseAndWeek(targetList.map { it.course.id }, toWeek)
-                }
-                // 执行交叉移动 (originalWeek = -1 表示不重复执行删除逻辑)
-                executeMoveInternal(sourceList, toWeek, toDay, -1)
-                executeMoveInternal(targetList, fromWeek, fromDay, -1)
             }
         }
     }
@@ -337,17 +390,14 @@ class CourseTableRepository(
         tableId: String,
         weekDayPairs: List<Pair<Int, Int>>
     ) = database.withWriteTransaction<Unit> {
-        weekDayPairs.forEach { (week, day) ->
-            // 查找在该课表、该周、该天下的所有课程记录
-            val coursesToDelete = getCoursesForDay(tableId, week, day).first()
-
-            if (coursesToDelete.isNotEmpty()) {
-                val ids = coursesToDelete.map { it.course.id }
-
-                // 仅仅从 course_weeks 表中移除对应周次的关联，不触动 course 表
-                courseWeekDao.deleteCourseWeeksForCourseAndWeek(ids, week)
+        weekDayPairs
+            .groupBy({ it.first }, { it.second })
+            .forEach { (week, days) ->
+                val distinctDays = days.distinct()
+                if (distinctDays.isNotEmpty()) {
+                    courseWeekDao.deleteCourseWeeksByTableWeekDays(tableId, week, distinctDays)
+                }
             }
-        }
     }
 
     /**

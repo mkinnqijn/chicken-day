@@ -421,6 +421,8 @@ fun WeeklyScheduleScreen(
                                     }
                                 }
                             } else {
+                                gridState.resetAllStates()
+                                isGridHolding = false
                                 coroutineScope.launch { snackbarHostState.showSnackbar(snackbarMsg) }
                             }
                         }
@@ -448,6 +450,8 @@ fun WeeklyScheduleScreen(
                                     }
                                 }
                             } else {
+                                gridState.resetAllStates()
+                                isGridHolding = false
                                 coroutineScope.launch { snackbarHostState.showSnackbar(snackbarMsg) }
                             }
                         }

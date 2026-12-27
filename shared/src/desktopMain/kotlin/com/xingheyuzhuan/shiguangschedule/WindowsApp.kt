@@ -94,6 +94,7 @@ fun runWindows(args: Array<String>) {
         val cloud = if (recovery.recoverCourses { koin.recoverCourseImports() }) {
             DesktopCloudSync(DesktopTodoStore(koin.get<AppStorage>().getDatabasePath("todo_database")), recovery)
         } else null
+        try {
         if (recovery.available) koin.get<WidgetDataSynchronizer>().startSync()
         val commands = Channel<String>(Channel.UNLIMITED)
         instance.listen { commands.trySend(it) }
@@ -222,19 +223,42 @@ fun runWindows(args: Array<String>) {
                 if (command !in setOf("open","--tray")) currentDispatch(command)
                 for (cmd in commands) currentDispatch(cmd)
             }
-            LaunchedEffect(Unit) {
+            val currentAccentFallback by rememberUpdatedState(appSettings.customLightPrimary)
+            LaunchedEffect(visible, widget) {
                 while(true) {
                     today=LocalDate.now()
-                    withContext(Dispatchers.IO) { systemDark=NativeWindow.systemDark(); systemAccent=NativeWindow.accent(appSettings.customLightPrimary) }
+                    if (visible || widget) {
+                        val fallback = currentAccentFallback
+                        withContext(Dispatchers.IO) {
+                            systemDark=NativeWindow.systemDark()
+                            systemAccent=NativeWindow.accent(fallback)
+                        }
+                    }
                     delay(15000)
                 }
             }
             val snap by cloud.todos.snapshot.collectAsState()
+            LaunchedEffect(pendingCompletion, snap) {
+                val id = pendingCompletion ?: return@LaunchedEffect
+                if (snap.loaded && snap.visibleTodos().none { it.id == id }) {
+                    pendingCompletion = null
+                }
+            }
+            LaunchedEffect(taskId, snap) {
+                val id = taskId ?: return@LaunchedEffect
+                if (snap.loaded && snap.visibleTodos().none { it.id == id }) {
+                    taskId = null
+                }
+            }
             val courses by key(today) {
                 val date = today
                 remember(date) {
                     flow<List<WidgetCourse>?> {
-                        cloud.todos.prepareCalendar(kotlinx.datetime.LocalDate.parse(date.toString()))
+                        cloud.exclusive {
+                            if (cloud.todos.prepareCalendar(kotlinx.datetime.LocalDate.parse(date.toString()))) {
+                                cloud.afterTodoEdit()
+                            }
+                        }
                         koin.get<WidgetDataSynchronizer>().syncNow()
                         emitAll(koin.get<WidgetRepository>().getWidgetCoursesByDateRange(
                             date.minusDays(1).toString(), date.plusDays(32).toString()))
@@ -261,6 +285,14 @@ fun runWindows(args: Array<String>) {
                     } while(result.isFailure)
                 }
             }
+            val lastFocusSyncMs = remember { java.util.concurrent.atomic.AtomicLong(0L) }
+            val requestFocusSync: () -> Unit = {
+                val now = System.currentTimeMillis()
+                val prev = lastFocusSyncMs.get()
+                if (now - prev >= 5_000L && lastFocusSyncMs.compareAndSet(prev, now)) {
+                    cloud.requestSync()
+                }
+            }
             val state= rememberWindowState(width=1120.dp,height=740.dp)
             Window(onCloseRequest={ if(trayAvailable && WindowsPrefs.getBoolean("close.tray",true)) { mainWindow?.let { NativeWindow.save(it,"main") }; visible=false } else quit() },
                 state=state,title="鸡的一日",icon=BitmapPainter(logo),visible=visible,onPreviewKeyEvent={ event ->
@@ -275,7 +307,7 @@ fun runWindows(args: Array<String>) {
                     mainWindow=frame
                     frame.minimumSize=Dimension(620,450)
                     NativeWindow.restore(frame,"main")
-                    val cleanup = trackWindow(frame, "main", cloud::requestSync) { picked -> file = picked }
+                    val cleanup = trackWindow(frame, "main", requestFocusSync) { picked -> file = picked }
                     onDispose { cleanup() }
                 }
                 LaunchedEffect(bring) { if(visible) { frame.extendedState=frame.extendedState and Frame.ICONIFIED.inv(); frame.toFront();frame.requestFocus() } }
@@ -345,12 +377,13 @@ fun runWindows(args: Array<String>) {
             if(widget) Window(onCloseRequest={showWidget(false)},title="今日安排 · 鸡的一日",icon=BitmapPainter(logo),
                 state=rememberWindowState(width=360.dp,height=450.dp),alwaysOnTop=WindowsPrefs.getBoolean("widget.top",false)) {
                 DisposableEffect(window) { window.minimumSize=Dimension(260,200); NativeWindow.restore(window,"widget")
-                    val cleanup=trackWindow(window, "widget", cloud::requestSync) { file=it;show() };onDispose { cleanup() } }
+                    val cleanup=trackWindow(window, "widget", requestFocusSync) { file=it;show() };onDispose { cleanup() } }
                 ShiguangScheduleTheme(scheme,dark) {
                     Surface { WidgetView(cloud,today,{ openRow(it) },{ add(today) }) }
                 }
             }
         }
+        } finally { cloud?.close() }
     } finally { instance.close() }
 }
 

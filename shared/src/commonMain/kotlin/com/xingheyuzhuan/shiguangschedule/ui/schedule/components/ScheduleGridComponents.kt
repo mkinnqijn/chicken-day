@@ -29,6 +29,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -402,6 +403,9 @@ fun BoxScope.CourseEditHandles(
     onDragEnd: () -> Unit
 ) {
     val handleBoxSize = 32.dp
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDragging by rememberUpdatedState(onDragging)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
 
     Box(
         modifier = Modifier
@@ -410,11 +414,12 @@ fun BoxScope.CourseEditHandles(
             .size(handleBoxSize)
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { onDragStart(true) },
-                    onDragEnd = { onDragEnd() },
+                    onDragStart = { currentOnDragStart(true) },
+                    onDragEnd = { currentOnDragEnd() },
+                    onDragCancel = { currentOnDragEnd() },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        onDragging(dragAmount.y)
+                        currentOnDragging(dragAmount.y)
                     }
                 )
             },
@@ -430,11 +435,12 @@ fun BoxScope.CourseEditHandles(
             .size(handleBoxSize)
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { onDragStart(false) },
-                    onDragEnd = { onDragEnd() },
+                    onDragStart = { currentOnDragStart(false) },
+                    onDragEnd = { currentOnDragEnd() },
+                    onDragCancel = { currentOnDragEnd() },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        onDragging(dragAmount.y)
+                        currentOnDragging(dragAmount.y)
                     }
                 )
             },

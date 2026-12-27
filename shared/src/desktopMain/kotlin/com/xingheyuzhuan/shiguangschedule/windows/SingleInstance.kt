@@ -19,9 +19,13 @@ internal class SingleInstance private constructor(private val channel: FileChann
                 while (true) {
                     Files.newDirectoryStream(inbox, "*.cmd").use { files ->
                         files.sorted().forEach { file ->
-                            val command = file.readText()
-                            Files.delete(file)
-                            EventQueue.invokeLater { accept(command) }
+                            try {
+                                val command = file.readText()
+                                Files.deleteIfExists(file)
+                                EventQueue.invokeLater { accept(command) }
+                            } catch (_: java.io.IOException) {
+                                // Ignore transient locks or files deleted concurrently.
+                            }
                         }
                     }
                     val key = events.take()
@@ -36,14 +40,21 @@ internal class SingleInstance private constructor(private val channel: FileChann
 
     override fun close() {
         events.close()
-        watcher?.join()
         channel.close()
+        watcher?.join()
     }
     companion object {
         fun acquire(command: String): SingleInstance? {
             val inbox = Files.createDirectories(dataRoot.resolve("activation"))
             val channel = FileChannel.open(dataRoot.resolve("instance.lock"),StandardOpenOption.CREATE,StandardOpenOption.WRITE)
-            if (channel.tryLock() != null) return SingleInstance(channel,inbox)
+            if (channel.tryLock() != null) {
+                runCatching {
+                    Files.newDirectoryStream(inbox, "*.cmd").use { files ->
+                        files.forEach { runCatching { Files.deleteIfExists(it) } }
+                    }
+                }
+                return SingleInstance(channel,inbox)
+            }
             channel.close()
             atomicWrite(inbox.resolve(UUID.randomUUID().toString()+".cmd")) { Files.writeString(it,command) }
             return null

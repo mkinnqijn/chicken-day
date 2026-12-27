@@ -17,9 +17,13 @@ private val notificationProfile: String by lazy {
     Base64.getUrlEncoder().withoutPadding().encodeToString(digest).take(6)
 }
 
+private val illegalXmlControlChars = Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]")
+
 internal data class Reminder(val target: String, val title: String, val detail: String, val time: Instant,
     val persistent: Boolean = false, val strong: Boolean = false) {
-    private fun xml(value: String) = value.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;")
+    private fun xml(value: String) = value
+        .replace(illegalXmlControlChars, "")
+        .replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;")
     fun payload(): JsonObject {
         val uri = "chickenday://"
         val open = uri + "open/" + target
@@ -70,7 +74,8 @@ internal object Reminders {
         }
         return rows.sortedBy { it.time }.take(256)
     }
-    fun apply(rows: List<Reminder>) {
+    private val applyLock = Any()
+    fun apply(rows: List<Reminder>) = synchronized(applyLock) {
         val batch = buildJsonObject {
             put("profile", notificationProfile)
             put("rows", JsonArray(rows.map(Reminder::payload)))

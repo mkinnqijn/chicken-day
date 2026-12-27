@@ -9,6 +9,7 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.CancellationException
 import okio.FileSystem
 import okio.Path
 import okio.SYSTEM
@@ -23,6 +24,7 @@ class WebDavClient(
 
     private val client by lazy {
         HttpClient {
+            followRedirects = false
             install(Auth) {
                 basic {
                     credentials {
@@ -38,13 +40,20 @@ class WebDavClient(
         }
     }
 
-    private val normalizedBaseUrl: String
-        get() = if (config.baseUrl.endsWith("/")) config.baseUrl else "${config.baseUrl}/"
+    private fun buildEncodedUrl(relativePath: String, trailingSlash: Boolean = false): String {
+        val builder = URLBuilder(config.baseUrl.trimEnd('/') + "/")
+        val baseSegments = builder.pathSegments.filter { it.isNotEmpty() }
+        val extraSegments = relativePath.split('/').filter { it.isNotEmpty() }
+        val combined = baseSegments + extraSegments
+        builder.pathSegments = if (trailingSlash && combined.isNotEmpty()) combined + "" else combined
+        return builder.buildString()
+    }
 
     private fun buildFullUrl(relativePath: String): String {
-        val root = config.getCleanRootPath()
+        val root = config.getCleanRootPath().trim('/')
         val relative = relativePath.trim('/')
-        return "$normalizedBaseUrl$root$relative"
+        val combined = listOf(root, relative).filter { it.isNotEmpty() }.joinToString("/")
+        return buildEncodedUrl(combined, trailingSlash = false)
     }
 
     suspend fun ensureRootDirectoryExists(): Boolean {
@@ -61,7 +70,7 @@ class WebDavClient(
         try {
             for (segment in pathSegments) {
                 currentPath = if (currentPath.isEmpty()) segment else "$currentPath/$segment"
-                val fullUrl = "$normalizedBaseUrl$currentPath/"
+                val fullUrl = buildEncodedUrl(currentPath, trailingSlash = true)
 
                 val response = client.request(fullUrl) {
                     method = HttpMethod("MKCOL")
@@ -73,6 +82,8 @@ class WebDavClient(
                 if (!isSuccess) return false
             }
             return true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return false
         }
@@ -102,6 +113,8 @@ class WebDavClient(
                 setBody(bytes)
             }
             response.status.isSuccess()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             false
         }
@@ -129,6 +142,8 @@ class WebDavClient(
             } else {
                 false
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             false
         }

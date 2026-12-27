@@ -67,6 +67,7 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
 
             val rulesById = rules.associateBy { requireNotNull(it["id"] as? String) }
             val (mappedTasks, newRuleIds, newSeriesIds) = matches
+            val sourceSeries = rules.mapNotNull { it["seriesId"] as? String }.toSet()
             val localRuleIds = database.query("SELECT id,seriesId FROM repeat_rules")
             val usedSeries = localRuleIds.mapNotNullTo(mutableSetOf()) { it["seriesId"] as? String }
             database.query("SELECT DISTINCT seriesId FROM todo_items WHERE seriesId IS NOT NULL")
@@ -96,7 +97,7 @@ internal class IosAgendaBackup(private val store: IosTodoStore) {
                     id to series
                 }
                 val series = attachedRule?.second ?: (row["seriesId"] as? String)
-                    ?.takeIf { row["occurrenceDate"] is String }
+                    ?.takeIf { it in sourceSeries && row["occurrenceDate"] is String }
                     ?.let { oldSeries -> newSeriesIds.getOrPut(oldSeries) { importId(oldSeries, usedSeries) } }
                 val newId = database.insert("todo_items", row - "id" + mapOf(
                     "isCompleted" to (row["isCompleted"] ?: 0L), "isPinned" to (row["isPinned"] ?: 0L),

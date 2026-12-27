@@ -1,10 +1,12 @@
 package com.xingheyuzhuan.shiguangschedule.cloud
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 
 interface CloudSessionVault {
@@ -62,19 +64,22 @@ class CloudAccount(private val api: SupabaseApi, private val vault: CloudSession
         if (current.accessToken != rejectedToken && current.expiresAt > Clock.System.now().epochSeconds + 60) {
             return@withLock current.accessToken
         }
-        val renewed = try {
-            api.refresh(current.refreshToken)
-        } catch (error: CloudHttpError) {
-            if (error.status == 401 || error.errorCode in setOf("refresh_token_not_found", "refresh_token_already_used",
-                    "session_not_found", "session_expired")) {
-                vault.write(null)
-                mutableSession.value = null
+        val renewed = withContext(NonCancellable) {
+            val refreshed = try {
+                api.refresh(current.refreshToken)
+            } catch (error: CloudHttpError) {
+                if (error.status == 401 || error.errorCode in setOf("refresh_token_not_found", "refresh_token_already_used",
+                        "session_not_found", "session_expired")) {
+                    vault.write(null)
+                    mutableSession.value = null
+                }
+                throw error
             }
-            throw error
+            check(refreshed.user.id == userId)
+            vault.write(refreshed)
+            mutableSession.value = refreshed
+            refreshed
         }
-        check(renewed.user.id == userId)
-        vault.write(renewed)
-        mutableSession.value = renewed
         renewed.accessToken
     }
 

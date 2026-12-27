@@ -4,6 +4,7 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ULongVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.convert
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
@@ -13,6 +14,7 @@ import okio.Buffer
 import platform.zlib.Z_DEFAULT_COMPRESSION
 import platform.zlib.Z_OK
 import platform.zlib.compress2
+import platform.zlib.crc32 as zlibCrc32
 
 /**
  * iOS Zip writer used by local backup export.
@@ -100,21 +102,14 @@ private const val STORE_METHOD = 0
 private const val DEFLATE_METHOD = 8
 private const val DEFAULT_DOS_TIME = 0
 private const val DEFAULT_DOS_DATE = 0x0021
-private const val CRC32_POLYNOMIAL = 0xedb88320u
 
+@OptIn(ExperimentalForeignApi::class)
 private fun crc32(bytes: ByteArray): UInt {
-    var crc = 0xffffffffu
-    bytes.forEach { byte ->
-        crc = crc xor byte.toUByte().toUInt()
-        repeat(8) {
-            crc = if ((crc and 1u) != 0u) {
-                (crc shr 1) xor CRC32_POLYNOMIAL
-            } else {
-                crc shr 1
-            }
-        }
+    val initial = zlibCrc32(0uL, null, 0u)
+    if (bytes.isEmpty()) return initial.toUInt()
+    return bytes.usePinned { pinned ->
+        zlibCrc32(initial, pinned.addressOf(0).reinterpret(), bytes.size.convert()).toUInt()
     }
-    return crc xor 0xffffffffu
 }
 
 @OptIn(ExperimentalForeignApi::class)

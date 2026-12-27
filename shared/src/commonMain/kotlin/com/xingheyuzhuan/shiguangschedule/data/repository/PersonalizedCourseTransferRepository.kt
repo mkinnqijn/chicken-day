@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.data.repository
 
+import com.xingheyuzhuan.shiguangschedule.cloud.MAX_WALLPAPER_BYTES
 import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.di.AppStorage
 import com.xingheyuzhuan.shiguangschedule.data.model.AppThemeMode
@@ -39,7 +40,11 @@ class PersonalizedCourseTransferRepository(
             val appearance = CourseAppearance.fromSettings(appSettingsRepository.getAppSettingsOnce())
             val style = styleSettingsRepository.getStyleProto()
             val wallpaper = style.background_image_path.orEmpty().takeIf(String::isNotBlank)?.let { path ->
-                files.read(path.toPath()) { readByteArray() }.also(::requireWallpaper).toByteString().base64()
+                val wallpaperPath = path.toPath()
+                if (!files.exists(wallpaperPath)) return@let null
+                runCatching {
+                    files.read(wallpaperPath) { readByteArray() }.also(::requireWallpaper).toByteString().base64()
+                }.getOrNull()
             }
             PersonalizedCourseFile.encode(
                 table,
@@ -63,6 +68,8 @@ class PersonalizedCourseTransferRepository(
             require(AppThemeMode.fromString(bundle.appearance.themeMode) != null)
             val style = ScheduleGridStyleProto.ADAPTER.decode(requireNotNull(bundle.style.decodeBase64()))
             val wallpaper = bundle.wallpaper?.let { encoded ->
+                val maxBase64Length = ((MAX_WALLPAPER_BYTES + 2) / 3) * 4 + 4
+                require(encoded.length <= maxBase64Length) { "Wallpaper exceeds size limit" }
                 requireNotNull(encoded.decodeBase64()).toByteArray().also(::requireWallpaper)
             }
             val newWallpaper = wallpaper?.let { appStorage.filesDir / "wallpaper_${Uuid.random()}.jpg" }
@@ -90,7 +97,7 @@ class PersonalizedCourseTransferRepository(
     }
 
     private fun requireWallpaper(bytes: ByteArray) {
-        require(bytes.size >= 4 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() &&
+        require(bytes.size in 4..MAX_WALLPAPER_BYTES && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() &&
             bytes[bytes.lastIndex - 1] == 0xff.toByte() && bytes.last() == 0xd9.toByte())
     }
 }

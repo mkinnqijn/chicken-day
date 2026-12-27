@@ -149,11 +149,20 @@ class AppSettingsRepository(
             prefs[AppSettingsModel.KEY_CURRENT_COURSE_TABLE_ID] = newSettings.currentCourseTableId
             prefs[AppSettingsModel.KEY_REMINDER_ENABLED] = newSettings.reminderEnabled
             prefs[AppSettingsModel.KEY_REMIND_BEFORE_MINUTES] = newSettings.remindBeforeMinutes
-            setWhenConfigured(AppSettingsModel.KEY_SKIPPED_DATES, newSettings.skippedDates, defaults.skippedDates)
-            setWhenConfigured(AppSettingsModel.KEY_OFFICIAL_SKIPPED_DATES, newSettings.officialSkippedDates, defaults.officialSkippedDates)
-            setWhenConfigured(AppSettingsModel.KEY_MANUAL_SKIPPED_DATES, newSettings.manualSkippedDates, defaults.manualSkippedDates)
-            setWhenConfigured(AppSettingsModel.KEY_EXCLUDED_OFFICIAL_SKIPPED_DATES,
-                newSettings.excludedOfficialSkippedDates, defaults.excludedOfficialSkippedDates)
+            val anySkippedConfigured = prefs[AppSettingsModel.KEY_SKIPPED_DATES] != null ||
+                prefs[AppSettingsModel.KEY_OFFICIAL_SKIPPED_DATES] != null ||
+                prefs[AppSettingsModel.KEY_MANUAL_SKIPPED_DATES] != null ||
+                prefs[AppSettingsModel.KEY_EXCLUDED_OFFICIAL_SKIPPED_DATES] != null ||
+                newSettings.skippedDates.isNotEmpty() ||
+                newSettings.officialSkippedDates.isNotEmpty() ||
+                newSettings.manualSkippedDates.isNotEmpty() ||
+                newSettings.excludedOfficialSkippedDates.isNotEmpty()
+            if (anySkippedConfigured) {
+                prefs[AppSettingsModel.KEY_SKIPPED_DATES] = newSettings.skippedDates
+                prefs[AppSettingsModel.KEY_OFFICIAL_SKIPPED_DATES] = newSettings.officialSkippedDates
+                prefs[AppSettingsModel.KEY_MANUAL_SKIPPED_DATES] = newSettings.manualSkippedDates
+                prefs[AppSettingsModel.KEY_EXCLUDED_OFFICIAL_SKIPPED_DATES] = newSettings.excludedOfficialSkippedDates
+            }
             prefs[AppSettingsModel.KEY_AUTO_MODE_ENABLED] = newSettings.autoModeEnabled
             prefs[AppSettingsModel.KEY_AUTO_CONTROL_MODE] = newSettings.autoControlMode.value
             prefs[AppSettingsModel.KEY_COMPAT_WEARABLE_SYNC] = newSettings.compatWearableSync
@@ -277,7 +286,7 @@ class AppSettingsRepository(
      */
     private fun calculateSemesterStartDate(week: Int, firstDayOfWeekInt: Int): String {
         val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-        val firstDayOfWeek = DayOfWeek(firstDayOfWeekInt)
+        val firstDayOfWeek = if (firstDayOfWeekInt in 1..7) DayOfWeek(firstDayOfWeekInt) else DayOfWeek.MONDAY
         val startOfThisWeek = getPreviousOrSameDayOfWeek(today, firstDayOfWeek)
         val daysToSubtract = (week - 1) * 7
         val semesterStartDate = LocalDate.fromEpochDays(startOfThisWeek.toEpochDays() - daysToSubtract)

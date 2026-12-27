@@ -47,6 +47,30 @@ Root: HKCU; Subkey: "Software\Classes\ChickenDay.Backup"; ValueType: string; Val
 Root: HKCU; Subkey: "Software\Classes\ChickenDay.Backup\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\ChickenDay.exe,0"
 Root: HKCU; Subkey: "Software\Classes\ChickenDay.Backup\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\ChickenDay.exe"" ""%1"""
 [Code]
+procedure RequestRunningAppQuit();
+var
+  ExePath: string;
+  ResultCode: Integer;
+begin
+  ExePath := ExpandConstant('{app}\ChickenDay.exe');
+  if FileExists(ExePath) then begin
+    if Exec(ExePath, 'quit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      Sleep(300);
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  RequestRunningAppQuit();
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  RequestRunningAppQuit();
+  Result := True;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Command: string;

@@ -5,7 +5,7 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.ImageBitmap
@@ -66,96 +66,76 @@ fun Modifier.glassDecorations(
 ): Modifier {
     val rimLightImage = ImageBitmap.imageResource(R.drawable.glass_top_rim_light)
     val highlight = VerticalHighLight
-    return this.drawWithContent {
-        drawContent()
+    return this.drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
-        val drawDecorations: DrawScope.() -> Unit = {
-            drawKyantHighlight(
-                shape = shape,
-                width = highlight.width,
-                blurRadius = highlight.blurRadius,
-                alpha = highlight.alpha,
-                style = highlight.style
-            )
-            drawGlassRim(
-                image = rimLightImage,
-                height = style.rimHeight,
-                alpha = style.rimAlpha,
-                blendMode = style.rimBlendMode
-            )
+        val clipPath = when (outline) {
+            is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+            is Outline.Generic -> outline.path
+            is Outline.Rectangle -> null
         }
-        when (outline) {
-            is Outline.Rounded -> clipPath(
-                Path().apply { addRoundRect(outline.roundRect) },
-                block = drawDecorations
-            )
-
-            is Outline.Generic -> clipPath(outline.path, block = drawDecorations)
-            is Outline.Rectangle -> clipRect(
-                outline.rect.left,
-                outline.rect.top,
-                outline.rect.right,
-                outline.rect.bottom,
-                block = drawDecorations
-            )
-        }
-    }
-}
-
-private fun DrawScope.drawKyantHighlight(
-    shape: Shape,
-    width: Dp,
-    blurRadius: Dp,
-    alpha: Float,
-    style: HighlightStyle
-) {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val paint = Paint().apply {
-        this.style = PaintingStyle.Stroke
-        color = style.color
-        strokeWidth = ceil(
-            width.toPx().fastCoerceAtMost(size.minDimension / 2f)
-        ) * 2f
-        this.alpha = alpha.coerceIn(0f, 1f)
-        blendMode = style.blendMode
-        if (blurRadius.value > 0f) {
-            nativePaint.maskFilter = BlurMaskFilter(
-                blurRadius.toPx(),
-                BlurMaskFilter.Blur.NORMAL
-            )
-        }
-    }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && style is HighlightStyle.Default) {
-        val maxRadius = size.minDimension / 2f
-        val radii = shape.cornerRadii(this, maxRadius)
-        val shader = RuntimeShader(DEFAULT_HIGHLIGHT_SHADER).apply {
-            setFloatUniform("size", size.width, size.height)
-            setFloatUniform("cornerRadii", radii)
-            setColorUniform("color", style.color.copy(alpha = 1f).toArgb())
-            setFloatUniform("angle", style.angle * (PI / 180f).toFloat())
-            setFloatUniform("falloff", style.falloff)
-        }
-        paint.nativePaint.shader = shader
-    }
-    drawIntoCanvas { canvas ->
-        when (outline) {
-            is Outline.Rounded -> {
-                val path = Path().apply { addRoundRect(outline.roundRect) }
-                canvas.drawPath(path, paint)
+        val highlightStyle = highlight.style
+        val highlightPaint = Paint().apply {
+            this.style = PaintingStyle.Stroke
+            color = highlightStyle.color
+            strokeWidth = ceil(
+                highlight.width.toPx().fastCoerceAtMost(size.minDimension / 2f)
+            ) * 2f
+            this.alpha = highlight.alpha.coerceIn(0f, 1f)
+            blendMode = highlightStyle.blendMode
+            if (highlight.blurRadius.value > 0f) {
+                nativePaint.maskFilter = BlurMaskFilter(
+                    highlight.blurRadius.toPx(),
+                    BlurMaskFilter.Blur.NORMAL
+                )
             }
-
-            is Outline.Generic -> canvas.drawPath(outline.path, paint)
-            is Outline.Rectangle -> canvas.drawRect(outline.rect, paint)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && highlightStyle is HighlightStyle.Default) {
+            val maxRadius = size.minDimension / 2f
+            val radii = outline.cornerRadii(maxRadius)
+            val shader = RuntimeShader(DEFAULT_HIGHLIGHT_SHADER).apply {
+                setFloatUniform("size", size.width, size.height)
+                setFloatUniform("cornerRadii", radii)
+                setColorUniform("color", highlightStyle.color.copy(alpha = 1f).toArgb())
+                setFloatUniform("angle", highlightStyle.angle * (PI / 180f).toFloat())
+                setFloatUniform("falloff", highlightStyle.falloff)
+            }
+            highlightPaint.nativePaint.shader = shader
+        }
+        onDrawWithContent {
+            drawContent()
+            val drawDecorations: DrawScope.() -> Unit = {
+                drawIntoCanvas { canvas ->
+                    when {
+                        clipPath != null -> canvas.drawPath(clipPath, highlightPaint)
+                        outline is Outline.Rectangle -> canvas.drawRect(outline.rect, highlightPaint)
+                    }
+                }
+                drawGlassRim(
+                    image = rimLightImage,
+                    height = style.rimHeight,
+                    alpha = style.rimAlpha,
+                    blendMode = style.rimBlendMode
+                )
+            }
+            when {
+                clipPath != null -> clipPath(clipPath, block = drawDecorations)
+                outline is Outline.Rectangle -> clipRect(
+                    outline.rect.left,
+                    outline.rect.top,
+                    outline.rect.right,
+                    outline.rect.bottom,
+                    block = drawDecorations
+                )
+            }
         }
     }
 }
 
-private fun Shape.cornerRadii(scope: DrawScope, maxRadius: Float): FloatArray {
-    val outline = createOutline(scope.size, scope.layoutDirection, scope)
-    if (outline !is Outline.Rounded) {
+private fun Outline.cornerRadii(maxRadius: Float): FloatArray {
+    if (this !is Outline.Rounded) {
         return FloatArray(4) { maxRadius }
     }
-    val r = outline.roundRect
+    val r = roundRect
     return floatArrayOf(
         r.topLeftCornerRadius.x.coerceAtMost(maxRadius),
         r.topRightCornerRadius.x.coerceAtMost(maxRadius),

@@ -87,6 +87,9 @@ class ShareExtractService : Service() {
 
     override fun onDestroy() {
         serviceScope.cancel()
+        if (!RecognitionEvents.isMainUiOpen()) {
+            ShareExtractNotifications.cancel(this)
+        }
         super.onDestroy()
     }
 

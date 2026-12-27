@@ -30,6 +30,9 @@ class ToggleWidgetTodoCompletionAction : ActionCallback {
         if (!shouldComplete && todo.isCompleted &&
             todo.completedDateTime?.isAfter(now.minusMinutes(WIDGET_COMPLETION_UNDO_MINUTES)) != true
         ) {
+            updateAppWidgetState(context, glanceId) { prefs ->
+                prefs[WidgetRefreshKey] = (prefs[WidgetRefreshKey] ?: 0L) + 1L
+            }
             TodayTodoWidget.update(context, glanceId)
             return
         }

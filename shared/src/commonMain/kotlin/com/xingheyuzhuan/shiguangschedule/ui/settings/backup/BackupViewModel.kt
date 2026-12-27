@@ -190,6 +190,8 @@ class BackupViewModel(
                             FileSystem.SYSTEM.delete(local, mustExist = false)
                         }
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     false
                 }
@@ -235,6 +237,8 @@ class BackupViewModel(
                     val payloadMap = meta.modules.associate { it.key to download(meta.remoteModuleName(it.key)) }
                     val packageObj = AppBackupPackage(meta, payloadMap)
                     backupRepository.restoreFullSoftwareBackup(packageObj)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Result.failure(e)
                 }
@@ -289,6 +293,8 @@ class BackupViewModel(
 
             _uiState.update { it.copy(isBusy = false, testResult = TestResult.Success) }
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             e.printStackTrace()
             val exportFailMsg = getString(Res.string.backup_err_local_export_failed)
@@ -306,17 +312,13 @@ class BackupViewModel(
     suspend fun importFromLocalZip(source: BufferedSource): Boolean = withContext(Dispatchers.IO) {
         _uiState.update { it.copy(isBusy = true, testResult = TestResult.Idle) }
 
+        val tempZipPath = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "backup_import_${Random.nextLong(100000, 999999)}.zip"
         try {
-            val tempDir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY
-            val randomSuffix = Random.nextLong(100000, 999999)
-            val tempZipPath = tempDir / "backup_import_$randomSuffix.zip"
-
             // 将输入流转存为本地临时压缩包文件以便读取 ZipFS
-            FileSystem.SYSTEM.sink(tempZipPath).buffer().use { sink ->
-                sink.writeAll(source)
-            }
-
             val packageObj = try {
+                FileSystem.SYSTEM.sink(tempZipPath).buffer().use { sink ->
+                    sink.writeAll(source)
+                }
                 readLocalBackup(tempZipPath)
             } finally {
                 FileSystem.SYSTEM.delete(tempZipPath, mustExist = false)
@@ -325,6 +327,8 @@ class BackupViewModel(
 
             _uiState.update { it.copy(isBusy = false, testResult = TestResult.Success) }
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             val errMsg = e.message ?: ""
             val failPrefix = getString(Res.string.backup_err_restore_failed_prefix, errMsg)

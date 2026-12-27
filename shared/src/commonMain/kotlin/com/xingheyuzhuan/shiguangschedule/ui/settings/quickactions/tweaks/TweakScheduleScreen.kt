@@ -147,7 +147,7 @@ fun TweakScheduleScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.moveCourses() }) {
+                    IconButton(onClick = { viewModel.moveCourses() }, enabled = !uiState.isLoading) {
                         Icon(imageVector = vectorResource(Res.drawable.check_24px), contentDescription = a11ySaveTweak)
                     }
                 }
@@ -204,7 +204,7 @@ fun TweakScheduleScreen(
 
             item {
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val isLandscape = maxWidth > maxHeight
+                    val isLandscape = maxWidth > 600.dp
                     val (modeIcon, _) = getTweakModeDisplayInfo(uiState.tweakMode)
 
                     if (isLandscape) {
@@ -366,7 +366,7 @@ private fun DateButton(label: String, date: LocalDate, onClick: () -> Unit) {
 
 private fun Long.toLocalDate(): LocalDate =
     Instant.fromEpochMilliseconds(this)
-        .toLocalDateTime(TimeZone.currentSystemDefault())
+        .toLocalDateTime(TimeZone.UTC)
         .date
 
 @Composable

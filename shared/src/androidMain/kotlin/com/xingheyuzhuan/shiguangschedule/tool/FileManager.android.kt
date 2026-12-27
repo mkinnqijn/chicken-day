@@ -46,8 +46,22 @@ actual fun rememberFileManager(callbacks: FileManagerCallbacks): FileManager {
         }
         scope.launch(Dispatchers.IO) {
             val bitmap = try {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                val hasBounds = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, bounds)
+                    true
+                } ?: false
+                if (!hasBounds || bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    null
+                } else {
+                    var sampleSize = 1
+                    while (bounds.outWidth / sampleSize > 2048 || bounds.outHeight / sampleSize > 2048) {
+                        sampleSize *= 2
+                    }
+                    val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -93,10 +107,13 @@ actual fun rememberFileManager(callbacks: FileManagerCallbacks): FileManager {
         }
         scope.launch(Dispatchers.IO) {
             val success = try {
-                context.contentResolver.openOutputStream(uri)?.use { stream ->
-                    stream.write(bytesToWrite)
+                val stream = context.contentResolver.openOutputStream(uri)
+                if (stream == null) {
+                    false
+                } else {
+                    stream.use { it.write(bytesToWrite) }
+                    true
                 }
-                true
             } catch (e: Exception) {
                 e.printStackTrace()
                 false

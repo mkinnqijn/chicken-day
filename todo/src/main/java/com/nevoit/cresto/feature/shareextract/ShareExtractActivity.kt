@@ -31,7 +31,9 @@ class ShareExtractActivity : AppCompatActivity() {
         }
 
         imageUris.forEach { uri ->
-            grantUriPermission(packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (uri.scheme == "content") {
+                runCatching { grantUriPermission(packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            }
         }
 
         val serviceIntent = Intent(this, ShareExtractService::class.java).apply {

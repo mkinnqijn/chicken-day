@@ -329,17 +329,20 @@ fun SectionPicker(
     val sortedSlots = remember(timeSlots) {
         timeSlots.sortedBy { it.number }
     }
-    val displayValues = sortedSlots.map { it.alias ?: it.number.toString() }
-    val currentSlot = sortedSlots.find { it.number == selectedSection } ?: sortedSlots.firstOrNull()
-    val selectedValueText = currentSlot?.let { it.alias ?: it.number.toString() } ?: ""
+    // Use unique slot numbers as picker keys so duplicate aliases remain individually selectable.
+    val slotNumbers = remember(sortedSlots) { sortedSlots.map { it.number } }
+    val slotLabels = remember(sortedSlots) {
+        sortedSlots.associate { it.number to (it.alias ?: it.number.toString()) }
+    }
+    val currentNumber = sortedSlots.find { it.number == selectedSection }?.number
+        ?: sortedSlots.firstOrNull()?.number
+        ?: selectedSection
 
     NativeNumberPicker(
-        values = displayValues,
-        selectedValue = selectedValueText,
-        onValueChange = { newValueText ->
-            val pickedSlot = sortedSlots.find { (it.alias ?: it.number.toString()) == newValueText }
-            pickedSlot?.let { onSectionSelected(it.number) }
-        },
-        modifier = modifier
+        values = slotNumbers,
+        selectedValue = currentNumber,
+        onValueChange = { onSectionSelected(it) },
+        modifier = modifier,
+        label = { number -> slotLabels[number] ?: number.toString() }
     )
 }

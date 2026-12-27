@@ -1,8 +1,13 @@
 package com.nevoit.cresto.feature.bottomsheet
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import androidx.core.graphics.scale
+import java.io.ByteArrayOutputStream
+import kotlin.math.roundToInt
 import android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
 import android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
 import androidx.activity.compose.BackHandler
@@ -308,6 +313,7 @@ fun BottomSheet(
     }
     // Animate the bottom sheet into view when its height is measured.
     var isReady by remember { mutableStateOf(false) }
+    var isDismissing by remember { mutableStateOf(false) }
 
     var composeAiInput by remember { mutableStateOf(false) }
     var targetAiInputVisible by remember { mutableStateOf(false) }
@@ -358,8 +364,8 @@ fun BottomSheet(
         }
     }
 
-    LaunchedEffect(isReady, bottomSheetHeightPx, innerHeightPx, navigationBarHeightPx) {
-        if (isReady) {
+    LaunchedEffect(isReady, isDismissing, bottomSheetHeightPx, innerHeightPx, navigationBarHeightPx) {
+        if (isReady && !isDismissing) {
             isVisible = true
             scope.launch {
                 if (!hasSlidedIn) {
@@ -442,6 +448,8 @@ fun BottomSheet(
     }
 
     fun slideOut() {
+        if (isDismissing) return
+        isDismissing = true
         scope.launch {
             isVisible = false
             scope.launch {
@@ -549,6 +557,7 @@ fun BottomSheet(
                     focusRequester = basicFocusRequester,
                     autoRequestFocus = !isReturningFromAdvanced,
                     onAddClick = { title, flagIndex, date ->
+                        if (isDismissing) return@AddTodoSheet
                         scope.launch {
                             slideOut()
                             val startTime = when {
@@ -756,15 +765,46 @@ fun BottomSheet(
 
 private fun Uri.toImageDataUrl(context: Context): String {
     val resolver = context.contentResolver
-    val mime = resolver.getType(this) ?: "image/jpeg"
-    val bytes = resolver.openInputStream(this)?.use { it.readBytes() } ?: return ""
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(this)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return ""
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ""
 
-    // Keep payload size bounded to reduce request failures on very large images.
+    val maxDecodeDimension = 2048
+    var sampleSize = 1
+    while (bounds.outWidth / sampleSize > maxDecodeDimension || bounds.outHeight / sampleSize > maxDecodeDimension) {
+        sampleSize *= 2
+    }
+
+    val decoded = resolver.openInputStream(this)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+    } ?: return ""
+
     val maxSizeBytes = 5 * 1024 * 1024
-    if (bytes.size > maxSizeBytes) return ""
+    val targetShortSidePx = 1080
+    val compressedBytes = try {
+        val shortSide = decoded.width.coerceAtMost(decoded.height)
+        val scaled = if (shortSide > targetShortSidePx) {
+            val scale = targetShortSidePx.toFloat() / shortSide.toFloat()
+            decoded.scale(
+                (decoded.width * scale).roundToInt().coerceAtLeast(1),
+                (decoded.height * scale).roundToInt().coerceAtLeast(1)
+            )
+        } else decoded
+        try {
+            ByteArrayOutputStream().use { output ->
+                if (!scaled.compress(Bitmap.CompressFormat.JPEG, 82, output)) return ""
+                output.toByteArray()
+            }
+        } finally {
+            if (scaled !== decoded && !scaled.isRecycled) scaled.recycle()
+        }
+    } finally {
+        if (!decoded.isRecycled) decoded.recycle()
+    }
 
-    val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-    return "data:$mime;base64,$base64"
+    if (compressedBytes.size > maxSizeBytes) return ""
+    val base64 = Base64.encodeToString(compressedBytes, Base64.NO_WRAP)
+    return "data:image/jpeg;base64,$base64"
 }
 
 @Composable

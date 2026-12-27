@@ -595,8 +595,8 @@ fun DetailScreen(
     LaunchedEffect(title) {
         itemWithSubTodos?.let {
             if (it.todoItem.title != title) {
+                delay(300.milliseconds)
                 updateTodoWithScope(it.todoItem.copy(title = title))
-                delay(120.milliseconds)
                 TodayTodoWidgetRefresh.request(context, "detail_title_edited")
             }
         }
@@ -604,6 +604,7 @@ fun DetailScreen(
     LaunchedEffect(notesText) {
         itemWithSubTodos?.let {
             if (it.todoItem.notes != notesText) {
+                delay(300.milliseconds)
                 updateTodoWithScope(it.todoItem.copy(notes = notesText))
             }
         }

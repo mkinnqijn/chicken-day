@@ -98,7 +98,11 @@ actual object CalendarAccountManager : KoinComponent {
                     return@withContext true
                 }
 
-                val ops = ArrayList<ContentProviderOperation>()
+                val hasValidAlarm = alarmMinutes != null && alarmMinutes in 0..60
+                val chunks = mutableListOf<ArrayList<ContentProviderOperation>>()
+                var chunkOps = ArrayList<ContentProviderOperation>()
+                var eventsInChunk = 0
+                val maxEventsPerBatch = 100
                 val timeZone = TimeZone.currentSystemDefault()
 
                 IcsExportTool.processCourseInstances(
@@ -109,15 +113,20 @@ actual object CalendarAccountManager : KoinComponent {
                     firstDayOfWeekInt = firstDayOfWeekInt,
                     skippedDates = skippedDates
                 ) { course, start, end, _ ->
+                    if (eventsInChunk >= maxEventsPerBatch) {
+                        chunks.add(chunkOps)
+                        chunkOps = ArrayList()
+                        eventsInChunk = 0
+                    }
                     val startMillis = start.toInstant(timeZone).toEpochMilliseconds()
                     val endMillis = end.toInstant(timeZone).toEpochMilliseconds()
-                    val eventOpIndex = ops.size
+                    val eventOpIndex = chunkOps.size
 
                     val teacherDescription = if (course.teacher.isNotBlank()) {
                         getString(Res.string.course_teacher_prefix, course.teacher)
                     } else ""
 
-                    ops.add(ContentProviderOperation.newInsert(CalendarContract.Events.CONTENT_URI)
+                    chunkOps.add(ContentProviderOperation.newInsert(CalendarContract.Events.CONTENT_URI)
                         .withValue(CalendarContract.Events.CALENDAR_ID, calendarId)
                         .withValue(CalendarContract.Events.TITLE, course.name)
                         .withValue(CalendarContract.Events.EVENT_LOCATION, course.position)
@@ -125,20 +134,25 @@ actual object CalendarAccountManager : KoinComponent {
                         .withValue(CalendarContract.Events.DTSTART, startMillis)
                         .withValue(CalendarContract.Events.DTEND, endMillis)
                         .withValue(CalendarContract.Events.EVENT_TIMEZONE, timeZone.id)
-                        .withValue(CalendarContract.Events.HAS_ALARM, if (alarmMinutes != null) 1 else 0)
+                        .withValue(CalendarContract.Events.HAS_ALARM, if (hasValidAlarm) 1 else 0)
+                        .withYieldAllowed(true)
                         .build())
 
-                    if (alarmMinutes != null && alarmMinutes in 0..60) {
-                        ops.add(ContentProviderOperation.newInsert(CalendarContract.Reminders.CONTENT_URI)
+                    if (hasValidAlarm) {
+                        chunkOps.add(ContentProviderOperation.newInsert(CalendarContract.Reminders.CONTENT_URI)
                             .withValueBackReference(CalendarContract.Reminders.EVENT_ID, eventOpIndex)
                             .withValue(CalendarContract.Reminders.MINUTES, alarmMinutes)
                             .withValue(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
                             .build())
                     }
+                    eventsInChunk++
                 }
 
-                if (ops.isNotEmpty()) {
-                    resolver.applyBatch(CalendarContract.AUTHORITY, ops)
+                if (chunkOps.isNotEmpty()) {
+                    chunks.add(chunkOps)
+                }
+                for (batch in chunks) {
+                    resolver.applyBatch(CalendarContract.AUTHORITY, batch)
                 }
                 true
             } catch (e: Exception) {

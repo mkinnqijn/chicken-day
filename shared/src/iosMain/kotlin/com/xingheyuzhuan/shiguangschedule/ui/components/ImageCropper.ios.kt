@@ -26,6 +26,7 @@ actual suspend fun cropImageBitmapNative(
     cropHeight: Int
 ): ByteArray = withContext(Dispatchers.IO) {
     val skiaBitmap = source.asSkiaBitmap()
+    require(skiaBitmap.width > 0 && skiaBitmap.height > 0) { "Source bitmap is empty" }
 
     // 边界安全坐标计算，防止极值出界引发 CoreGraphics/Skia 崩溃
     val safeLeft = srcLeft.coerceIn(0, skiaBitmap.width - 1)
@@ -35,12 +36,24 @@ actual suspend fun cropImageBitmapNative(
 
     // 1. 提取像素子集 (Subset) 完成物理裁切
     val destBitmap = Bitmap()
-    val cropRect = IRect.makeXYWH(safeLeft, safeTop, safeWidth, safeHeight)
-    skiaBitmap.extractSubset(destBitmap, cropRect)
+    try {
+        val cropRect = IRect.makeXYWH(safeLeft, safeTop, safeWidth, safeHeight)
+        check(skiaBitmap.extractSubset(destBitmap, cropRect)) { "iOS image crop subset extraction failed" }
 
-    // 2. 将裁切后的 Skia Bitmap 编码导出为 JPEG 字节数组
-    val image = Image.makeFromBitmap(destBitmap)
-    val data = image.encodeToData(EncodedImageFormat.JPEG, 90)
-
-    data?.bytes ?: throw IllegalStateException("iOS image cropping/encoding failed")
+        // 2. 将裁切后的 Skia Bitmap 编码导出为 JPEG 字节数组
+        val image = Image.makeFromBitmap(destBitmap)
+        try {
+            val data = image.encodeToData(EncodedImageFormat.JPEG, 90)
+                ?: throw IllegalStateException("iOS image cropping/encoding failed")
+            try {
+                data.bytes
+            } finally {
+                data.close()
+            }
+        } finally {
+            image.close()
+        }
+    } finally {
+        destBitmap.close()
+    }
 }

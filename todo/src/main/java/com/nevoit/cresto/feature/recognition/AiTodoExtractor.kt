@@ -130,6 +130,9 @@ class AiTodoExtractor {
 
     private fun parseAssistantResponse(rawResponseText: String): EventResponse {
         val assistantText = extractAssistantContent(rawResponseText)
+        if (assistantText.equals("Error: No tasks", ignoreCase = true)) {
+            return EventResponse(quantity = 0, items = emptyList())
+        }
         val cleanedJsonText = cleanJsonString(assistantText)
         if (cleanedJsonText.isEmpty()) {
             throw IllegalStateException("模型返回了空内容")
@@ -353,14 +356,14 @@ class AiTodoExtractor {
         if (rawUrl.isBlank()) return defaultEndpoint
 
         val normalized = rawUrl.trim().trimEnd('/')
-        return if (normalized.endsWith("/chat/completions")) {
-            normalized
-        } else {
-            "$normalized/v1/chat/completions"
+        return when {
+            normalized.endsWith("/chat/completions") -> normalized
+            normalized.endsWith("/v1") -> "$normalized/chat/completions"
+            else -> "$normalized/v1/chat/completions"
         }
     }
 
-    private fun requestBigModel(
+    private suspend fun requestBigModel(
         endpoint: String,
         apiKey: String,
         model: String,
@@ -382,22 +385,33 @@ class AiTodoExtractor {
             setRequestProperty("Authorization", "Bearer $apiKey")
         }
 
-        return try {
-            connection.outputStream.use { output ->
-                output.write(requestBody.toByteArray(Charsets.UTF_8))
+        return kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation {
+                runCatching { connection.disconnect() }
             }
+            try {
+                connection.outputStream.use { output ->
+                    output.write(requestBody.toByteArray(Charsets.UTF_8))
+                }
 
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream.readAllText()
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val text = stream.readAllText()
 
-            if (code !in 200..299) {
-                throw IllegalStateException("请求失败($code): $text")
+                if (code !in 200..299) {
+                    if (continuation.isActive) {
+                        continuation.resumeWith(Result.failure(IllegalStateException("请求失败($code): $text")))
+                    }
+                } else if (continuation.isActive) {
+                    continuation.resumeWith(Result.success(text))
+                }
+            } catch (error: Exception) {
+                if (continuation.isActive) {
+                    continuation.resumeWith(Result.failure(error))
+                }
+            } finally {
+                connection.disconnect()
             }
-
-            text
-        } finally {
-            connection.disconnect()
         }
     }
 

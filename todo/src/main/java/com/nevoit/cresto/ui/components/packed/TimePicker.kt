@@ -60,22 +60,19 @@ fun TimePicker(
         }
     }
 
-    val effectiveMinTime = minTime?.plusMinutes(1)
-    val effectiveMaxTime = maxTime?.minusMinutes(1)
+    // Compute bounds in clamped minutes-of-day (0..1439) so 23:59 + 1min and 00:00 - 1min never wrap around.
+    val minTotalMinutes = minTime?.let { (it.hour * 60 + it.minute + 1).coerceAtMost(23 * 60 + 59) } ?: 0
+    val maxTotalMinutes = maxTime?.let { (it.hour * 60 + it.minute - 1).coerceAtLeast(0) } ?: (23 * 60 + 59)
+    val effectiveMinMinutes = minTotalMinutes.coerceAtMost(maxTotalMinutes)
+    val effectiveMaxMinutes = maxTotalMinutes.coerceAtLeast(effectiveMinMinutes)
 
-    val rawMinHour = effectiveMinTime?.hour ?: 0
-    val rawMaxHour = effectiveMaxTime?.hour ?: 23
-    val minHour = minOf(rawMinHour, rawMaxHour)
-    val maxHour = maxOf(rawMinHour, rawMaxHour)
+    val minHour = effectiveMinMinutes / 60
+    val maxHour = effectiveMaxMinutes / 60
     val validHours = remember(minHour, maxHour) { (minHour..maxHour).toList() }
 
     val coercedHour = selectedHour.coerceIn(minHour, maxHour)
-    val rawMinMinute =
-        if (effectiveMinTime != null && coercedHour == effectiveMinTime.hour) effectiveMinTime.minute else 0
-    val rawMaxMinute =
-        if (effectiveMaxTime != null && coercedHour == effectiveMaxTime.hour) effectiveMaxTime.minute else 59
-    val minMinute = minOf(rawMinMinute, rawMaxMinute)
-    val maxMinute = maxOf(rawMinMinute, rawMaxMinute)
+    val minMinute = if (coercedHour == minHour) effectiveMinMinutes % 60 else 0
+    val maxMinute = if (coercedHour == maxHour) effectiveMaxMinutes % 60 else 59
     val validMinutes = remember(minMinute, maxMinute) { (minMinute..maxMinute).toList() }
     val coercedMinute = selectedMinute.coerceIn(minMinute, maxMinute)
 
@@ -145,7 +142,7 @@ fun TimePicker(
                     indicator = false,
                     currentSelected = validHours.indexOf(coercedHour).coerceAtLeast(0)
                 ) { index ->
-                    selectedHour = validHours[index]
+                    validHours.getOrNull(index)?.let { selectedHour = it }
                 }
                 GlasenseWheelPicker(
                     modifier = Modifier.weight(1f),
@@ -153,7 +150,7 @@ fun TimePicker(
                     indicator = false,
                     currentSelected = validMinutes.indexOf(coercedMinute).coerceAtLeast(0)
                 ) { index ->
-                    selectedMinute = validMinutes[index]
+                    validMinutes.getOrNull(index)?.let { selectedMinute = it }
                 }
             }
         }

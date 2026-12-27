@@ -14,6 +14,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.Constraints
 import androidx.work.NetworkType
 import androidx.work.CoroutineWorker
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkerParameters
 import androidx.core.content.getSystemService
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
@@ -57,6 +58,7 @@ class DndSchedulerWorker(
         fun enqueueWork(context: Context) {
             val workRequest = OneTimeWorkRequestBuilder<DndSchedulerWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.NOT_REQUIRED).build())
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .addTag(DND_SCHEDULER_WORK_TAG)
                 .build()
 

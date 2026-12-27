@@ -47,7 +47,14 @@ struct WidgetCloudSyncControl: View {
     var smallLink = false
 
     var body: some View {
-        if family == .systemSmall && !smallLink {
+        if #available(iOSApplicationExtension 17.0, *) {
+            // Refresh silently in place on iOS 17+ instead of forcing the app to open.
+            Button(intent: CourseWidgetRefreshIntent()) {
+                icon.invalidatableContent()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("云端同步")
+        } else if family == .systemSmall && !smallLink {
             icon
         } else {
             Link(destination: URL(string: "chickenday://sync")!) { icon }

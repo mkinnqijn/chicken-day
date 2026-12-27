@@ -122,7 +122,7 @@ object ListVerticalNativeRenderer {
 
             val style = snapshot.style
             val colorInt = course.color_int
-            if (style != null && colorInt < style.course_color_maps.size) {
+            if (style != null && colorInt in style.course_color_maps.indices) {
                 val colorPair = style.course_color_maps[colorInt]
                 itemRv.setInt(R.id.course_indicator, "setColorFilter",
                     colorPair.light_color.toInt()

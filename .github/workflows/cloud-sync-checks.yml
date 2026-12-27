@@ -455,6 +455,7 @@ jobs:
           if (!(Test-Path $iscc)) { throw 'Inno Setup compiler was not found' }
           "CHICKEN_ISCC=$iscc" >> $env:GITHUB_ENV
       - name: Run shared and Windows tests
+        id: windows-tests
         if: ${{ !inputs.windows_smoke_source_run }}
         env:
           WINDOWS_TEST_FILTER: ${{ inputs.windows_test_filter }}
@@ -468,7 +469,7 @@ jobs:
           exit $LASTEXITCODE
       - name: Build and package the Windows app
         id: windows-packages
-        if: ${{ !cancelled() && steps.windows-tools.outcome == 'success' && (!inputs.windows_test_filter || inputs.windows_package_smoke) }}
+        if: ${{ !cancelled() && steps.windows-tools.outcome == 'success' && steps.windows-tests.outcome == 'success' && (!inputs.windows_test_filter || inputs.windows_package_smoke) }}
         run: |
           .\gradlew.bat :desktopApp:createDistributable --console=plain 2>&1 | Tee-Object "$env:RUNNER_TEMP/windows-logs/build.log"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -495,6 +496,7 @@ jobs:
       - name: Recheck startup from the existing portable archive
         if: ${{ inputs.windows_only && inputs.windows_smoke_source_run }}
         run: |
+          New-Item -ItemType Directory "$env:RUNNER_TEMP/windows-logs" -Force | Out-Null
           $zip = (Resolve-Path "$env:RUNNER_TEMP/windows-smoke-source/*-portable.zip").Path
           $directory = Join-Path $env:RUNNER_TEMP 'windows-portable-test'
           Expand-Archive -LiteralPath $zip -DestinationPath $directory

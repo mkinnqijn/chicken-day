@@ -361,11 +361,11 @@ class TodoViewModel(
     }
 
     fun update(item: TodoItem) = viewModelScope.launch {
-        alarmScheduler.cancel(item)
         val existingItem = repository.getTodoByIdSnapshot(item.id)
         val completionChanged = existingItem != null && existingItem.isCompleted != item.isCompleted
 
         if (completionChanged) {
+            alarmScheduler.cancel(item)
             val result = repository.updateCompletedStatusByIds(
                 ids = listOf(item.id),
                 isCompleted = item.isCompleted,
@@ -399,7 +399,15 @@ class TodoViewModel(
         }
         repository.update(itemToPersist)
 
-        if (!itemToPersist.isCompleted) {
+        // Preserve active snoozed reminders when unrelated fields (title, notes, flag, etc.) change.
+        val changes = if (existingItem != null) {
+            com.nevoit.cresto.data.todo.reminder.todoReminderChanges(listOf(existingItem), listOf(itemToPersist))
+        } else {
+            emptyList()
+        }
+        if (changes.isNotEmpty()) {
+            alarmScheduler.reconcile(changes) { repository.getTodoByIdSnapshot(it) }
+        } else if (existingItem == null && !itemToPersist.isCompleted) {
             alarmScheduler.schedule(itemToPersist)
         }
     }
@@ -585,12 +593,11 @@ class TodoViewModel(
         )
     )
 
-    fun clearAllData() {
-        viewModelScope.launch {
+    suspend fun clearAllData() {
+        withContext(NonCancellable) {
             alarmScheduler.cancelAll(repository.getReminderTodosSnapshot().map { it.id })
             repository.deleteAll()
-            // clear settings
-            MMKV.defaultMMKV().clearAll()
+            com.nevoit.cresto.feature.settings.util.SettingsManager.resetAll()
         }
     }
 

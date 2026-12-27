@@ -1,5 +1,6 @@
 package com.nevoit.glasense.core.utility
 
+import android.os.Build
 import android.view.RoundedCorner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -18,38 +19,14 @@ fun deviceCornerShape(
     topRight: Boolean = true,
     bottomRight: Boolean = true,
     bottomLeft: Boolean = true
-): UnevenRoundedRectangle {
-    val view = LocalView.current
-    val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-
-    return remember(view, configuration, padding, topLeft, topRight, bottomRight, bottomLeft) {
-        fun getCornerRadius(position: Int, enabled: Boolean): Dp {
-            if (!enabled) return 0.dp
-
-            val insets = view.rootWindowInsets
-            val radius =
-                with(density) { insets.getRoundedCorner(position)?.radius?.toFloat()?.toDp() }
-
-            return if (radius == null || radius <= 16f.dp) (16f.dp - padding).coerceAtLeast(0.dp) else (radius - padding).coerceAtLeast(
-                0.dp
-            )
-        }
-
-
-        val topLeftRadius = getCornerRadius(RoundedCorner.POSITION_TOP_LEFT, topLeft)
-        val topRightRadius = getCornerRadius(RoundedCorner.POSITION_TOP_RIGHT, topRight)
-        val bottomRightRadius = getCornerRadius(RoundedCorner.POSITION_BOTTOM_RIGHT, bottomRight)
-        val bottomLeftRadius = getCornerRadius(RoundedCorner.POSITION_BOTTOM_LEFT, bottomLeft)
-
-        UnevenRoundedRectangle(
-            topStart = topLeftRadius,
-            topEnd = topRightRadius,
-            bottomEnd = bottomRightRadius,
-            bottomStart = bottomLeftRadius
-        )
-    }
-}
+): UnevenRoundedRectangle = deviceCornerShape(
+    padding = padding,
+    topLeft = topLeft,
+    topRight = topRight,
+    bottomRight = bottomRight,
+    bottomLeft = bottomLeft,
+    maxRadius = Dp.Infinity
+)
 
 @Composable
 fun deviceCornerShape(
@@ -64,24 +41,33 @@ fun deviceCornerShape(
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
 
-    return remember(view, configuration, padding, topLeft, topRight, bottomRight, bottomLeft) {
+    return remember(view, configuration, padding, topLeft, topRight, bottomRight, bottomLeft, maxRadius) {
         fun getCornerRadius(position: Int, enabled: Boolean): Dp {
             if (!enabled) return 0.dp
 
-            val insets = view.rootWindowInsets
-            val radius =
-                with(density) { insets.getRoundedCorner(position)?.radius?.toFloat()?.toDp() }
+            val radius = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val insets = view.rootWindowInsets
+                with(density) { insets?.getRoundedCorner(position)?.radius?.toFloat()?.toDp() }
+            } else {
+                null
+            }
 
-            return if (radius == null || radius <= 16f.dp) (16f.dp - padding).coerceAtLeast(0.dp) else (radius - padding).coerceAtLeast(
-                0.dp
-            )
+            return if (radius == null || radius <= 16f.dp) (16f.dp - padding).coerceAtLeast(0.dp)
+            else (radius - padding).coerceAtLeast(0.dp)
         }
 
-
-        val topLeftRadius = getCornerRadius(RoundedCorner.POSITION_TOP_LEFT, topLeft)
-        val topRightRadius = getCornerRadius(RoundedCorner.POSITION_TOP_RIGHT, topRight)
-        val bottomRightRadius = getCornerRadius(RoundedCorner.POSITION_BOTTOM_RIGHT, bottomRight)
-        val bottomLeftRadius = getCornerRadius(RoundedCorner.POSITION_BOTTOM_LEFT, bottomLeft)
+        val topLeftRadius = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getCornerRadius(RoundedCorner.POSITION_TOP_LEFT, topLeft)
+        } else if (topLeft) (16f.dp - padding).coerceAtLeast(0.dp) else 0.dp
+        val topRightRadius = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getCornerRadius(RoundedCorner.POSITION_TOP_RIGHT, topRight)
+        } else if (topRight) (16f.dp - padding).coerceAtLeast(0.dp) else 0.dp
+        val bottomRightRadius = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getCornerRadius(RoundedCorner.POSITION_BOTTOM_RIGHT, bottomRight)
+        } else if (bottomRight) (16f.dp - padding).coerceAtLeast(0.dp) else 0.dp
+        val bottomLeftRadius = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getCornerRadius(RoundedCorner.POSITION_BOTTOM_LEFT, bottomLeft)
+        } else if (bottomLeft) (16f.dp - padding).coerceAtLeast(0.dp) else 0.dp
 
         UnevenRoundedRectangle(
             topStart = minOf(topLeftRadius, maxRadius),

@@ -206,7 +206,7 @@ fun CalendarScreen(
     val metrics = rememberCalendarMetrics()
     var calendarOffsetPx by remember(metrics.maxCollapseOffsetPx) { mutableFloatStateOf(-metrics.maxCollapseOffsetPx) }
 
-    val nestedScrollConnection = remember {
+    val nestedScrollConnection = remember(metrics.maxCollapseOffsetPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val delta = available.y

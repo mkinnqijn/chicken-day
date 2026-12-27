@@ -16,7 +16,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -50,6 +53,7 @@ fun <T> NativeNumberPicker(
     itemTextOffsetY: Dp = 0.dp,
     dividerColor: Color = MaterialTheme.colorScheme.primary,
     dividerSize: Dp = 1.dp,
+    label: (T) -> String = { it.toString() }
 ) {
     // 校验可见项数量
     require(visibleItemsCount >= 3 && visibleItemsCount % 2 != 0) {
@@ -94,18 +98,26 @@ fun <T> NativeNumberPicker(
     // 使用 SnapFlingBehavior 实现平滑吸附
     val snapFlingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
 
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    var isProgrammaticScroll by remember { mutableStateOf(false) }
+
     // 逻辑部分：处理外部变更的平滑滚动
     LaunchedEffect(initialSelectedIndex) {
         // 只有在当前位置不一致且没有正在滚动时，才执行动画同步
         if (listState.firstVisibleItemIndex != initialSelectedIndex || listState.firstVisibleItemScrollOffset != 0) {
             if (!listState.isScrollInProgress) {
-                listState.animateScrollToItem(initialSelectedIndex)
+                isProgrammaticScroll = true
+                try {
+                    listState.animateScrollToItem(initialSelectedIndex)
+                } finally {
+                    isProgrammaticScroll = false
+                }
             }
         }
     }
-    LaunchedEffect(centerIndex) {
-        if (centerIndex in values.indices && values[centerIndex] != selectedValue) {
-            onValueChange(values[centerIndex])
+    LaunchedEffect(centerIndex, isProgrammaticScroll) {
+        if (!isProgrammaticScroll && centerIndex in values.indices && values[centerIndex] != selectedValue) {
+            currentOnValueChange(values[centerIndex])
         }
     }
 
@@ -174,12 +186,12 @@ fun <T> NativeNumberPicker(
                         .semantics {
                             selected = isSelected
                             val stateText = if (isSelected) stateSelected else stateNotSelected
-                            contentDescription = "$item $stateText"
+                            contentDescription = "${label(item)} $stateText"
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = item.toString(),
+                        text = label(item),
                         fontSize = fontSize,
                         color = textColor,
                         textAlign = TextAlign.Center,

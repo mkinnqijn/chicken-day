@@ -66,7 +66,13 @@ internal fun dayRows(day: String, tasks: List<DesktopTodo>, courses: List<Course
     }
     val gridStyle by courseVm.gridStyle.collectAsState()
     val coursesByKey = remember(courses) { courses.associateBy { "c-${it.course.id}" } }
-    LaunchedEffect(day) { if (cloud.todos.prepareCalendar(kotlinx.datetime.LocalDate.parse(day.toString()))) cloud.afterTodoEdit() }
+    LaunchedEffect(day) {
+        cloud.exclusive {
+            if (cloud.todos.prepareCalendar(kotlinx.datetime.LocalDate.parse(day.toString()))) {
+                cloud.afterTodoEdit()
+            }
+        }
+    }
     val active = remember(store) { store.visibleTodos() }
     val rows = remember(day, active, courses, search) {
         dayRows(day.toString(), active, courses).filter {

@@ -25,7 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -272,17 +272,18 @@ private class SurfaceButtonStyle(
                             scaleX = scale
                             scaleY = scale
                             transformOrigin = TransformOrigin.Center
+                        },
+                    overlayModifier = Modifier.drawWithContent {
+                        drawContent()
+                        if (overlayAlpha > 0f) {
+                            drawRect(
+                                size = size,
+                                color = Color.White,
+                                alpha = overlayAlpha,
+                                blendMode = BlendMode.Plus
+                            )
                         }
-                        .drawBehind {
-                            if (overlayAlpha > 0f) {
-                                drawRect(
-                                    size = size,
-                                    color = Color.White,
-                                    alpha = overlayAlpha,
-                                    blendMode = BlendMode.Plus
-                                )
-                            }
-                        }
+                    }
                 )
             }
 
@@ -311,6 +312,7 @@ private class SurfaceButtonStyle(
         containerColor: Color,
         contentColor: Color,
         pressModifier: Modifier = Modifier,
+        overlayModifier: Modifier = Modifier,
         indication: Indication? = null
     ) {
         Box(
@@ -323,6 +325,7 @@ private class SurfaceButtonStyle(
                     color = containerColor,
                     shape = shape
                 )
+                .then(overlayModifier)
                 .clickable(
                     enabled = configuration.enabled,
                     interactionSource = configuration.interactionSource,

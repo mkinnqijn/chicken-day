@@ -167,7 +167,7 @@ internal fun nextWidgetCompletionExpiryDelayMillis(
     .filter { todo ->
         todo.isCompleted &&
             todo.deletedAt == null &&
-            todo.semanticEndDate()?.let { !it.isBefore(today) } == true
+            todo.semanticEndDate() != null
     }
     .mapNotNull { it.completedDateTime }
     .map { completedAt ->

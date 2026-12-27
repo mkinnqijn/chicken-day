@@ -4,6 +4,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
+import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.plus
 
 internal enum class AgendaFrequency { Daily, Weekly, Monthly, Yearly }
@@ -41,30 +42,42 @@ internal data class AgendaRecurrence(
         return candidate.takeUnless { end != null && it > end }
     }
 
+    private fun startOfWeek(date: LocalDate): LocalDate =
+        date.plus(-(date.dayOfWeek.isoDayNumber - 1), DateTimeUnit.DAY)
+
     private fun weekly(after: LocalDate, step: Int): LocalDate {
         if (weekdays.isEmpty()) return after.plus(step * 7, DateTimeUnit.DAY)
+        val anchorWeekStart = startOfWeek(anchor)
         var candidate = after.plus(1, DateTimeUnit.DAY)
         repeat(step * 7 + 7) {
-            val week = anchor.daysUntil(candidate) / 7
-            if (candidate >= anchor && week % step == 0 && candidate.dayOfWeek in weekdays) return candidate
+            val week = anchorWeekStart.daysUntil(startOfWeek(candidate)) / 7
+            if (week >= 0 && week % step == 0 && candidate.dayOfWeek in weekdays) return candidate
             candidate = candidate.plus(1, DateTimeUnit.DAY)
         }
         return after.plus(step * 7, DateTimeUnit.DAY)
     }
 
     private fun monthly(after: LocalDate, step: Int): LocalDate {
-        if (monthDays.isEmpty()) return after.plus(step, DateTimeUnit.MONTH)
+        val anchorMonth = LocalDate(anchor.year, anchor.monthNumber, 1)
         val afterMonth = LocalDate(after.year, after.monthNumber, 1)
-        val monthsSinceAnchor = (after.year - anchor.year) * 12 + after.monthNumber - anchor.monthNumber
-        val aligned = afterMonth.plus((step - monthsSinceAnchor.mod(step)).mod(step), DateTimeUnit.MONTH)
+        val aligned = if (afterMonth < anchorMonth) {
+            anchorMonth
+        } else {
+            val monthsSinceAnchor = (afterMonth.year - anchorMonth.year) * 12 +
+                afterMonth.monthNumber - anchorMonth.monthNumber
+            afterMonth.plus((step - monthsSinceAnchor.mod(step)).mod(step), DateTimeUnit.MONTH)
+        }
         return firstSelectedDay(aligned, after) ?: firstSelectedDay(aligned.plus(step, DateTimeUnit.MONTH), after)
             ?: after.plus(step, DateTimeUnit.MONTH)
     }
 
     private fun yearly(after: LocalDate, step: Int): LocalDate {
-        if (months.isEmpty() && monthDays.isEmpty()) return after.plus(step, DateTimeUnit.YEAR)
         val selectedMonths = months.ifEmpty { setOf(anchor.monthNumber) }.sorted()
-        val alignedYear = after.year + (step - (after.year - anchor.year).mod(step)).mod(step)
+        val alignedYear = if (after.year < anchor.year) {
+            anchor.year
+        } else {
+            after.year + (step - (after.year - anchor.year).mod(step)).mod(step)
+        }
         for (year in listOf(alignedYear, alignedYear + step)) {
             for (month in selectedMonths) {
                 firstSelectedDay(LocalDate(year, month, 1), after)?.let { return it }

@@ -38,11 +38,11 @@ internal class DesktopAgendaCalendarExporter(
         val timestamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC).format(Instant.now())
         val lines = mutableListOf("BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//ChickenDay//Agenda//CN")
         for (row in rows.filter { !it.deleted && it.dueDate != null }) {
-            val day = LocalDate.parse(row.dueDate)
+            val day = runCatching { LocalDate.parse(row.dueDate) }.getOrNull() ?: continue
             fun dayText(d: LocalDate) = d.format(DateTimeFormatter.BASIC_ISO_DATE)
-            val last = row.endDate?.let(LocalDate::parse)?.takeUnless { it < day } ?: day
-            val start = row.startTime?.let(java.time.LocalTime::parse)
-            val end = row.endTime?.let(java.time.LocalTime::parse)
+            val last = row.endDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeUnless { it < day } ?: day
+            val start = row.startTime?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
+            val end = row.endTime?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
             val notes = buildString {
                 append(row.notes.trim())
                 val tasks = row.children.map { it.description.trim() }.filter(String::isNotEmpty)

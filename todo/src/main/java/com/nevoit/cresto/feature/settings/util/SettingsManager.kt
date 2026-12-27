@@ -255,6 +255,32 @@ object SettingsManager {
         aiTextModel = DEFAULT_AI_MODEL
         aiMultimodalModel = DEFAULT_AI_MODEL
     }
+
+    /** Clears MMKV and resets all in-memory Compose state holders to defaults. */
+    fun resetAll() {
+        mmkv.clearAll()
+        colorModeState.intValue = MODE_SYSTEM
+        isCustomPrimaryColorEnabledState.value = false
+        isUseDynamicColorState.value = false
+        isLiteModeState.value = false
+        isLiquidGlassState.value = false
+        sortOptionState.intValue = SortOption.DEFAULT.ordinal
+        sortOrderState.intValue = SortOrder.DESCENDING.ordinal
+        themePrimaryColorState.intValue = defaultThemePrimaryColor
+        isDueTodayMarkerState.value = true
+        isOverdueMarkerState.value = true
+        isCompletionSoundEnabledState.value = true
+        aiApiUrlState.value = DEFAULT_AI_API_URL
+        aiApiKeyState.value = ""
+        aiTextModelState.value = DEFAULT_AI_MODEL
+        aiMultimodalModelState.value = DEFAULT_AI_MODEL
+        isEasterEggState.value = false
+        isSuperGraphicUltraModernGirlState.value = false
+        hasReturnedToTodayByTitleState.value = false
+        isAutoAddToSystemCalendarState.value = false
+        isWidgetShowOverdueState.value = false
+        widgetOverdueLimitState.intValue = WIDGET_OVERDUE_DEFAULT_ITEMS
+    }
 }
 
 enum class SortOption {

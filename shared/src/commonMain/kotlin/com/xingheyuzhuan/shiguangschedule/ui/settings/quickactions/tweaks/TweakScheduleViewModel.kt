@@ -170,6 +170,7 @@ class TweakScheduleViewModel(
      * 执行课程调动操作。
      */
     fun moveCourses() {
+        if (_uiState.value.isLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
 
