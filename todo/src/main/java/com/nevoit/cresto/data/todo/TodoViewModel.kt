@@ -696,15 +696,18 @@ class TodoViewModel(
             )
         }
 
-        runCatching { repository.previewImportDuplicates(json) }
-            .onSuccess { preview ->
-                _importPreviewState.update { it.copy(isChecking = false, result = preview) }
+        try {
+            val preview = withContext(Dispatchers.Default) {
+                repository.previewImportDuplicates(json)
             }
-            .onFailure { e ->
-                _importPreviewState.update {
-                    it.copy(isChecking = false, error = BackupError(e))
-                }
+            _importPreviewState.update { it.copy(isChecking = false, result = preview) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            _importPreviewState.update {
+                it.copy(isChecking = false, error = BackupError(e))
             }
+        }
     }
 
     fun clearImportPreview() {

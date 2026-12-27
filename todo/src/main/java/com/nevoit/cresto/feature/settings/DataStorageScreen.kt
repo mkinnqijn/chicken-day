@@ -78,7 +78,6 @@ import com.nevoit.glasense.theme.GlasenseTheme
 import com.nevoit.glasense.theme.tokens.Amber400
 import com.nevoit.glasense.theme.tokens.Emerald400
 import com.nevoit.glasense.theme.tokens.Slate500
-import com.tencent.mmkv.MMKV
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -274,27 +273,32 @@ fun DataStorageScreen() {
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         val json = pendingExportJson
-        if (uri != null && json != null) {
-            runCatching<Unit> {
-                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
-                    writer.write(json)
-                } ?: error(openOutputStreamFailedText)
-            }.onFailure { e ->
-                showDialog(
-                    items = listOf(
-                        DialogItemData(
-                            cancelText,
-                            onClick = { dismissDialog() },
-                            isPrimary = true
-                        )
-                    ),
-                    title = exportFailedText,
-                    message = e.message
-                )
-            }
-        }
         pendingExportJson = null
         viewModel.clearExportedJson()
+        if (uri != null && json != null) {
+            scope.launch {
+                val writeResult = withContext(Dispatchers.IO) {
+                    runCatching<Unit> {
+                        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
+                            writer.write(json)
+                        } ?: error(openOutputStreamFailedText)
+                    }
+                }
+                writeResult.onFailure { e ->
+                    showDialog(
+                        items = listOf(
+                            DialogItemData(
+                                cancelText,
+                                onClick = { dismissDialog() },
+                                isPrimary = true
+                            )
+                        ),
+                        title = exportFailedText,
+                        message = e.message
+                    )
+                }
+            }
+        }
     }
 
     LaunchedEffect(backupUiState.exportedJson) {
