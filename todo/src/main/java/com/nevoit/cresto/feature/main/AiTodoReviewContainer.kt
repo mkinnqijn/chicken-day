@@ -192,11 +192,6 @@ fun AiTodoReviewContainer(
     }
     Box(
         modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.4f))
-    )
-    Box(
-        modifier = Modifier
             // performance is bad
 //            .centerWaveShaderEffect(
 //                durationMillis = 700,

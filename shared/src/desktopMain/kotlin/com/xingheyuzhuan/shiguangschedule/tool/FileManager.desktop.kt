@@ -27,7 +27,14 @@ actual fun rememberFileManager(callbacks: FileManagerCallbacks): FileManager {
     return remember { object : FileManager {
         override fun pickImage() {
             val file = selectFile(false, extensions = listOf("png", "jpg", "jpeg", "webp")) ?: return
-            runCatching { Image.makeFromEncoded(file.readBytes()).toComposeImageBitmap() }
+            runCatching {
+                val image = Image.makeFromEncoded(file.readBytes())
+                try {
+                    image.toComposeImageBitmap()
+                } finally {
+                    image.close()
+                }
+            }
                 .onFailure { JOptionPane.showMessageDialog(null, "无法读取图片") }.also { current.onImagePicked?.invoke(it.getOrNull()) }
         }
         override fun importFile(allowedExtensions: List<String>) {

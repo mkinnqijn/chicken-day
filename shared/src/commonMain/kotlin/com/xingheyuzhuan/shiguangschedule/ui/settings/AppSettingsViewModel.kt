@@ -13,8 +13,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DayOfWeek
@@ -45,11 +47,13 @@ class SettingsViewModel(
 
     // 2. 动态物理配置流 (Room)
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val courseTableConfigFlow = appSettingsFlow.flatMapLatest { settings ->
-        val id = settings.currentCourseTableId
-        if (id.isNotEmpty()) appSettingsRepository.getCourseTableConfigFlow(id)
-        else flowOf(null)
-    }
+    private val courseTableConfigFlow = appSettingsFlow
+        .map { it.currentCourseTableId }
+        .distinctUntilChanged()
+        .flatMapLatest { id ->
+            if (id.isNotEmpty()) appSettingsRepository.getCourseTableConfigFlow(id)
+            else flowOf(null)
+        }
 
     /**
      * 核心优化：聚合 UI 状态流
@@ -116,7 +120,7 @@ class SettingsViewModel(
             val dateMillis = selectedDateMillis ?: return@launch
             uiState.value.courseConfig?.let { currentConfig ->
                 val selectedDate = Instant.fromEpochMilliseconds(dateMillis)
-                    .toLocalDateTime(TimeZone.currentSystemDefault()).date
+                    .toLocalDateTime(TimeZone.UTC).date
                 val newConfig = currentConfig.copy(
                     semesterStartDate = selectedDate.toString()
                 )

@@ -174,6 +174,7 @@ fun GlasenseSwipeable(
     }
 
     fun executeAction(action: SwipeableActionButton, direction: SwipeDirection) {
+        if (isFlyingOut) return
         if (action.isDestructive) {
             coroutineScope.launch {
                 repeat(5) {
@@ -184,23 +185,32 @@ fun GlasenseSwipeable(
             coroutineScope.launch {
                 val flyOutExtraPx = actionsWidthPx(direction) + with(density) { 8.dp.toPx() }
                 isFlyingOut = true
-                deleteFlingOffset.animateTo(
-                    targetValue =
-                        direction.sign * (screenWidthPx + flyOutExtraPx) - flingOffset.value,
-                    animationSpec = tween(
-                        100,
-                        easing = CubicBezierEasing(
-                            0.2f,
-                            0f,
-                            0.56f,
-                            0.48f
+                var completed = false
+                try {
+                    deleteFlingOffset.animateTo(
+                        targetValue =
+                            direction.sign * (screenWidthPx + flyOutExtraPx) - flingOffset.value,
+                        animationSpec = tween(
+                            100,
+                            easing = CubicBezierEasing(
+                                0.2f,
+                                0f,
+                                0.56f,
+                                0.48f
+                            )
                         )
                     )
-                )
-                swipeState = SwipeState.IDLE
-                revealedDirection = null
-                listState.close()
-                onAction(action.index)
+                    completed = true
+                    swipeState = SwipeState.IDLE
+                    revealedDirection = null
+                    listState.close()
+                    onAction(action.index)
+                } finally {
+                    if (!completed) {
+                        isFlyingOut = false
+                        deleteFlingOffset.snapTo(0f)
+                    }
+                }
             }
         } else {
             onAction(action.index)

@@ -11,6 +11,7 @@ import com.nevoit.cresto.data.todo.calendar.CalendarSyncSummary
 import com.nevoit.cresto.data.todo.reminder.TodoAlarmScheduler
 import com.nevoit.cresto.data.utils.EventItem
 import com.tencent.mmkv.MMKV
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -361,11 +362,11 @@ class TodoViewModel(
     }
 
     fun update(item: TodoItem) = viewModelScope.launch {
-        alarmScheduler.cancel(item)
         val existingItem = repository.getTodoByIdSnapshot(item.id)
         val completionChanged = existingItem != null && existingItem.isCompleted != item.isCompleted
 
         if (completionChanged) {
+            alarmScheduler.cancel(item)
             val result = repository.updateCompletedStatusByIds(
                 ids = listOf(item.id),
                 isCompleted = item.isCompleted,
@@ -399,7 +400,15 @@ class TodoViewModel(
         }
         repository.update(itemToPersist)
 
-        if (!itemToPersist.isCompleted) {
+        // Preserve active snoozed reminders when unrelated fields (title, notes, flag, etc.) change.
+        val changes = if (existingItem != null) {
+            com.nevoit.cresto.data.todo.reminder.todoReminderChanges(listOf(existingItem), listOf(itemToPersist))
+        } else {
+            emptyList()
+        }
+        if (changes.isNotEmpty()) {
+            alarmScheduler.reconcile(changes) { repository.getTodoByIdSnapshot(it) }
+        } else if (existingItem == null && !itemToPersist.isCompleted) {
             alarmScheduler.schedule(itemToPersist)
         }
     }
@@ -585,12 +594,11 @@ class TodoViewModel(
         )
     )
 
-    fun clearAllData() {
-        viewModelScope.launch {
+    suspend fun clearAllData() {
+        withContext(NonCancellable) {
             alarmScheduler.cancelAll(repository.getReminderTodosSnapshot().map { it.id })
             repository.deleteAll()
-            // clear settings
-            MMKV.defaultMMKV().clearAll()
+            com.nevoit.cresto.feature.settings.util.SettingsManager.resetAll()
         }
     }
 
@@ -606,16 +614,19 @@ class TodoViewModel(
             )
         }
 
-        runCatching {
-            repository.exportToJson()
-        }.onSuccess { json ->
+        try {
+            val json = withContext(Dispatchers.Default) {
+                repository.exportToJson()
+            }
             _backupUiState.update {
                 it.copy(
                     isExporting = false,
                     exportedJson = json
                 )
             }
-        }.onFailure { e ->
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
             _backupUiState.update {
                 it.copy(
                     isExporting = false,
@@ -637,18 +648,21 @@ class TodoViewModel(
             )
         }
 
-        runCatching {
-            repository.importFromJson(json, policy).also {
-                repository.getReminderTodosSnapshot().forEach(alarmScheduler::schedule)
+        try {
+            val result = withContext(Dispatchers.Default) {
+                repository.importFromJson(json, policy).also {
+                    repository.getReminderTodosSnapshot().forEach(alarmScheduler::schedule)
+                }
             }
-        }.onSuccess { result ->
             _backupUiState.update {
                 it.copy(
                     isImporting = false,
                     importResult = result
                 )
             }
-        }.onFailure { e ->
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
             _backupUiState.update {
                 it.copy(
                     isImporting = false,
@@ -682,15 +696,18 @@ class TodoViewModel(
             )
         }
 
-        runCatching { repository.previewImportDuplicates(json) }
-            .onSuccess { preview ->
-                _importPreviewState.update { it.copy(isChecking = false, result = preview) }
+        try {
+            val preview = withContext(Dispatchers.Default) {
+                repository.previewImportDuplicates(json)
             }
-            .onFailure { e ->
-                _importPreviewState.update {
-                    it.copy(isChecking = false, error = BackupError(e))
-                }
+            _importPreviewState.update { it.copy(isChecking = false, result = preview) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            _importPreviewState.update {
+                it.copy(isChecking = false, error = BackupError(e))
             }
+        }
     }
 
     fun clearImportPreview() {

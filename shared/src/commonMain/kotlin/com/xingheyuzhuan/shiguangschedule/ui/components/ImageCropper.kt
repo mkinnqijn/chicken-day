@@ -161,7 +161,7 @@ fun ImageCropper(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(Unit) {
+                    .pointerInput(imageBitmap, cw, ch, cropWidth, cropHeight) {
                         detectTransformGestures { _, pan, zoom, _ ->
                             if (!isCropping) {
                                 val minScale = max(cropWidth / imageBitmap.width, cropHeight / imageBitmap.height)
@@ -229,26 +229,27 @@ fun ImageCropper(
                     onClick = {
                         coroutineScope.launch {
                             isCropping = true
+                            val croppedBytes = try {
+                                val imgW = imageBitmap.width * scale
+                                val imgH = imageBitmap.height * scale
+                                val imgStartX = (cw - imgW) / 2 + offset.x
+                                val imgStartY = (ch - imgH) / 2 + offset.y
 
-                            val imgW = imageBitmap.width * scale
-                            val imgH = imageBitmap.height * scale
-                            val imgStartX = (cw - imgW) / 2 + offset.x
-                            val imgStartY = (ch - imgH) / 2 + offset.y
+                                val srcLeft = max(0, ((cropRect.left - imgStartX) / scale).roundToInt())
+                                val srcTop = max(0, ((cropRect.top - imgStartY) / scale).roundToInt())
+                                val srcW = (cropWidth / scale).roundToInt()
+                                val srcH = (cropHeight / scale).roundToInt()
 
-                            val srcLeft = max(0, ((cropRect.left - imgStartX) / scale).roundToInt())
-                            val srcTop = max(0, ((cropRect.top - imgStartY) / scale).roundToInt())
-                            val srcW = (cropWidth / scale).roundToInt()
-                            val srcH = (cropHeight / scale).roundToInt()
-
-                            val croppedBytes = cropImageBitmapNative(
-                                source = imageBitmap,
-                                srcLeft = srcLeft,
-                                srcTop = srcTop,
-                                cropWidth = srcW,
-                                cropHeight = srcH
-                            )
-
-                            isCropping = false
+                                cropImageBitmapNative(
+                                    source = imageBitmap,
+                                    srcLeft = srcLeft,
+                                    srcTop = srcTop,
+                                    cropWidth = srcW,
+                                    cropHeight = srcH
+                                )
+                            } finally {
+                                isCropping = false
+                            }
                             onCropConfirmed(croppedBytes)
                         }
                     },

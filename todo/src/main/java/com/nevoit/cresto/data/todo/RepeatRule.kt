@@ -112,10 +112,12 @@ private fun RepeatRule.nextWeeklyOccurrence(after: LocalDate, step: Long): Local
         .orEmpty()
     if (selectedDays.isEmpty()) return after.plusWeeks(step)
 
+    val anchorWeekStart = anchorDate.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     var candidate = after.plusDays(1)
     val maxDaysToCheck = step * 7L + 7L
     repeat(maxDaysToCheck.toInt()) {
-        val weekDistance = java.time.temporal.ChronoUnit.WEEKS.between(anchorDate, candidate)
+        val candidateWeekStart = candidate.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val weekDistance = java.time.temporal.ChronoUnit.WEEKS.between(anchorWeekStart, candidateWeekStart)
         if (weekDistance >= 0 && weekDistance % step == 0L && candidate.dayOfWeek in selectedDays) {
             return candidate
         }

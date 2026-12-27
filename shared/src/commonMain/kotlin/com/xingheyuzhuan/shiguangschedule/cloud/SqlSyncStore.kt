@@ -51,11 +51,26 @@ class SqlSyncStore private constructor(private val database: SyncSql, private va
             for (table in tables) {
                 for ((key, value) in resolved.toMap()) {
                     if (key.substringBefore('/') != table.name || value == null) continue
-                    val orphan = table.requiredParents(value).any { (field, kind) ->
+                    val required = table.requiredParents(value)
+                    val orphan = required.any { (field, kind) ->
                         val parent = "$kind/${value.getValue(field).jsonPrimitive.content}"
                         if (parent in resolved) resolved[parent] == null else parent !in current.bodies
                     }
-                    if (orphan) resolved.remove(key)
+                    if (orphan) {
+                        resolved.remove(key)
+                        continue
+                    }
+                    // Null out optional parent references whose target disappeared locally during download
+                    // (e.g., time_table_combos.baseTimeTableId) so SQLite foreign keys do not abort apply().
+                    val missingOptional = table.fixedParents.filterKeys { it !in required }.mapNotNull { (field, kind) ->
+                        val id = value[field]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                        val parent = "$kind/$id"
+                        val exists = if (parent in resolved) resolved[parent] != null else parent in current.bodies
+                        field.takeUnless { exists }
+                    }
+                    if (missingOptional.isNotEmpty()) {
+                        resolved[key] = JsonObject(value + missingOptional.associateWith { JsonNull })
+                    }
                 }
             }
 

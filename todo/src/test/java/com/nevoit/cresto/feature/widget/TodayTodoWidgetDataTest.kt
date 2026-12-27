@@ -385,6 +385,23 @@ class TodayTodoWidgetDataTest {
         assertEquals(listOf(1), hidden.todos.map { it.id })
     }
 
+    @Test fun `recently completed overdue todo schedules completion expiry delay`() {
+        val now = today.atTime(15, 0)
+        val completedYesterday = todo(2).copy(
+            dueDate = today.minusDays(1),
+            isCompleted = true,
+            completedDateTime = now.minusMinutes(2)
+        )
+        assertEquals(
+            60_000L,
+            nextWidgetCompletionExpiryDelayMillis(
+                listOf(completedYesterday),
+                today,
+                now
+            )
+        )
+    }
+
     @Test fun `next overdue transition uses end time when present`() {
         val now = today.atTime(15, 0)
         val delay = nextWidgetOverdueTransitionDelayMillis(

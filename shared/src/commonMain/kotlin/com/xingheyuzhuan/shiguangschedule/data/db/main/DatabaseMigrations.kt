@@ -55,26 +55,32 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
             }
         }
 
-        // 2. 将数据插入新表
+        // 2. 将数据插入新表（仅在对应课表存在时迁移，避免孤儿 ID 触发外键约束错误）
         if (currentCourseTableId != null) {
-            connection.prepare(
-                """
-                INSERT INTO `course_table_config` (courseTableId, showWeekends, semesterStartDate, semesterTotalWeeks, defaultClassDuration, defaultBreakDuration, firstDayOfWeek)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """
-            ).use { stmt ->
+            val tableExists = connection.prepare("SELECT 1 FROM course_tables WHERE id = ? LIMIT 1").use { stmt ->
                 stmt.bindText(1, currentCourseTableId)
-                stmt.bindLong(2, showWeekends.toLong())
-                if (semesterStartDate != null) {
-                    stmt.bindText(3, semesterStartDate)
-                } else {
-                    stmt.bindNull(3)
-                }
-                stmt.bindLong(4, semesterTotalWeeks.toLong())
-                stmt.bindLong(5, defaultClassDuration.toLong())
-                stmt.bindLong(6, defaultBreakDuration.toLong())
-                stmt.bindLong(7, 1L)
                 stmt.step()
+            }
+            if (tableExists) {
+                connection.prepare(
+                    """
+                    INSERT INTO `course_table_config` (courseTableId, showWeekends, semesterStartDate, semesterTotalWeeks, defaultClassDuration, defaultBreakDuration, firstDayOfWeek)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """
+                ).use { stmt ->
+                    stmt.bindText(1, currentCourseTableId)
+                    stmt.bindLong(2, showWeekends.toLong())
+                    if (semesterStartDate != null) {
+                        stmt.bindText(3, semesterStartDate)
+                    } else {
+                        stmt.bindNull(3)
+                    }
+                    stmt.bindLong(4, semesterTotalWeeks.toLong())
+                    stmt.bindLong(5, defaultClassDuration.toLong())
+                    stmt.bindLong(6, defaultBreakDuration.toLong())
+                    stmt.bindLong(7, 1L)
+                    stmt.step()
+                }
             }
         }
 
@@ -149,12 +155,29 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
             """
         )
 
+        // 备份 course_weeks，避免外键开启时 DROP TABLE courses 级联清空排课周次
+        connection.execSQL(
+            """
+            CREATE TEMP TABLE `_migration_2_3_course_weeks` AS
+            SELECT courseId, weekNumber FROM course_weeks
+            """
+        )
+
         // 移除原表并重命名新表
         connection.execSQL("DROP TABLE courses")
         connection.execSQL("ALTER TABLE courses_new RENAME TO courses")
 
         // 重新创建必要的索引和外键索引
         connection.execSQL("CREATE INDEX IF NOT EXISTS `index_courses_courseTableId` ON `courses` (`courseTableId`)")
+
+        // 恢复排课周次
+        connection.execSQL(
+            """
+            INSERT OR IGNORE INTO `course_weeks` (courseId, weekNumber)
+            SELECT courseId, weekNumber FROM `_migration_2_3_course_weeks`
+            """
+        )
+        connection.execSQL("DROP TABLE `_migration_2_3_course_weeks`")
     }
 }
 

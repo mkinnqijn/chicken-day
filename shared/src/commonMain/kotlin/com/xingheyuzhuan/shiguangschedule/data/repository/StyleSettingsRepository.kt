@@ -109,13 +109,10 @@ class StyleSettingsRepository(
      * 将还原的字节数组与本地壁纸路径合并后写入 DataStore。
      */
     suspend fun restoreRawStyleBytes(bytes: ByteArray): Result<Unit> = runCatching {
-        val currentLocalProto = dataStore.data.first()
-        val localWallpaperPath = currentLocalProto.background_image_path
-
         val backupProto = ScheduleGridStyleProto.ADAPTER.decode(bytes)
-        val finalProto = backupProto.copy(background_image_path = localWallpaperPath)
-
-        dataStore.updateData { finalProto }
+        dataStore.updateData { currentLocalProto ->
+            backupProto.copy(background_image_path = currentLocalProto.background_image_path)
+        }
         _styleUpdatedChannel.trySend(Unit)
     }
 

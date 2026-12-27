@@ -97,11 +97,16 @@ fun openIgnoreBatteryOptimizationSettings(context: Context) {
     ).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    safelyStartActivity(context, intent) { openAppSettings(context) }
+    safelyStartActivity(context, intent) {
+        val listIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        safelyStartActivity(context, listIntent) { openAppSettings(context) }
+    }
 }
 
 /**
- * 安全启动 Activity，防止由于系统裁剪导致 ActivityNotFoundException
+ * 安全启动 Activity，防止由于系统裁剪导致 ActivityNotFoundException 或缺少权限导致的 SecurityException
  */
 private inline fun safelyStartActivity(
     context: Context,
@@ -110,7 +115,9 @@ private inline fun safelyStartActivity(
 ) {
     try {
         context.startActivity(intent)
-    } catch (e: ActivityNotFoundException) {
+    } catch (_: ActivityNotFoundException) {
+        onFallback()
+    } catch (_: SecurityException) {
         onFallback()
     }
 }

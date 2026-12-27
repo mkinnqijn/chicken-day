@@ -129,15 +129,7 @@ fun BackupScreen(
         FileManagerCallbacks(
             onFileImported = { bytes, _ ->
                 if (bytes != null) {
-                    scope.launch {
-                        try {
-                            // 将 ByteArray 转化为 Okio 的 Buffer/BufferedSource
-                            val buffer = Buffer().write(bytes)
-                            viewModel.importFromLocalZip(buffer)
-                        } catch (_: Exception) {
-                            snackbarHostState.showSnackbar(streamOpenFailedMsg)
-                        }
-                    }
+                    viewModel.importFromLocalZipAsync(bytes)
                 }
             },
             onFileExported = { success ->

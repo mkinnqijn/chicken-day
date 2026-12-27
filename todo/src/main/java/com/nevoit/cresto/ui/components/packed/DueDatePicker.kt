@@ -53,15 +53,17 @@ fun DueDatePicker(
     var selectedDay by remember { mutableIntStateOf(LocalDate.now().dayOfMonth) }
 
     val currentYear = LocalDate.now().year
+    val minYear = minOf(currentYear - 1, initialDate?.year ?: (currentYear - 1))
+    val maxYear = maxOf(currentYear + 20, initialDate?.year ?: (currentYear + 20))
     val noneString = stringResource(R.string.none)
-    val yearOptions = remember(currentYear, noneString) {
-        listOf(noneString) + ((currentYear - 1)..(currentYear + 20)).map { it.toString() }
+    val yearOptions = remember(minYear, maxYear, noneString) {
+        listOf(noneString) + (minYear..maxYear).map { it.toString() }
     }
 
     LaunchedEffect(isVisible) {
         if (isVisible) {
             initialDate?.let { date ->
-                selectedYearIndex = (date.year - (currentYear - 1)) + 1
+                selectedYearIndex = ((date.year - minYear) + 1).coerceIn(1, yearOptions.lastIndex)
                 selectedMonth = date.monthValue
                 selectedDay = date.dayOfMonth
             } ?: run {
@@ -80,9 +82,8 @@ fun DueDatePicker(
         }
     }
 
-    val daysInMonth = remember(selectedYearIndex, selectedMonth) {
-        val year =
-            if (selectedYearIndex > 0) selectedYearIndex - 1 + (currentYear - 1) else currentYear
+    val daysInMonth = remember(selectedYearIndex, selectedMonth, minYear) {
+        val year = if (selectedYearIndex > 0) minYear + selectedYearIndex - 1 else currentYear
         YearMonth.of(year, selectedMonth).lengthOfMonth()
     }
 
@@ -129,11 +130,12 @@ fun DueDatePicker(
                     icon = painterResource(id = R.drawable.ic_checkmark),
                     contentDescription = stringResource(R.string.done),
                     onClick = {
-                        if (selectedYearIndex == 0) {
+                        if (selectedYearIndex <= 0) {
                             onDateSelected(null)
                         } else {
-                            val year = selectedYearIndex - 1 + (currentYear - 1)
-                            onDateSelected(LocalDate.of(year, selectedMonth, selectedDay))
+                            val year = minYear + selectedYearIndex - 1
+                            val maxDay = YearMonth.of(year, selectedMonth).lengthOfMonth()
+                            onDateSelected(LocalDate.of(year, selectedMonth, selectedDay.coerceIn(1, maxDay)))
                         }
                         onDismiss()
                     },

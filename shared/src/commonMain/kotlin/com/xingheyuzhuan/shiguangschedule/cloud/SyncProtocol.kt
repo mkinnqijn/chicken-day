@@ -165,13 +165,31 @@ class SyncEngine(private val checkpoint: SyncCheckpoint, private val local: Loca
             val delta = (plan.target.keys + plan.expected.keys).filter { key ->
                 key !in plan.deferred && plan.target[key] != plan.expected[key]
             }.associateWith { plan.target[it] }
-            if (delta.isNotEmpty()) local.apply(plan.expected, delta)
+            if (delta.isNotEmpty()) {
+                try {
+                    local.apply(plan.expected, delta)
+                } catch (error: Throwable) {
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    // Uploads already committed remotely; clear the stale plan so the next pass can replan.
+                    state = state.copy(pending = null)
+                    checkpoint.write(state)
+                    throw error
+                }
+            }
             val removed = delta.filterValues { it == null }.keys
-            val pendingDeleteConflicts = if (removed.isNotEmpty()) {
+            val divergedKeys = mutableSetOf<String>()
+            val pendingConflicts = mutableMapOf<String, JsonObject>()
+            if (delta.isNotEmpty()) {
                 val current = local.snapshot()
-                plan.expected.filterKeys { it in removed && it in current }
-            } else emptyMap()
-            val anchor = plan.target + state.anchor.filterKeys { it in plan.deferred } + pendingDeleteConflicts
+                for (key in delta.keys) {
+                    if (current[key] != plan.target[key]) {
+                        divergedKeys.add(key)
+                        plan.expected[key]?.let { pendingConflicts[key] = it }
+                    }
+                }
+            }
+            val anchor = plan.target.filterKeys { it !in divergedKeys } +
+                state.anchor.filterKeys { it in plan.deferred } + pendingConflicts
             state = completed.copy(cursor = plan.cursor, known = plan.known, anchor = anchor,
                 pending = null, conflictCount = state.conflictCount + plan.addedConflicts,
                 refreshPending = delta.isNotEmpty())
@@ -182,11 +200,11 @@ class SyncEngine(private val checkpoint: SyncCheckpoint, private val local: Loca
                 checkpoint.write(state)
             }
             if (plan.batches.isEmpty()) {
-                if (pendingDeleteConflicts.isEmpty()) return@withLock state.conflictCount
+                if (divergedKeys.isEmpty()) return@withLock state.conflictCount
                 // A deferred reparent may need the old parent until a later batch supplies
                 // the new one. Keep the old anchor and wait rather than retrying eight times.
                 if (plan.deferred.isNotEmpty() &&
-                    referencedDeletes(plan.expected, plan.target, removed).containsAll(pendingDeleteConflicts.keys)
+                    referencedDeletes(plan.expected, plan.target, removed).containsAll(divergedKeys)
                 ) return@withLock state.conflictCount
             }
         }

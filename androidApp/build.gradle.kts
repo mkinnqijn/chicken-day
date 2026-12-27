@@ -27,6 +27,15 @@ require(cloudPublicKey == "\"\"" || cloudPublicKey.startsWith("\"sb_publishable_
     "Use a Supabase publishable key"
 }
 
+val releaseStoreFile = providers.gradleProperty("CHICKEN_RELEASE_STORE_FILE")
+    .orElse(providers.environmentVariable("CHICKEN_RELEASE_STORE_FILE")).orNull.orEmpty()
+val releaseStorePassword = providers.gradleProperty("CHICKEN_RELEASE_STORE_PASSWORD")
+    .orElse(providers.environmentVariable("CHICKEN_RELEASE_STORE_PASSWORD")).orNull.orEmpty()
+val releaseKeyAlias = providers.gradleProperty("CHICKEN_RELEASE_KEY_ALIAS")
+    .orElse(providers.environmentVariable("CHICKEN_RELEASE_KEY_ALIAS")).orNull.orEmpty()
+val releaseKeyPassword = providers.gradleProperty("CHICKEN_RELEASE_KEY_PASSWORD")
+    .orElse(providers.environmentVariable("CHICKEN_RELEASE_KEY_PASSWORD")).orNull.orEmpty()
+
 android {
     namespace = "com.xingheyuzhuan.shiguangschedule"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -50,6 +59,14 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        if (releaseStoreFile.isNotBlank()) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -66,7 +83,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            if (releaseStoreFile.isNotBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
 
         // The downloadable build keeps the existing test app's package and signing identity.

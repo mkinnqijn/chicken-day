@@ -35,9 +35,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -63,10 +67,14 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
     private val syncLock = Mutex()
     private val foreground = MutableStateFlow(false)
     private val validated = MutableStateFlow<Network?>(null)
+    private val applyingRemote = MutableStateFlow(false)
+    @Volatile
+    private var suppressLocalSyncUntilMs: Long = 0L
     val account = CloudAccount(api, vault, vault)
     private val report = CloudSyncReport(fs, File(root, "last-success").toOkioPath())
     val status = report.status
     val lastSuccess = report.lastSuccess
+    @Volatile
     private var viewsRefreshed = false
     val preMergeBackup = AndroidSyncBackup(app, appStorage, koin.get(), koin.get(), root)
     private val workManager by lazy { WorkManager.getInstance(app) }
@@ -109,8 +117,15 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
-        app.getSystemService(ConnectivityManager::class.java)
-            .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+        val connectivity = app.getSystemService(ConnectivityManager::class.java)
+        connectivity.activeNetwork?.let { active ->
+            if (connectivity.getNetworkCapabilities(active)
+                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            ) {
+                validated.value = active
+            }
+        }
+        connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                     if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
                         if (validated.getAndUpdate { network } != network) requestSync()
@@ -154,21 +169,26 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
             }
         }
         scope.launch {
-            courseSql.changes().collect { requestSync() }
+            @OptIn(kotlinx.coroutines.FlowPreview::class)
+            merge(
+                courseSql.changes().drop(1),
+                todoDb.invalidationTracker.createFlow("todo_items", "sub_todo_items", "repeat_rules", "todo_groups").drop(1),
+                style.styleFlow.drop(1),
+                koin.get<AppSettingsRepository>().getAppSettings().drop(1)
+            )
+                .filter { !applyingRemote.value && System.currentTimeMillis() >= suppressLocalSyncUntilMs }
+                .debounce(750L)
+                .collect {
+                    requestSync()
+                }
         }
-        scope.launch {
-            todoDb.invalidationTracker.createFlow("todo_items", "sub_todo_items", "repeat_rules", "todo_groups")
-                .collect { requestSync() }
-        }
-        scope.launch { style.styleFlow.collect { requestSync() } }
-        scope.launch { koin.get<AppSettingsRepository>()
-            .getAppSettings().collect { requestSync() } }
     }
 
     fun requestSync() {
         if (account.session.value == null) return
-        scheduler.request()
-        if (validated.value == null) {
+        if (validated.value != null) {
+            scheduler.request()
+        } else {
             workManager.enqueueUniqueWork(RECONNECT, ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<CloudSyncWorker>().setConstraints(network).build())
         }
@@ -178,7 +198,7 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
 
     private suspend fun performSync(): Boolean {
         val result = syncForWidget()
-        if (result == WidgetCloudResult.Synced) updateAllWidgets(app)
+        if (result == WidgetCloudResult.Synced && viewsRefreshed) updateAllWidgets(app)
         return result != WidgetCloudResult.Failed
     }
 
@@ -195,9 +215,13 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
         val uid = account.session.value?.user?.id ?: return@withLock WidgetCloudResult.LocalOnly
         val synced = report.sync {
             viewsRefreshed = false
-            val conflicts = engine.sync(account.transport(uid))
-            if (!viewsRefreshed) refreshViews()
-            conflicts
+            applyingRemote.value = true
+            try {
+                engine.sync(account.transport(uid))
+            } finally {
+                if (viewsRefreshed) suppressLocalSyncUntilMs = System.currentTimeMillis() + 400L
+                applyingRemote.value = false
+            }
         }
         if (synced) WidgetCloudResult.Synced else WidgetCloudResult.Failed
     }
@@ -207,6 +231,15 @@ internal class AndroidCloudSync(private val app: Application, config: SupabaseCo
         koin.get<SyncManager>().scheduleCourseAlarms()
         TodayTodoWidgetRefresh.request(app, "cloud_sync")
         viewsRefreshed = true
+    }
+
+    suspend fun clearLocalStateForDataWipe() = syncLock.withLock {
+        account.logout()
+        workManager.cancelUniqueWork(PERIODIC)
+        workManager.cancelUniqueWork(RECONNECT)
+        File(root, "checkpoint.json").delete()
+        File(root, "last-success").delete()
+        status.value = CloudStatus.Idle
     }
 
     suspend fun logout() = syncLock.withLock {
@@ -231,6 +264,12 @@ class CloudSyncWorker(context: Context, parameters: WorkerParameters) : Coroutin
     override suspend fun doWork(): Result {
         if (applicationContext.isLibraryProtected()) return Result.retry()
         val cloud = (applicationContext as? com.xingheyuzhuan.shiguangschedule.MyApplication)?.cloudSync
-        return if (cloud == null || cloud.syncNow()) Result.success() else Result.retry()
+        return if (cloud == null || cloud.syncNow()) {
+            Result.success()
+        } else if (runAttemptCount >= 3) {
+            Result.failure()
+        } else {
+            Result.retry()
+        }
     }
 }

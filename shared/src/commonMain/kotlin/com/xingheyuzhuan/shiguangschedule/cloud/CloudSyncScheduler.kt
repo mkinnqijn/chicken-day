@@ -130,9 +130,13 @@ suspend fun watchCloudRealtime(
     requestSync: () -> Unit
 ) {
     var retryMillis = 3_000L
+    var rejectedToken: String? = null
     while (true) {
+        var currentToken: String? = null
         try {
-            val token = account.accessToken(user)
+            val token = account.accessToken(user, rejectedToken = rejectedToken)
+            currentToken = token
+            rejectedToken = null
             withTimeoutOrNull(5 * 60_000L) {
                 api.realtime(user, token).collect {
                     retryMillis = 3_000L
@@ -141,6 +145,11 @@ suspend fun watchCloudRealtime(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (_: RealtimeRejectedException) {
+            rejectedToken = currentToken
+            delay(retryMillis)
+            retryMillis = (retryMillis * 2).coerceAtMost(30_000L)
+            continue
         } catch (_: Exception) {
             delay(retryMillis)
             retryMillis = (retryMillis * 2).coerceAtMost(30_000L)

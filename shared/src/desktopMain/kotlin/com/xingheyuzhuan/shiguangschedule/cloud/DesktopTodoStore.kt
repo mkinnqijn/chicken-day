@@ -88,7 +88,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
             try {
                 block(NativeConnection(db)).also { db.execSQL("COMMIT") }
             } catch (error: Throwable) {
-                db.execSQL("ROLLBACK")
+                runCatching { db.execSQL("ROLLBACK") }.exceptionOrNull()?.let(error::addSuppressed)
                 throw error
             }
         }
@@ -207,7 +207,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
                 sql.execute("UPDATE todo_items SET repeatRuleId=NULL WHERE id=?", listOf(todoId))
             }
         } else {
-            val updated = if (series != null && previousRule != null && row != null) {
+            val updated = if (series != null && previousRule != null) {
                 sql.updateSeriesDraft(todoId, series, row, previousRule, draft, arguments)
             } else draft
             sql.updateRule(todoId, row, updated)
@@ -399,7 +399,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
         if (anotherTemplate.isNotEmpty()) return
         val date = ((row["occurrenceDate"] ?: row["dueDate"]) as? String)?.agendaDate() ?: return
         val count = query("SELECT count(*) AS n FROM todo_items WHERE seriesId=?", listOf(series)).single()["n"] as Long
-        val next = rule.copy(createsNextOnCompletion = true).nextAfterCompletion(date, count.toInt()) ?: return
+        val next = nextLiveAgendaSlot(rule.copy(createsNextOnCompletion = true), date, count.toInt(), series) ?: return
         copyOccurrence(row, next, retainAfterUndo = true)
     }
 

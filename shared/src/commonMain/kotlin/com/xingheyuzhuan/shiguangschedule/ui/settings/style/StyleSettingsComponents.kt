@@ -574,7 +574,10 @@ fun StyleSliderItem(
         }
         Slider(
             value = value,
-            onValueChange = { onValueChange(snapStyleSliderValue(it, range, stepValue)) },
+            onValueChange = {
+                val snapped = snapStyleSliderValue(it, range, stepValue)
+                if (snapped != value) onValueChange(snapped)
+            },
             valueRange = range,
             steps = if (steps > 0) steps else 0,
             modifier = Modifier.height(32.dp),

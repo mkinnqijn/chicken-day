@@ -67,7 +67,7 @@ object TinyNativeRenderer {
             // 颜色渲染
             val style = snapshot.style
             val colorInt = nextCourse.color_int
-            if (style != null && colorInt < style.course_color_maps.size) {
+            if (style != null && colorInt in style.course_color_maps.indices) {
                 val colorPair = style.course_color_maps[colorInt]
                 rv.setInt(R.id.bubble_bg_image, "setColorFilter", colorPair.light_color.toInt())
                 rv.setInt(R.id.bubble_bg_image_dark, "setColorFilter", colorPair.dark_color.toInt())

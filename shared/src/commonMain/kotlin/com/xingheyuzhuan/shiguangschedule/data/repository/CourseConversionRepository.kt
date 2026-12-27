@@ -24,6 +24,8 @@ import com.xingheyuzhuan.shiguangschedule.tool.IcsExportTool
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.koin.core.annotation.Single
 import kotlin.random.Random
 import kotlin.time.Clock
@@ -91,6 +93,7 @@ class CourseConversionRepository(
     private fun validateCourseConfigOrThrow(config: CourseConfigJsonModel) {
         require(config.semesterTotalWeeks in 1..MAX_WEEKS) { "学期总周数应为 1 到 30" }
         require(config.firstDayOfWeek in 1..7) { "每周起始日无效" }
+        config.semesterStartDate?.let { LocalDate.parse(it) }
     }
 
     // An exported snapshot keeps dormant courses when the user shortens the semester
@@ -226,7 +229,7 @@ class CourseConversionRepository(
                     customStartTime = jsonCourse.customStartTime,
                     customEndTime = jsonCourse.customEndTime,
                     colorInt = courseIndex,
-                    remark = null,
+                    remark = jsonCourse.remark?.take(300)?.ifBlank { null },
                     widgetShortName = jsonCourse.widgetShortName?.trim()?.takeIf { it.isNotEmpty() }
                 )
             )
@@ -356,9 +359,11 @@ class CourseConversionRepository(
                 )
             }
             timeScheduleRepository.writeExclusiveTimeTable(timeTableToSave, timeSlotEntities)
-        } else {
+        } else if (fullRestore) {
             val currentSlots = timeSlotDao.getTimeSlotsOnceByTimeTableId(tableId)
             timeScheduleRepository.writeExclusiveTimeTable(timeTableToSave, currentSlots)
+        } else {
+            database.timeTableDao().insertOrUpdate(timeTableToSave)
         }
 
         // 处理配置数据
@@ -409,7 +414,8 @@ class CourseConversionRepository(
                 number = jsonModel.number,
                 startTime = jsonModel.startTime,
                 endTime = jsonModel.endTime,
-                timeTableId = tableId
+                timeTableId = tableId,
+                alias = jsonModel.alias?.take(5)
             )
         }
 
@@ -452,10 +458,8 @@ class CourseConversionRepository(
      * 将指定课表下的所有数据导出为一个完整的 JSON 模型。
      */
     suspend fun exportCourseTableToJson(tableId: String, includeDependencies: Boolean = true): CourseTableExportModel? {
+        if (database.courseTableDao().getCourseTableById(tableId) == null) return null
         val coursesWithWeeks = courseDao.getCoursesWithWeeksByTableId(tableId).first()
-        if (coursesWithWeeks.isEmpty() && appSettingsRepository.getCourseConfigOnce(tableId) == null) {
-            return null
-        }
 
         val exportCourses = coursesWithWeeks.map { courseWithWeeks ->
             val course = courseWithWeeks.course
@@ -506,18 +510,33 @@ class CourseConversionRepository(
             showWeekends = configToExport.showWeekends
         )
         val binding = timeScheduleRepository.getBinding(tableId)
-        val type = binding?.targetType ?: CourseTimeBinding.TargetType.SINGLE
-        val target = binding?.targetId?.takeUnless { type == CourseTimeBinding.TargetType.SINGLE && it == tableId }
-        val schedule = ScheduleBinding(type.name, target)
-        val library = if (includeDependencies && target != null) {
-            database.exportScheduleLibrary(listOf(schedule))
+        val rawType = binding?.targetType ?: CourseTimeBinding.TargetType.SINGLE
+        val rawTarget = binding?.targetId?.takeUnless { rawType == CourseTimeBinding.TargetType.SINGLE && it == tableId }
+        val validBinding = when (rawType) {
+            CourseTimeBinding.TargetType.SINGLE -> {
+                if (rawTarget == null || timeScheduleRepository.getTimeTableOnce(rawTarget) != null) {
+                    ScheduleBinding(rawType.name, rawTarget)
+                } else {
+                    ScheduleBinding(CourseTimeBinding.TargetType.SINGLE.name, null)
+                }
+            }
+            CourseTimeBinding.TargetType.COMBO -> {
+                if (rawTarget != null && database.timeTableComboDao().getComboById(rawTarget) != null) {
+                    ScheduleBinding(rawType.name, rawTarget)
+                } else {
+                    ScheduleBinding(CourseTimeBinding.TargetType.SINGLE.name, null)
+                }
+            }
+        }
+        val library = if (includeDependencies && validBinding.targetId != null) {
+            database.exportScheduleLibrary(listOf(validBinding))
         } else null
 
         return CourseTableExportModel(
             courses = exportCourses,
             timeSlots = exportTimeSlots,
             config = exportConfig,
-            schedule = schedule.copy(library = library)
+            schedule = validBinding.copy(library = library)
         )
     }
 
@@ -556,18 +575,34 @@ class CourseConversionRepository(
     suspend fun syncCurrentTableToSystemCalendar(): Boolean {
         val appSettings = appSettingsRepository.getAppSettingsOnce()
         val currentTableId = appSettings.currentCourseTableId
-        if (currentTableId.isEmpty()) return true
-
-        val courses = courseDao.getCoursesWithWeeksByTableId(currentTableId).first()
+        val courses = if (currentTableId.isNotEmpty()) {
+            courseDao.getCoursesWithWeeksByTableId(currentTableId).first()
+        } else {
+            emptyList()
+        }
         val alarmMinutes = appSettings.remindBeforeMinutes
-        val courseConfig = appSettingsRepository.getCourseConfigOnce(currentTableId)
+        val courseConfig = if (currentTableId.isNotEmpty()) {
+            appSettingsRepository.getCourseConfigOnce(currentTableId)
+        } else {
+            null
+        }
 
         val semesterStartDate = courseConfig?.semesterStartDate?.let {
             try { LocalDate.parse(it) } catch (_: Exception) { null }
-        } ?: return true
-
-        if (courseConfig.semesterTotalWeeks <= 0 || courses.isEmpty()) {
-            return true
+        }
+        if (semesterStartDate == null || courseConfig.semesterTotalWeeks <= 0 || courses.isEmpty()) {
+            // Still invoke platform calendar sync with empty courses so stale previously synced events are removed.
+            val fallbackDate = semesterStartDate
+                ?: kotlin.time.Clock.System.now().toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault()).date
+            return CalendarAccountManager.syncCurrentTableToSystemCalendar(
+                courses = emptyList(),
+                getTimeSlotsForDate = { emptyList() },
+                semesterStartDate = fallbackDate,
+                semesterTotalWeeks = 0,
+                firstDayOfWeekInt = courseConfig?.firstDayOfWeek ?: 1,
+                alarmMinutes = alarmMinutes,
+                skippedDates = appSettings.skippedDates
+            )
         }
 
         return CalendarAccountManager.syncCurrentTableToSystemCalendar(

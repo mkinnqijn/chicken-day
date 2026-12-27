@@ -72,6 +72,25 @@ class RepeatRuleTest {
         assertFalse(rule.occursOn(date("2026-10-22")))
     }
 
+    @Test
+    fun weeklyRule_intervalTwoAlignsToCalendarWeeks() {
+        val rule = repeatRule(
+            frequency = RepeatFrequency.Weekly,
+            anchorDate = date("2026-01-07") // Wednesday
+        ).copy(interval = 2, weekdays = "MONDAY,WEDNESDAY")
+
+        assertEquals(
+            listOf(
+                date("2026-01-07"),
+                date("2026-01-19"),
+                date("2026-01-21"),
+                date("2026-02-02"),
+                date("2026-02-04")
+            ),
+            rule.occurrencesBetween(date("2026-01-07"), date("2026-02-06"))
+        )
+    }
+
     private fun repeatRule(
         frequency: RepeatFrequency,
         anchorDate: LocalDate,

@@ -10,7 +10,7 @@ import com.nevoit.glasense.core.interaction.DimIndication
 fun Modifier.nullClickable(
     enabled: Boolean = true
 ): Modifier {
-    if (!enabled) return Modifier
+    if (!enabled) return this
     return composed {
         this.clickable(
             interactionSource = remember { MutableInteractionSource() },

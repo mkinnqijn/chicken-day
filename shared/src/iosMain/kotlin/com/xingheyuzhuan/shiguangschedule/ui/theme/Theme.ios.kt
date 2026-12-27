@@ -2,7 +2,7 @@ package com.xingheyuzhuan.shiguangschedule.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import platform.UIKit.UIApplication
 import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIWindow
@@ -13,8 +13,12 @@ actual fun SetupPlatformThemeEffects(
     colorScheme: ColorScheme,
     darkTheme: Boolean
 ) {
-    SideEffect {
-        val uiStyle = UIUserInterfaceStyle.UIUserInterfaceStyleUnspecified
+    LaunchedEffect(darkTheme) {
+        val uiStyle = if (darkTheme) {
+            UIUserInterfaceStyle.UIUserInterfaceStyleDark
+        } else {
+            UIUserInterfaceStyle.UIUserInterfaceStyleLight
+        }
 
         UIApplication.sharedApplication.connectedScenes.forEach { scene ->
             (scene as? UIWindowScene)?.windows?.forEach { window ->

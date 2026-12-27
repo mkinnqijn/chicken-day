@@ -130,6 +130,9 @@ class AiTodoExtractor {
 
     private fun parseAssistantResponse(rawResponseText: String): EventResponse {
         val assistantText = extractAssistantContent(rawResponseText)
+        if (assistantText.equals("Error: No tasks", ignoreCase = true)) {
+            return EventResponse(quantity = 0, items = emptyList())
+        }
         val cleanedJsonText = cleanJsonString(assistantText)
         if (cleanedJsonText.isEmpty()) {
             throw IllegalStateException("模型返回了空内容")
@@ -353,19 +356,23 @@ class AiTodoExtractor {
         if (rawUrl.isBlank()) return defaultEndpoint
 
         val normalized = rawUrl.trim().trimEnd('/')
-        return if (normalized.endsWith("/chat/completions")) {
-            normalized
-        } else {
-            "$normalized/v1/chat/completions"
+        return when {
+            normalized.endsWith("/chat/completions") -> normalized
+            normalized.endsWith("/v1") -> "$normalized/chat/completions"
+            else -> "$normalized/v1/chat/completions"
         }
     }
 
-    private fun requestBigModel(
+    private suspend fun requestBigModel(
         endpoint: String,
         apiKey: String,
         model: String,
         messages: List<BigModelMessage>
     ): String {
+        val uri = java.net.URI.create(endpoint)
+        if (apiKey.isNotBlank() && uri.scheme.equals("http", ignoreCase = true) && !isLocalOrPrivateHttpHost(uri.host)) {
+            throw IllegalArgumentException("为保护 API Key，公网接口请使用 HTTPS 地址（本机或局域网地址仍允许 HTTP）")
+        }
         val requestBody = json.encodeToString(
             BigModelRequest(
                 model = model,
@@ -373,7 +380,7 @@ class AiTodoExtractor {
             )
         )
 
-        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+        val connection = (uri.toURL().openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
             readTimeout = 30_000
@@ -382,22 +389,33 @@ class AiTodoExtractor {
             setRequestProperty("Authorization", "Bearer $apiKey")
         }
 
-        return try {
-            connection.outputStream.use { output ->
-                output.write(requestBody.toByteArray(Charsets.UTF_8))
+        return kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation {
+                runCatching { connection.disconnect() }
             }
+            try {
+                connection.outputStream.use { output ->
+                    output.write(requestBody.toByteArray(Charsets.UTF_8))
+                }
 
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream.readAllText()
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val text = stream.readAllText()
 
-            if (code !in 200..299) {
-                throw IllegalStateException("请求失败($code): $text")
+                if (code !in 200..299) {
+                    if (continuation.isActive) {
+                        continuation.resumeWith(Result.failure(IllegalStateException("请求失败($code): $text")))
+                    }
+                } else if (continuation.isActive) {
+                    continuation.resumeWith(Result.success(text))
+                }
+            } catch (error: Exception) {
+                if (continuation.isActive) {
+                    continuation.resumeWith(Result.failure(error))
+                }
+            } finally {
+                connection.disconnect()
             }
-
-            text
-        } finally {
-            connection.disconnect()
         }
     }
 
@@ -412,8 +430,17 @@ class AiTodoExtractor {
         return if (content is JsonPrimitive) content.content.trim() else content.toString().trim()
     }
 
+    private fun isLocalOrPrivateHttpHost(host: String?): Boolean {
+        val h = host?.lowercase()?.trim() ?: return false
+        if (h == "localhost" || h == "::1" || h == "[::1]" || h.endsWith(".local") || h.endsWith(".lan")) return true
+        if (h.startsWith("127.") || h.startsWith("10.") || h.startsWith("192.168.")) return true
+        val match = PRIVATE_172_REGEX.matchEntire(h) ?: return false
+        return match.groupValues[1].toIntOrNull()?.let { it in 16..31 } == true
+    }
+
     private companion object {
         const val DEFAULT_AI_MODEL = "glm-4-flash"
+        val PRIVATE_172_REGEX = Regex("""^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$""")
 
         val BRACKETED_LOCATION_REGEX = Regex("""[（(]\s*地点\s*[:：]?\s*([^）)]*?)\s*[）)]""")
         val TRAILING_LOCATION_REGEX =

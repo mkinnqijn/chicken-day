@@ -229,7 +229,14 @@ private fun NSData.toByteArray(): ByteArray {
 }
 
 private fun NSData.toImageBitmap(): androidx.compose.ui.graphics.ImageBitmap? =
-    runCatching { Image.makeFromEncoded(toByteArray()).toComposeImageBitmap() }.getOrNull()
+    runCatching {
+        val image = Image.makeFromEncoded(toByteArray())
+        try {
+            image.toComposeImageBitmap()
+        } finally {
+            image.close()
+        }
+    }.getOrNull()
 
 @OptIn(BetaInteropApi::class, ExperimentalForeignApi::class)
 private fun writeTemporaryFile(fileName: String, bytes: ByteArray): NSURL? {

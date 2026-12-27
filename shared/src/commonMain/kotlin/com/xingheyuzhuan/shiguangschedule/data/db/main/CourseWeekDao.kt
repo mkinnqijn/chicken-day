@@ -49,4 +49,8 @@ interface CourseWeekDao {
      */
     @Query("DELETE FROM course_weeks WHERE courseId IN (:courseIds) AND weekNumber = :weekNumber")
     suspend fun deleteCourseWeeksForCourseAndWeek(courseIds: List<String>, weekNumber: Int)
+
+    @Query("""DELETE FROM course_weeks WHERE weekNumber = :weekNumber
+        AND courseId IN (SELECT id FROM courses WHERE courseTableId = :tableId AND day IN (:days))""")
+    suspend fun deleteCourseWeeksByTableWeekDays(tableId: String, weekNumber: Int, days: List<Int>)
 }

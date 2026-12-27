@@ -67,6 +67,9 @@ interface TodoDao {
     @Query("DELETE FROM repeat_rules")
     suspend fun deleteAllRepeatRules()
 
+    @Query("DELETE FROM todo_groups")
+    suspend fun deleteAllGroups()
+
     @Query("DELETE FROM repeat_rules WHERE id = :id")
     suspend fun deleteRepeatRuleById(id: String)
 

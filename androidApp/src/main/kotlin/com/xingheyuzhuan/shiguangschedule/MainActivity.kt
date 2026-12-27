@@ -23,7 +23,6 @@ import com.nevoit.cresto.feature.widget.TodayTodoWidgetRefresh
 import com.xingheyuzhuan.shiguangschedule.service.CourseAlarmReceiver
 import com.xingheyuzhuan.shiguangschedule.cloud.AndroidCloudSettings
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -33,6 +32,7 @@ class MainActivity : AppCompatActivity() {
     private var openAgenda by mutableStateOf(false)
     private var widgetAddRequested by mutableStateOf(false)
     private var recognitionError by mutableStateOf<String?>(null)
+    private var lastHandledShareBatchIds: Set<String> = emptySet()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -43,12 +43,20 @@ class MainActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 try {
                     RecognitionEvents.restoreSharedReviews(applicationContext)
-                    RecognitionEvents.pendingTodos.first { batches ->
-                        batches.any { it.source == AiExtractSource.Share }
+                    RecognitionEvents.pendingTodos.collect { batches ->
+                        val shareBatchIds = batches
+                            .filter { it.source == AiExtractSource.Share }
+                            .map { it.id }
+                            .toSet()
+                        if (shareBatchIds.isEmpty()) {
+                            lastHandledShareBatchIds = emptySet()
+                        } else if (!lastHandledShareBatchIds.containsAll(shareBatchIds)) {
+                            lastHandledShareBatchIds = shareBatchIds
+                            // Review is available even when Android notifications are disabled.
+                            // A direct course or widget request takes priority over opening review.
+                            if (!openCourseSchedule && !widgetAddRequested) openAgenda = true
+                        }
                     }
-                    // Review is available even when Android notifications are disabled.
-                    // A direct course or widget request takes priority over opening review.
-                    if (!openCourseSchedule && !widgetAddRequested) openAgenda = true
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {

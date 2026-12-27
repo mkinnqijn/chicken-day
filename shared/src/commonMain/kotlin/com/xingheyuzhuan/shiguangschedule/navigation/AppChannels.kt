@@ -38,5 +38,6 @@ object AddEditCourseChannel {
     fun sendEvent(data: PresetCourseData) {
         channel.trySend(data)
     }
+    fun consumePreset(): PresetCourseData? = channel.tryReceive().getOrNull()
     val presetDataFlow = channel.receiveAsFlow()
 }

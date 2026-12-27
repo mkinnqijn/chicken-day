@@ -5,6 +5,7 @@ import androidx.work.Configuration
 import com.nevoit.cresto.data.todo.LibraryProblem
 import com.nevoit.cresto.data.todo.ProtectedLibrary
 import com.nevoit.cresto.data.todo.TodoModule
+import com.nevoit.cresto.data.todo.TodoRepository
 import com.nevoit.cresto.data.todo.prepareLibrary
 import com.xingheyuzhuan.shiguangschedule.data.repository.recoverCourseImports
 import com.nevoit.cresto.initializeTodoSettings
@@ -56,6 +57,7 @@ class MyApplication : Application(), Configuration.Provider, ProtectedLibrary {
         if (libraryProblem != null) return
         startTodoServices(this, koin.get())
         cloudSync = AndroidCloudSync.create(this)?.also(AndroidCloudSync::start)
+        TodoRepository.onBeforeClearAllData = { cloudSync?.clearLocalStateForDataWipe() }
         GlobalContext.get().get<com.xingheyuzhuan.shiguangschedule.data.sync.SyncManager>()
     }
 }

@@ -16,7 +16,8 @@ internal fun IosAgendaSnapshot.markedAgendaDays(dates: List<LocalDate>): Set<Loc
     }
     val templates = visible.filter { it.ruleId != null && it.seriesId != null }.groupBy { it.seriesId to it.ruleId }
     for (rows in templates.values) {
-        val template = rows.minWith(compareBy({ it.occurrenceDate ?: it.dueDate }, { it.id }))
+        val datedRows = rows.filter { it.dueDate?.agendaDate() != null }
+        val template = datedRows.minWithOrNull(compareBy({ it.occurrenceDate ?: it.dueDate }, { it.id })) ?: continue
         val rule = template.rule ?: continue
         if (rule.frequency == AgendaFrequency.Daily && rule.createsNextOnCompletion) continue
         val start = template.dueDate?.agendaDate() ?: continue

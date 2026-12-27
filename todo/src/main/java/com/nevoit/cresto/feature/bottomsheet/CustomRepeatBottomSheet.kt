@@ -659,11 +659,14 @@ private fun RepeatEndDatePicker(
     val selectedMonth = remember { mutableIntStateOf(minDate.monthValue) }
     val selectedDay = remember { mutableIntStateOf(minDate.dayOfMonth) }
 
-    fun selectedDate(): LocalDate = LocalDate.of(
-        selectedYear.intValue,
-        selectedMonth.intValue,
-        selectedDay.intValue
-    )
+    fun selectedDate(): LocalDate {
+        val maxDay = YearMonth.of(selectedYear.intValue, selectedMonth.intValue).lengthOfMonth()
+        return LocalDate.of(
+            selectedYear.intValue,
+            selectedMonth.intValue,
+            selectedDay.intValue.coerceIn(1, maxDay)
+        )
+    }
 
     LaunchedEffect(isVisible, initialDate, minDate) {
         if (isVisible) {

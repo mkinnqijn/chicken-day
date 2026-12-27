@@ -170,6 +170,7 @@ fun AddEditCourseScreen(
                         }
                     }
                     IconButton(
+                        enabled = !uiState.isSaving,
                         onClick = {
                             if (uiState.name.isBlank()) {
                                 ToastManager.show(nameEmptyText)

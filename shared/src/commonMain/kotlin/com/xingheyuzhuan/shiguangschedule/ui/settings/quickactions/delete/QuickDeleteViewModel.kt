@@ -53,6 +53,7 @@ data class QuickDeleteUiState(
     // 预览数据
     val affectedCourses: List<AffectedCourseItem> = emptyList(),
     val semesterStartDate: LocalDate? = null,
+    val totalWeeks: Int = 20,
     val firstDayOfWeek: Int = 1,
     val isLoading: Boolean = false,
     val errorMessage: UiTextRes? = null,
@@ -67,6 +68,7 @@ class QuickDeleteViewModel(
 
     private val _uiState = MutableStateFlow(QuickDeleteUiState())
     val uiState: StateFlow<QuickDeleteUiState> = _uiState.asStateFlow()
+    private var previewJob: kotlinx.coroutines.Job? = null
 
     init {
         loadInitialData()
@@ -90,6 +92,7 @@ class QuickDeleteViewModel(
                     allCourseTables = allTables,
                     selectedCourseTable = selectedTable,
                     firstDayOfWeek = courseConfig?.firstDayOfWeek ?: 1,
+                    totalWeeks = (courseConfig?.semesterTotalWeeks ?: 20).coerceIn(1, 30),
                     semesterStartDate = semesterStartDate
                 ) }
             } catch (_: Exception) {
@@ -145,16 +148,16 @@ class QuickDeleteViewModel(
      * 核心刷新预览：将多维度选择转换为 (周次, 星期) 的并集
      */
     private fun refreshPreview() {
-        viewModelScope.launch {
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
             val state = _uiState.value
             val tableId = state.selectedCourseTable?.id ?: return@launch
-            val semesterStart = state.semesterStartDate ?: return@launch
 
             val noWeekDaySelection = state.selectedWeeks.isEmpty() || state.selectedDays.isEmpty()
             val noDateRangeSelection = state.startDate == null || state.endDate == null
 
             if (noWeekDaySelection && noDateRangeSelection) {
-                _uiState.update { it.copy(affectedCourses = emptyList()) }
+                _uiState.update { it.copy(affectedCourses = emptyList(), isLoading = false) }
                 return@launch
             }
 
@@ -168,15 +171,18 @@ class QuickDeleteViewModel(
                 }
             }
 
-            // 处理：日期范围转换
-            state.startDate?.let { start ->
-                state.endDate?.let { end ->
-                    var curr: LocalDate = start
-                    while (curr <= end) {
-                        val w = appSettingsRepository.quickActionWeek(curr, semesterStart, state.firstDayOfWeek)
-                        val d = curr.dayOfWeek.ordinal + 1
-                        if (w != null) queryPairs.add(w to d)
-                        curr = curr.plus(DatePeriod(days = 1))
+            // 处理：日期范围转换（仅此维度需要开学日期）
+            val semesterStart = state.semesterStartDate
+            if (semesterStart != null) {
+                state.startDate?.let { start ->
+                    state.endDate?.let { end ->
+                        var curr: LocalDate = start
+                        while (curr <= end) {
+                            val w = appSettingsRepository.quickActionWeek(curr, semesterStart, state.firstDayOfWeek)
+                            val d = curr.dayOfWeek.ordinal + 1
+                            if (w != null) queryPairs.add(w to d)
+                            curr = curr.plus(DatePeriod(days = 1))
+                        }
                     }
                 }
             }
@@ -205,6 +211,7 @@ class QuickDeleteViewModel(
     fun executeDelete() {
         viewModelScope.launch {
             val state = _uiState.value
+            if (state.isLoading) return@launch
             val currentAffected = state.affectedCourses
             val tableId = state.selectedCourseTable?.id ?: return@launch
 

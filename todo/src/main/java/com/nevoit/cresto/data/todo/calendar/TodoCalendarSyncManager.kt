@@ -106,8 +106,14 @@ class TodoCalendarSyncManager(context: Context) {
             CalendarContract.Calendars.IS_PRIMARY,
             CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL
         )
-        val selection = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ?"
-        val selectionArgs = arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
+        val selection = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ?" +
+            " AND ${CalendarContract.Calendars.VISIBLE} = 1" +
+            " AND ${CalendarContract.Calendars.DELETED} != 1" +
+            " AND COALESCE(${CalendarContract.Calendars.ACCOUNT_NAME}, '') != ?"
+        val selectionArgs = arrayOf(
+            CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString(),
+            "${appContext.packageName}.account"
+        )
 
         return resolver.query(
             CalendarContract.Calendars.CONTENT_URI,

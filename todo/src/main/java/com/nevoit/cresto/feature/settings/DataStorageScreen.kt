@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -77,7 +78,6 @@ import com.nevoit.glasense.theme.GlasenseTheme
 import com.nevoit.glasense.theme.tokens.Amber400
 import com.nevoit.glasense.theme.tokens.Emerald400
 import com.nevoit.glasense.theme.tokens.Slate500
-import com.tencent.mmkv.MMKV
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -194,9 +194,9 @@ fun DataStorageScreen() {
             onClick = {
                 scope.launch {
                     viewModel.clearAllData()
+                    dismissDialog()
+                    activity?.finish()
                 }
-                dismissDialog()
-                activity?.finish()
             },
             isPrimary = true,
             isDestructive = true
@@ -212,7 +212,7 @@ fun DataStorageScreen() {
             stringResource(R.string.reset),
             onClick = {
                 scope.launch {
-                    MMKV.defaultMMKV().clearAll()
+                    com.nevoit.cresto.feature.settings.util.SettingsManager.resetAll()
                 }
                 dismissDialog()
             },
@@ -273,27 +273,32 @@ fun DataStorageScreen() {
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         val json = pendingExportJson
-        if (uri != null && json != null) {
-            runCatching<Unit> {
-                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
-                    writer.write(json)
-                } ?: error(openOutputStreamFailedText)
-            }.onFailure { e ->
-                showDialog(
-                    items = listOf(
-                        DialogItemData(
-                            cancelText,
-                            onClick = { dismissDialog() },
-                            isPrimary = true
-                        )
-                    ),
-                    title = exportFailedText,
-                    message = e.message
-                )
-            }
-        }
         pendingExportJson = null
         viewModel.clearExportedJson()
+        if (uri != null && json != null) {
+            scope.launch {
+                val writeResult = withContext(Dispatchers.IO) {
+                    runCatching<Unit> {
+                        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
+                            writer.write(json)
+                        } ?: error(openOutputStreamFailedText)
+                    }
+                }
+                writeResult.onFailure { e ->
+                    showDialog(
+                        items = listOf(
+                            DialogItemData(
+                                cancelText,
+                                onClick = { dismissDialog() },
+                                isPrimary = true
+                            )
+                        ),
+                        title = exportFailedText,
+                        message = e.message
+                    )
+                }
+            }
+        }
     }
 
     LaunchedEffect(backupUiState.exportedJson) {
@@ -352,20 +357,25 @@ fun DataStorageScreen() {
             return@rememberLauncherForActivityResult
         }
 
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                ?: error(readBackupFileFailedText)
-        }.onSuccess { json ->
-            pendingImportJson = json
-            viewModel.previewImport(json)
-        }.onFailure { e ->
-            showDialog(
-                items = listOf(
-                    DialogItemData(okText, onClick = { dismissDialog() }, isPrimary = true)
-                ),
-                title = importFailedText,
-                message = e.message
-            )
+        scope.launch {
+            val readResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error(readBackupFileFailedText)
+                }
+            }
+            readResult.onSuccess { json ->
+                pendingImportJson = json
+                viewModel.previewImport(json)
+            }.onFailure { e ->
+                showDialog(
+                    items = listOf(
+                        DialogItemData(okText, onClick = { dismissDialog() }, isPrimary = true)
+                    ),
+                    title = importFailedText,
+                    message = e.message
+                )
+            }
         }
     }
 
@@ -642,6 +652,7 @@ private fun StorageChart(appSize: Long, dataSize: Long, cacheSize: Long) {
     val dataColor = harmonize(Amber400)
     val cacheColor = harmonize(Emerald400)
 
+    val density = LocalDensity.current
     val hierarchicalSurfaceColor = AppColors.cardBackground
 
 
@@ -656,7 +667,7 @@ private fun StorageChart(appSize: Long, dataSize: Long, cacheSize: Long) {
                 .height(16.dp)
                 .clip(Capsule())
                 .onGloballyPositioned { coordinates ->
-                    totalWidth = coordinates.size.width.dp
+                    totalWidth = with(density) { coordinates.size.width.toDp() }
                 }
         ) {
             if (appWeight > 0) {
@@ -690,9 +701,14 @@ private fun StorageChart(appSize: Long, dataSize: Long, cacheSize: Long) {
                         .background(hierarchicalSurfaceColor)
                 )
 
+                val resolvedCacheWeight = if (totalWidth > 0.dp && (cacheWeight * totalWidth) <= 8.dp) {
+                    (8.dp / totalWidth).coerceIn(0.001f, 1f)
+                } else {
+                    cacheWeight
+                }
                 Box(
                     modifier = Modifier
-                        .weight(if ((cacheWeight * totalWidth) <= 8.dp) 8.dp / totalWidth else cacheWeight)
+                        .weight(resolvedCacheWeight)
                         .fillMaxHeight()
                         .background(cacheColor)
                 )

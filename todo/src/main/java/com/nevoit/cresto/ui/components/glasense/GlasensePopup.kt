@@ -249,7 +249,7 @@ fun GlasensePopup(
     val hapticController = LocalHapticFeedback.current
 
     LaunchedEffect(isReady, isPopupInComposition, popupState.isVisible) {
-        if (isReady && isPopupInComposition) {
+        if (isReady && isPopupInComposition && popupState.isVisible) {
             coroutineScope {
                 launch { scaleAni.animateTo(1f, spring(0.8f, 450f, 0.001f)) }
                 launch { alphaAni.animateTo(1f) }

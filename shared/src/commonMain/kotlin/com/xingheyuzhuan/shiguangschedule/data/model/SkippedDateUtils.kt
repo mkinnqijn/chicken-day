@@ -23,7 +23,9 @@ internal fun resolveSkippedDateSources(
     storedManualDates: Set<String>?,
     storedExcludedOfficialDates: Set<String>? = null
 ): SkippedDateSources {
-    val officialDates = storedOfficialDates ?: legacyDates
+    val officialDates = storedOfficialDates ?: if (
+        storedManualDates == null && storedExcludedOfficialDates == null
+    ) legacyDates else emptySet()
     val manualDates = storedManualDates.orEmpty()
     val excludedOfficialDates = storedExcludedOfficialDates.orEmpty()
     return SkippedDateSources(

@@ -197,7 +197,8 @@ internal fun IosAgendaScreen(
     val today = now.date
     LaunchedEffect(Unit) {
         while (true) {
-            delay(15_000)
+            val sleepMs = ((60 - now.second).coerceIn(1, 60)) * 1_000L
+            delay(sleepMs)
             now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
         }
     }

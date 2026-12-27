@@ -1,5 +1,6 @@
 package com.nevoit.cresto.feature.recentlydeleted
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
@@ -37,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
@@ -58,6 +60,7 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
 import com.kyant.shapes.Capsule
 import com.nevoit.cresto.R
+import com.nevoit.cresto.util.supportsRuntimeShaderEffect
 import com.nevoit.cresto.data.todo.TodoViewModel
 import com.nevoit.cresto.feature.home.TodoListSectionHead
 import com.nevoit.cresto.theme.AppButtonColors
@@ -370,7 +373,7 @@ fun RecentlyDeletedScreen(viewModel: TodoViewModel) {
                         .graphicsLayer {
                             alpha = 1f - topBarAlphaAnimation.value
                             val blurRadius = targetBlurRadius - topBarBlurAnimation.value
-                            renderEffect = if (blurRadius > 0f) {
+                            renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadius > 0f) {
                                 BlurEffect(
                                     radiusX = blurRadius,
                                     radiusY = blurRadius,
@@ -403,7 +406,7 @@ fun RecentlyDeletedScreen(viewModel: TodoViewModel) {
                     modifier = Modifier
                         .graphicsLayer {
                             alpha = topBarAlphaAnimation.value
-                            renderEffect = if (topBarBlurAnimation.value > 0f) {
+                            renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && topBarBlurAnimation.value > 0f) {
                                 BlurEffect(
                                     radiusX = topBarBlurAnimation.value,
                                     radiusY = topBarBlurAnimation.value,
@@ -434,7 +437,7 @@ fun RecentlyDeletedScreen(viewModel: TodoViewModel) {
                     modifier = Modifier
                         .graphicsLayer {
                             alpha = topBarAlphaAnimation.value
-                            renderEffect = if (topBarBlurAnimation.value > 0f) {
+                            renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && topBarBlurAnimation.value > 0f) {
                                 BlurEffect(
                                     radiusX = topBarBlurAnimation.value,
                                     radiusY = topBarBlurAnimation.value,
@@ -465,7 +468,7 @@ fun RecentlyDeletedScreen(viewModel: TodoViewModel) {
                     .height(48.dp)
                     .graphicsLayer {
                         alpha = bottomBarAlphaAnimation.value
-                        renderEffect = if (bottomBarBlurAnimation.value > 0f) {
+                        renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && bottomBarBlurAnimation.value > 0f) {
                             BlurEffect(
                                 radiusX = bottomBarBlurAnimation.value,
                                 radiusY = bottomBarBlurAnimation.value,
@@ -486,28 +489,30 @@ fun RecentlyDeletedScreen(viewModel: TodoViewModel) {
                     onClick = viewModel::restoreSelectedItems,
                     modifier = Modifier
                         .size(48.dp)
-                        .drawBackdrop(
-                            backdrop = backdrop,
-                            shape = { Capsule() },
-                            shadow = null,
-                            innerShadow = null,
-                            highlight = {
-                                if (liquidGlass) Highlight.Default.copy(
-                                    style = HighlightStyle.Default(
-                                        angle = 90f
+                        .then(
+                            if (supportsRuntimeShaderEffect()) Modifier.drawBackdrop(
+                                backdrop = backdrop,
+                                shape = { Capsule() },
+                                shadow = null,
+                                innerShadow = null,
+                                highlight = {
+                                    if (liquidGlass) Highlight.Default.copy(
+                                        style = HighlightStyle.Default(
+                                            angle = 90f
+                                        )
+                                    ) else null
+                                },
+                                effects = {
+                                    blur(
+                                        if (liquidGlass) 8f.dp.toPx() else 32f.dp.toPx(),
+                                        TileMode.Decal
                                     )
-                                ) else null
-                            },
-                            effects = {
-                                blur(
-                                    if (liquidGlass) 8f.dp.toPx() else 32f.dp.toPx(),
-                                    TileMode.Decal
-                                )
-                                if (liquidGlass) lens(16f.dp.toPx(), 48f.dp.toPx())
-                            },
-                            onDrawSurface = {
-                                drawRect(color = floatingBarColor)
-                            }
+                                    if (liquidGlass) lens(16f.dp.toPx(), 48f.dp.toPx())
+                                },
+                                onDrawSurface = {
+                                    drawRect(color = floatingBarColor)
+                                }
+                            ) else Modifier.clip(Capsule()).background(floatingBarColor)
                         ),
                     colors = AppButtonColors.action()
                 ) {
@@ -527,28 +532,30 @@ fun RecentlyDeletedScreen(viewModel: TodoViewModel) {
                     onClick = requestSelectedPermanentDelete,
                     modifier = Modifier
                         .size(48.dp)
-                        .drawBackdrop(
-                            backdrop = backdrop,
-                            shape = { Capsule() },
-                            shadow = null,
-                            innerShadow = null,
-                            highlight = {
-                                if (liquidGlass) Highlight.Default.copy(
-                                    style = HighlightStyle.Default(
-                                        angle = 90f
+                        .then(
+                            if (supportsRuntimeShaderEffect()) Modifier.drawBackdrop(
+                                backdrop = backdrop,
+                                shape = { Capsule() },
+                                shadow = null,
+                                innerShadow = null,
+                                highlight = {
+                                    if (liquidGlass) Highlight.Default.copy(
+                                        style = HighlightStyle.Default(
+                                            angle = 90f
+                                        )
+                                    ) else null
+                                },
+                                effects = {
+                                    blur(
+                                        if (liquidGlass) 8f.dp.toPx() else 32f.dp.toPx(),
+                                        TileMode.Decal
                                     )
-                                ) else null
-                            },
-                            effects = {
-                                blur(
-                                    if (liquidGlass) 8f.dp.toPx() else 32f.dp.toPx(),
-                                    TileMode.Decal
-                                )
-                                if (liquidGlass) lens(16f.dp.toPx(), 48f.dp.toPx())
-                            },
-                            onDrawSurface = {
-                                drawRect(color = floatingBarColor)
-                            }
+                                    if (liquidGlass) lens(16f.dp.toPx(), 48f.dp.toPx())
+                                },
+                                onDrawSurface = {
+                                    drawRect(color = floatingBarColor)
+                                }
+                            ) else Modifier.clip(Capsule()).background(floatingBarColor)
                         ),
                     colors = AppButtonColors.action()
                 ) {

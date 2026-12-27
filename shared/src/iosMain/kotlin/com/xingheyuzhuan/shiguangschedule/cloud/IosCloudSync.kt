@@ -33,7 +33,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationState
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -47,7 +50,9 @@ import okio.SYSTEM
 import org.koin.core.qualifier.named
 import org.koin.mp.KoinPlatform
 import platform.Foundation.NSBundle
+import platform.Foundation.NSDate
 import platform.Foundation.NSNotificationCenter
+import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.NSURLErrorCannotConnectToHost
 import platform.Foundation.NSURLErrorCannotFindHost
 import platform.Foundation.NSURLErrorNetworkConnectionLost
@@ -85,6 +90,9 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
         UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateActive
     )
     private val background = MutableStateFlow(false)
+    private val applyingRemote = MutableStateFlow(false)
+    private var suppressLocalSyncUntilMs: Long = 0L
+    private fun nowMs(): Long = (NSDate().timeIntervalSince1970 * 1000.0).toLong()
     private val agendaChanges = Channel<Unit>(Channel.CONFLATED)
     private val lock = Mutex()
     private val agendaNotifications = IosAgendaNotifications()
@@ -140,6 +148,13 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
         combine(active, background) { visible, refresh -> visible || refresh }.distinctUntilChanged(), ::performSync)
 
     init {
+        val notifications = NSNotificationCenter.defaultCenter
+        notifications.addObserverForName(UIApplicationDidBecomeActiveNotification, null, null) {
+            active.value = true
+            agendaChanges.trySend(Unit)
+            requestSync()
+        }
+        notifications.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, null) { active.value = false }
         scope.launch {
             refreshAgendaOutput("local data") { todos.refresh() }
             publishAgenda()
@@ -148,14 +163,8 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
         if (account != null && api != null) start(account, api)
     }
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun start(account: CloudAccount, api: SupabaseApi) {
-        val notifications = NSNotificationCenter.defaultCenter
-        notifications.addObserverForName(UIApplicationDidBecomeActiveNotification, null, null) {
-            active.value = true
-            requestSync()
-            agendaChanges.trySend(Unit)
-        }
-        notifications.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, null) { active.value = false }
         scope.launch {
             try {
                 account.restore()
@@ -183,10 +192,19 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
                 watchCloudRealtime(account, api, user, ::requestSync)
             }
         }
-        scope.launch { course.changes().collect { requestSync() } }
-        scope.launch { todos.snapshot.collect { requestSync() } }
-        scope.launch { style.styleFlow.collect { requestSync() } }
-        scope.launch { koin.get<AppSettingsRepository>().getAppSettings().collect { requestSync() } }
+        scope.launch {
+            kotlinx.coroutines.flow.merge(
+                course.changes().drop(1),
+                todos.snapshot.drop(1),
+                style.styleFlow.drop(1),
+                koin.get<AppSettingsRepository>().getAppSettings().drop(1)
+            )
+                .filter { !applyingRemote.value && nowMs() >= suppressLocalSyncUntilMs }
+                .debounce(750L)
+                .collect {
+                    requestSync()
+                }
+        }
     }
 
     fun requestSync() {
@@ -217,8 +235,8 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
         todos.snapshot.value.todos.firstOrNull { it.id == id }?.let { agendaNotifications.snooze(it) }
     }
 
-    suspend fun changeWidgetCompletion(id: Long, complete: Boolean, token: String): IosWidgetTodoResult =
-        applyIosWidgetTodoAction(
+    suspend fun changeWidgetCompletion(id: Long, complete: Boolean, token: String): IosWidgetTodoResult {
+        val result = applyIosWidgetTodoAction(
             write = {
                 if (!complete && token.isBlank()) false
                 else todos.updateCompletion(id, complete, token.takeUnless { complete })
@@ -232,6 +250,15 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
                 }
             }
         )
+        // Widget & notification completions run in the background where active == false;
+        // perform a bounded sync attempt in the current intent window so the change uploads promptly.
+        if (result != IosWidgetTodoResult.StaleRequest && result != IosWidgetTodoResult.Failed && account != null) {
+            withTimeoutOrNull(10_000L) {
+                lock.withLock { syncLocked() }
+            }
+        }
+        return result
+    }
 
     fun afterTodoEdit() {
         agendaChanges.trySend(Unit)
@@ -278,9 +305,13 @@ internal class IosCloudSync(val todos: IosTodoStore, val todoWidget: IosTodoWidg
         val uid = auth.session.value?.user?.id ?: return IosCourseSyncResult.LocalOnly
         val synced = report.sync {
             viewsRefreshed = false
-            val conflicts = engine.sync(auth.transport(uid))
-            if (!viewsRefreshed) refreshViews()
-            conflicts
+            applyingRemote.value = true
+            try {
+                engine.sync(auth.transport(uid))
+            } finally {
+                if (viewsRefreshed) suppressLocalSyncUntilMs = nowMs() + 400L
+                applyingRemote.value = false
+            }
         }
         return if (synced) IosCourseSyncResult.Synced else IosCourseSyncResult.Failed
     }

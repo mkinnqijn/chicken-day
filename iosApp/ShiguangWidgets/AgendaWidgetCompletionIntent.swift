@@ -145,6 +145,7 @@ enum CourseWidgetRefreshAction {
             try CourseWidgetRefreshStore.publish("failed")
             #else
             try CourseWidgetRefreshStore.publish("working")
+            WidgetCenter.shared.reloadAllTimelines()
             let phase = try await MainViewControllerKt.refreshCourseWidget()
             try CourseWidgetRefreshStore.publish(phase)
             #endif

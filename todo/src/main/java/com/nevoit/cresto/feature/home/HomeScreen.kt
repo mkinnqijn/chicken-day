@@ -466,16 +466,8 @@ private fun LazyItemScope.HomeTodoListItemRow(
 
                 pendingUpdateJob?.cancel()
                 isChecked = checked
-                val updateJob = scope.launch {
-                    delay(300.milliseconds)
-                    onCheckedChange(checked)
-                }
-                pendingUpdateJob = updateJob
-                updateJob.invokeOnCompletion {
-                    if (pendingUpdateJob === updateJob) {
-                        pendingUpdateJob = null
-                    }
-                }
+                // Commit immediately without binding persistence to row composition scope.
+                onCheckedChange(checked)
             }
         },
         onTogglePinned = onTogglePinned,

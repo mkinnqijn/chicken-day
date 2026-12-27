@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -208,12 +209,6 @@ fun AdvancedColorPicker(
                 isUserInteracting = true
                 h = nh; s = ns; v = nv; a = na
             }
-            LaunchedEffect(isUserInteracting) {
-                if (isUserInteracting) {
-                    delay(500.milliseconds)
-                    isUserInteracting = false
-                }
-            }
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (config.showHue) {
@@ -242,6 +237,14 @@ fun AdvancedColorPicker(
             }
         }
 
+        // Keep interaction reset outside !isInputMode so Reset works in RGB input mode too.
+        LaunchedEffect(isUserInteracting, currentColor) {
+            if (isUserInteracting) {
+                delay(500.milliseconds)
+                isUserInteracting = false
+            }
+        }
+
         if (config.showHex) {
             Spacer(modifier = Modifier.height(24.dp))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -267,6 +270,8 @@ private fun InternalGradientSlider(
     val strokeWidthPx = with(density) { 2.dp.toPx() }
     val horizontalPaddingPx = with(density) { 12.dp.toPx() }
 
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth().height(32.dp)
     ) {
@@ -279,13 +284,14 @@ private fun InternalGradientSlider(
                 .padding(horizontal = 12.dp, vertical = 4.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(gradient)
-                .pointerInput(range, widthPx) {
+                .pointerInput(range) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         val updateValue = { offset: Offset ->
-                            val ratio = (offset.x / widthPx).coerceIn(0f, 1f)
+                            val trackWidth = size.width.toFloat().coerceAtLeast(1f)
+                            val ratio = (offset.x / trackWidth).coerceIn(0f, 1f)
                             val newValue = ratio * (range.endInclusive - range.start) + range.start
-                            onValueChange(newValue)
+                            currentOnValueChange(newValue)
                         }
                         updateValue(down.position)
                         drag(down.id) { change ->

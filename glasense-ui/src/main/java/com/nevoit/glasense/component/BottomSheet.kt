@@ -61,9 +61,10 @@ fun BottomSheet(
     val offset = remember { Animatable(bottomSheetHeightPx) }
 
     var isReady by remember { mutableStateOf(false) }
+    var isDismissing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isReady, bottomSheetHeightPx) {
-        if (isReady) {
+    LaunchedEffect(isReady, bottomSheetHeightPx, isDismissing) {
+        if (isReady && !isDismissing) {
             isVisible = true
             if (!hasSlidIn) {
                 offset.animateTo(
@@ -83,7 +84,6 @@ fun BottomSheet(
         maxRadius = 36.dp
     )
 
-    var isDismissing by remember { mutableStateOf(false) }
     fun slideOut() {
         if (isDismissing) return
         scope.launch {

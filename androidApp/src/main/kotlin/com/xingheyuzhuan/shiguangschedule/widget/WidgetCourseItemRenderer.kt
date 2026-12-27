@@ -1,7 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.widget
 
 import android.content.Context
-import android.content.res.Configuration
 import android.view.View
 import android.widget.RemoteViews
 import com.xingheyuzhuan.shiguangschedule.R
@@ -58,11 +57,8 @@ internal object WidgetCourseItemRenderer {
         val colorIndex = course.color_int
         if (style != null && colorIndex in style.course_color_maps.indices) {
             val colorPair = style.course_color_maps[colorIndex]
-            val nightMode = (context.resources.configuration.uiMode and
-                Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            val indicatorId = if (nightMode) R.id.course_indicator_dark else R.id.course_indicator
-            val color = if (nightMode) colorPair.dark_color else colorPair.light_color
-            item.setInt(indicatorId, "setColorFilter", color.toInt())
+            item.setInt(R.id.course_indicator, "setColorFilter", colorPair.light_color.toInt())
+            item.setInt(R.id.course_indicator_dark, "setColorFilter", colorPair.dark_color.toInt())
         }
 
         return item

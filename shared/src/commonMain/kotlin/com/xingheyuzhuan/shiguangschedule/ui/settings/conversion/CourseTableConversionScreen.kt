@@ -150,6 +150,9 @@ fun CourseTableConversionScreen(
                     val bytes = withContext(Dispatchers.IO) {
                         event.jsonContent.encodeToByteArray().also { data ->
                             FileSystem.SYSTEM.createDirectories(shareTempDir)
+                            runCatching {
+                                FileSystem.SYSTEM.list(shareTempDir).forEach { FileSystem.SYSTEM.delete(it, mustExist = false) }
+                            }
                             FileSystem.SYSTEM.write(tempFilePath) { write(data) }
                         }
                     }
@@ -163,9 +166,14 @@ fun CourseTableConversionScreen(
                     val bytes = event.icsContent.encodeToByteArray()
                     val shareTempDir = appStorage.cacheDir / "share_temp"
                     val tempFilePath = shareTempDir / fileName
-                    FileSystem.SYSTEM.createDirectories(shareTempDir)
-                    FileSystem.SYSTEM.write(tempFilePath) {
-                        write(bytes)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        FileSystem.SYSTEM.createDirectories(shareTempDir)
+                        runCatching {
+                            FileSystem.SYSTEM.list(shareTempDir).forEach { FileSystem.SYSTEM.delete(it, mustExist = false) }
+                        }
+                        FileSystem.SYSTEM.write(tempFilePath) {
+                            write(bytes)
+                        }
                     }
                     pendingShareFilePath = tempFilePath.toString()
                     shareFileMimeType = "text/calendar"
@@ -224,6 +232,7 @@ fun CourseTableConversionScreen(
                     ConversionRow(
                         title = stringResource(Res.string.item_import_course_file),
                         desc = stringResource(Res.string.desc_import_json),
+                        enabled = !uiState.isLoading,
                         onClick = { viewModel.onImportClick() }
                     )
                     if (showPersonalizedImport) {
@@ -231,6 +240,7 @@ fun CourseTableConversionScreen(
                         ConversionRow(
                             title = stringResource(Res.string.item_import_personalized_course),
                             desc = stringResource(Res.string.desc_import_personalized_course),
+                            enabled = !uiState.isLoading,
                             onClick = { viewModel.onImportClick(personalized = true) }
                         )
                     }
@@ -238,6 +248,7 @@ fun CourseTableConversionScreen(
                     ConversionRow(
                         title = stringResource(Res.string.item_export_course_file),
                         desc = stringResource(Res.string.desc_export_json_with_config),
+                        enabled = !uiState.isLoading,
                         onClick = { viewModel.onExportClick() }
                     )
                     if (showPersonalizedExport) {
@@ -245,6 +256,7 @@ fun CourseTableConversionScreen(
                         ConversionRow(
                             title = stringResource(Res.string.item_export_personalized_course),
                             desc = stringResource(Res.string.desc_export_personalized_course),
+                            enabled = !uiState.isLoading,
                             onClick = { viewModel.onExportClick(personalized = true) }
                         )
                     }
@@ -252,6 +264,7 @@ fun CourseTableConversionScreen(
                     ConversionRow(
                         title = stringResource(Res.string.item_export_ics_file),
                         desc = stringResource(Res.string.desc_export_ics_with_alarm),
+                        enabled = !uiState.isLoading,
                         onClick = { viewModel.onExportIcsClick() }
                     )
                 }
@@ -312,12 +325,13 @@ fun CourseTableConversionScreen(
 private fun ConversionRow(
     title: String,
     desc: String,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween

@@ -420,7 +420,10 @@ internal fun agendaDateLabel(item: IosTodo, today: LocalDate, now: LocalTime, ma
         !range && start == today -> when {
             time == null -> if (markToday) AgendaDateLabel(stringResource(Res.string.ios_agenda_due_today), AgendaDateKind.Today)
                 else AgendaDateLabel(date, AgendaDateKind.Normal)
-            overdueTime -> AgendaDateLabel(stringResource(Res.string.ios_agenda_overdue_at, time), AgendaDateKind.Overdue)
+            overdueTime -> AgendaDateLabel(
+                stringResource(Res.string.ios_agenda_overdue_at, time),
+                if (markOverdue) AgendaDateKind.Overdue else AgendaDateKind.Normal
+            )
             firstTime != null && lastTime != null && now in firstTime..lastTime ->
                 AgendaDateLabel(stringResource(Res.string.ios_agenda_in_progress_at, time), if (markToday) AgendaDateKind.Today else AgendaDateKind.Normal)
             else -> AgendaDateLabel(time, if (markToday) AgendaDateKind.Today else AgendaDateKind.Normal)

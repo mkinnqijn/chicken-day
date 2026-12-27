@@ -228,7 +228,7 @@ fun SingleScheduleEditScreen(
                                 slots = sortedAndNumberedSlots
                             )
                         },
-                        enabled = isNameValid
+                        enabled = isNameValid && localDefaultClassDuration > 0 && localDefaultBreakDuration >= 0
                     ) {
                         Icon(
                             imageVector = vectorResource(Res.drawable.save_24px),

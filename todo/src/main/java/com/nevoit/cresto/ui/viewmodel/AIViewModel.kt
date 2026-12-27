@@ -29,7 +29,7 @@ class AiViewModel(
     private val _uiState = MutableStateFlow<UiState>(UiState.Initial)
     val uiState = _uiState.asStateFlow()
 
-    private val _sideEffect = MutableSharedFlow<AiSideEffect>()
+    private val _sideEffect = MutableSharedFlow<AiSideEffect>(extraBufferCapacity = 1)
     val sideEffect = _sideEffect.asSharedFlow()
 
     private var generationJob: Job? = null
@@ -60,7 +60,8 @@ class AiViewModel(
 
     private fun launchExtraction(block: suspend () -> EventResponse) {
         generationJob?.cancel()
-        generationJob = viewModelScope.launch {
+        lateinit var launched: Job
+        launched = viewModelScope.launch {
             _uiState.value = UiState.Loading
             try {
                 _sideEffect.emit(AiSideEffect.ProcessSuccess(block()))
@@ -70,9 +71,12 @@ class AiViewModel(
                     _sideEffect.emit(AiSideEffect.ShowError(errorMessage))
                 }
             } finally {
-                _uiState.value = UiState.Initial
-                generationJob = null
+                if (generationJob === launched) {
+                    _uiState.value = UiState.Initial
+                    generationJob = null
+                }
             }
         }
+        generationJob = launched
     }
 }

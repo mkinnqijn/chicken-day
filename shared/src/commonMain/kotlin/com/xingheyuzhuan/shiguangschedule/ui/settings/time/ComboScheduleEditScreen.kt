@@ -234,7 +234,7 @@ fun ComboScheduleEditScreen(
             }
 
             // 日期规则列表
-            itemsIndexed(uiState.rules) { index, rule ->
+            itemsIndexed(uiState.rules, key = { _, rule -> rule.id }) { index, rule ->
                 val isOverlap = checkSingleRuleOverlap(index, rule, uiState.rules)
 
                 RuleEditCard(

@@ -29,7 +29,7 @@ compose.desktop {
             packageVersion = "1.0.0"
             vendor = "mkinnqijn"
             description = "鸡的一日"
-            modules("java.sql", "java.net.http", "java.naming", "jdk.crypto.ec", "jdk.unsupported", "java.prefs", "java.management")
+            modules("java.sql", "java.net.http", "java.naming", "jdk.crypto.ec", "jdk.unsupported", "java.prefs", "java.management", "jdk.localedata")
             windows {
                 menuGroup = "鸡的一日"
                 menu = true

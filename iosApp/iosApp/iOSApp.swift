@@ -83,7 +83,7 @@ final class ScheduleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         scheduleCloudRefresh()
     }
 
-    private func scheduleCloudRefresh() {
+    func scheduleCloudRefresh() {
         let key = Bundle.main.object(forInfoDictionaryKey: "ChickenSupabasePublishableKey") as? String
         guard key?.hasPrefix("sb_publishable_") == true else { return }
         let request = BGAppRefreshTaskRequest(identifier: refreshIdentifier)
@@ -150,11 +150,17 @@ final class ScheduleAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
 @main
 struct iOSApp: App {
     @UIApplicationDelegateAdaptor(ScheduleAppDelegate.self) private var appDelegate
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .onOpenURL { url in openWidgetURL(url) }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .background {
+                appDelegate.scheduleCloudRefresh()
+            }
         }
     }
 

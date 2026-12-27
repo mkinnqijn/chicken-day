@@ -1,6 +1,7 @@
 package com.nevoit.cresto.feature.calendar
 
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -206,7 +207,7 @@ fun CalendarScreen(
     val metrics = rememberCalendarMetrics()
     var calendarOffsetPx by remember(metrics.maxCollapseOffsetPx) { mutableFloatStateOf(-metrics.maxCollapseOffsetPx) }
 
-    val nestedScrollConnection = remember {
+    val nestedScrollConnection = remember(metrics.maxCollapseOffsetPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val delta = available.y
@@ -484,7 +485,7 @@ return mix(content.eval(coord) * blurAlpha, tint * tintAlpha, tintIntensity);
                         .graphicsLayer {
                             alpha = 1 - topBarAlphaAnimation.value
                             val blurRadius = targetBlurRadius - topBarBlurAnimation.value
-                            renderEffect = if (blurRadius > 0f) {
+                            renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadius > 0f) {
                                 BlurEffect(
                                     radiusX = blurRadius,
                                     radiusY = blurRadius,
@@ -532,7 +533,7 @@ return mix(content.eval(coord) * blurAlpha, tint * tintAlpha, tintIntensity);
                     modifier = Modifier.graphicsLayer {
                         alpha = 1 - topBarAlphaAnimation.value
                         val blurRadius = targetBlurRadius - topBarBlurAnimation.value
-                        renderEffect = if (blurRadius > 0f) {
+                        renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadius > 0f) {
                             BlurEffect(
                                 radiusX = blurRadius,
                                 radiusY = blurRadius,
@@ -593,7 +594,7 @@ return mix(content.eval(coord) * blurAlpha, tint * tintAlpha, tintIntensity);
                     modifier = Modifier
                         .graphicsLayer {
                             alpha = topBarAlphaAnimation.value
-                            renderEffect = if (topBarBlurAnimation.value > 0f) {
+                            renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && topBarBlurAnimation.value > 0f) {
                                 BlurEffect(
                                     radiusX = topBarBlurAnimation.value,
                                     radiusY = topBarBlurAnimation.value,
@@ -648,7 +649,7 @@ return mix(content.eval(coord) * blurAlpha, tint * tintAlpha, tintIntensity);
                     modifier = Modifier
                         .graphicsLayer {
                             alpha = topBarAlphaAnimation.value
-                            renderEffect = if (topBarBlurAnimation.value > 0f) {
+                            renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && topBarBlurAnimation.value > 0f) {
                                 BlurEffect(
                                     radiusX = topBarBlurAnimation.value,
                                     radiusY = topBarBlurAnimation.value,

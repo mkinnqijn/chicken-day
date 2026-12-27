@@ -138,23 +138,31 @@ internal fun widgetSections(mode:WidgetMode,day:LocalDate,time:LocalTime,courses
     val rev by WindowsPrefs.changes.collectAsState()
     val mode=remember(rev){WidgetMode.entries.firstOrNull {it.name==WindowsPrefs.get("widget.mode","Agenda")} ?: WidgetMode.Agenda}
     var time by remember { mutableStateOf(LocalTime.now()) }
-    LaunchedEffect(day, todos) {
+    LaunchedEffect(day, todos, courses) {
         while (true) {
             val now = LocalDateTime.now()
             time = now.toLocalTime()
-            val transition = todos.visibleTodos().asSequence().mapNotNull { todo ->
+            val todoTransitions = todos.visibleTodos().asSequence().mapNotNull { todo ->
                 if (todo.completed) todo.completionTime()?.plusMinutes(widgetUndoMinutes)
                 else todo.scheduleEnd()?.takeIf { it == day }?.let { date ->
                     todo.deadlineClock()?.let(date::atTime)?.plusNanos(1)
                 }
-            }.filter { it > now }.minOrNull()
-            val wait = transition?.let { Duration.between(now, it).toMillis() + 1 } ?: 15_000L
-            delay(wait.coerceIn(1L, 15_000L))
+            }
+            val courseTransitions = courses.asSequence().filter { !it.isSkipped }.flatMap { course ->
+                val courseDate = runCatching { LocalDate.parse(course.date) }.getOrNull() ?: return@flatMap emptySequence()
+                if (courseDate != day) return@flatMap emptySequence()
+                sequenceOf(course.startTime, course.endTime).mapNotNull { clock ->
+                    runCatching { courseDate.atTime(LocalTime.parse(clock)).plusNanos(1) }.getOrNull()
+                }
+            }
+            val transition = (todoTransitions + courseTransitions).filter { it > now }.minOrNull()
+            val wait = transition?.let { Duration.between(now, it).toMillis() + 1 } ?: 60_000L
+            delay(wait.coerceIn(1L, 60_000L))
         }
     }
     val hidden = remember(rev) { WindowsPrefs.get("widget.hidden-completions", "").lineSequence().toSet() }
     val sections = remember(mode, day, time, courses, todos, rev) {
-        widgetSections(mode, day, LocalTime.now(), courses, todos.visibleTodos(), WidgetOptions.widgetPreferences(), hidden)
+        widgetSections(mode, day, time, courses, todos.visibleTodos(), WidgetOptions.widgetPreferences(), hidden)
     }
     var menu by remember {mutableStateOf(false)}
     val scope=rememberCoroutineScope()

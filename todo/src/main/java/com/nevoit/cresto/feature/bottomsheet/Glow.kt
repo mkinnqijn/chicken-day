@@ -107,7 +107,7 @@ fun GlowContainer(
                     }
                 )
                 .then(
-                    if (LocalThemeSettings.current.liquidGlass) Modifier.drawBackdrop(
+                    if (LocalThemeSettings.current.liquidGlass && supportsRuntimeShaderEffect()) Modifier.drawBackdrop(
                         shape = { Capsule() },
                         backdrop = emptyBackdrop(),
                         shadow = null,

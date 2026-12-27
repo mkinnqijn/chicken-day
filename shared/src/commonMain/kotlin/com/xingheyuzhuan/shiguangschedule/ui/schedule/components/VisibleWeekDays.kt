@@ -9,11 +9,16 @@ private val WEEKEND_DAYS = listOf(6, 7)
  */
 internal fun resolveVisibleWeekDays(
     showWeekends: Boolean,
-    displayedCourseDays: Set<Int>
+    displayedCourseDays: Set<Int>,
+    firstDayOfWeek: Int = 1
 ): List<Int> {
     if (!showWeekends) return WEEKDAYS
 
     val visibleWeekendDays = WEEKEND_DAYS.filter(displayedCourseDays::contains)
-
-    return WEEKDAYS + visibleWeekendDays
+    val ordered = WEEKDAYS + visibleWeekendDays
+    return if (firstDayOfWeek == 7 && 7 in visibleWeekendDays) {
+        listOf(7) + WEEKDAYS + visibleWeekendDays.filter { it != 7 }
+    } else {
+        ordered
+    }
 }

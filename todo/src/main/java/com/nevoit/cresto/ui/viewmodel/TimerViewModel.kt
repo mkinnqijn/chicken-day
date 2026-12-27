@@ -66,16 +66,16 @@ class ModeTimerViewModel : ViewModel() {
         timerJob?.cancel()
 
         timerJob = viewModelScope.launch {
-            val startTime = System.currentTimeMillis()
+            val startTime = android.os.SystemClock.elapsedRealtime()
             val initialSeconds = currentSeconds
 
             while (isActive) {
-                val elapsedTime = System.currentTimeMillis() - startTime
+                val elapsedTime = android.os.SystemClock.elapsedRealtime() - startTime
                 val delayToNextSecond = 1000L - (elapsedTime % 1000L)
 
                 delay(delayToNextSecond.milliseconds)
 
-                val now = System.currentTimeMillis()
+                val now = android.os.SystemClock.elapsedRealtime()
                 val deltaSeconds = ((now - startTime) / 1000L).toInt()
 
                 if (isStopwatchMode) {

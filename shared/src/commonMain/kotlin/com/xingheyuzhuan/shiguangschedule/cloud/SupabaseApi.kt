@@ -65,6 +65,8 @@ data class CloudSession(
 class CloudHttpError(val status: Int, val errorCode: String? = null) :
     IllegalStateException("Cloud request failed ($status)")
 
+class RealtimeRejectedException(message: String) : IllegalStateException(message)
+
 class SupabaseApi(private val config: SupabaseConfig) {
     private val client = HttpClient {
         followRedirects = false
@@ -194,11 +196,13 @@ class SupabaseApi(private val config: SupabaseConfig) {
                     when (event["event"]?.jsonPrimitive?.content) {
                         "postgres_changes" -> trySend(Unit)
                         "system" -> {
-                            if (event["payload"]?.jsonObject?.get("status")?.jsonPrimitive?.content == "ok") trySend(Unit)
+                            val status = event["payload"]?.jsonObject?.get("status")?.jsonPrimitive?.content
+                            if (status == "ok") trySend(Unit)
+                            else if (status == "error") throw RealtimeRejectedException("Cloud notification system error")
                         }
                         "phx_reply" -> {
                             val status = event["payload"]?.jsonObject?.get("status")?.jsonPrimitive?.content
-                            if (status != "ok") error("Cloud notification subscription rejected")
+                            if (status != "ok") throw RealtimeRejectedException("Cloud notification subscription rejected")
                             trySend(Unit) // Catch any change committed while connecting.
                         }
                         "phx_error", "phx_close" -> error("Cloud notification connection closed")

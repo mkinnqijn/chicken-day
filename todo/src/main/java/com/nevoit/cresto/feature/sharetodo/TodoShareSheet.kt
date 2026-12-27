@@ -216,10 +216,13 @@ fun TodoShareSheet(
                 onClick = {
                     scope.launch {
                         val result = runCatching {
-                            val imageUri = context.writeShareBitmap(
-                                bitmap = graphicsLayer.toImageBitmap().asAndroidBitmap(),
-                                fileName = "cresto_todos.png"
-                            )
+                            val bitmap = graphicsLayer.toImageBitmap().asAndroidBitmap()
+                            val imageUri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                context.writeShareBitmap(
+                                    bitmap = bitmap,
+                                    fileName = "cresto_todos.png"
+                                )
+                            }
                             context.shareImage(title = shareTitle, imageUri = imageUri)
                         }
                         if (result.isFailure) {
@@ -756,8 +759,12 @@ private fun Context.writeShareBitmap(bitmap: Bitmap, fileName: String): Uri {
         mkdirs()
     }
     val file = File(shareDir, fileName)
-    FileOutputStream(file).use { output ->
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+    try {
+        FileOutputStream(file).use { output ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+        }
+    } finally {
+        if (!bitmap.isRecycled) bitmap.recycle()
     }
     return FileProvider.getUriForFile(
         this,

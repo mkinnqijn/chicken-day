@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -78,10 +79,12 @@ class AddEditCourseViewModel(
         loadData()
     }
 
+    private var isSaving = false
+
     private fun loadData() {
         viewModelScope.launch {
             val initialPresetData: PresetCourseData? = if (courseId == null) {
-                try { AddEditCourseChannel.presetDataFlow.first() } catch (_: Exception) { null }
+                AddEditCourseChannel.consumePreset()
             } else { null }
 
             val appSettingsFlow = appSettingsRepository.getAppSettings()
@@ -91,8 +94,10 @@ class AddEditCourseViewModel(
             // A grid tap can target a different timetable than today's (e.g. summer hours).
             val presetWeek = initialPresetData?.presetWeeks?.singleOrNull()
             val presetDay = initialPresetData?.day
-            val slotsAndConfig = appSettingsFlow.flatMapLatest { settings ->
-                val tid = settings.currentCourseTableId
+            val slotsAndConfig = appSettingsFlow
+                .map { it.currentCourseTableId }
+                .distinctUntilChanged()
+                .flatMapLatest { tid ->
                 appSettingsRepository.getCourseTableConfigFlow(tid).flatMapLatest { config ->
                     val presetDate = if (presetWeek != null && presetDay != null) {
                         config?.courseDate(presetWeek, presetDay)
@@ -285,9 +290,22 @@ class AddEditCourseViewModel(
     }
 
     fun onSave() {
+        if (isSaving) return
+        isSaving = true
+        _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
+            try {
+                saveInternal()
+            } finally {
+                isSaving = false
+                _uiState.update { it.copy(isSaving = false) }
+            }
+        }
+    }
+
+    private suspend fun saveInternal() {
             val state = uiState.value
-            if (state.name.isBlank()) return@launch
+            if (state.name.isBlank()) return
 
             val tableId = state.currentCourseTableId.orEmpty()
             val currentSchemeDbIds = state.schemes.mapNotNull { it.dbId }.toSet()
@@ -314,7 +332,6 @@ class AddEditCourseViewModel(
             editCourses(UiEvent.SaveSuccess) {
                 courseTableRepository.saveCourseSchemes((originalDbIds - currentSchemeDbIds).toList(), schemes)
             }
-        }
     }
 
     internal fun deletionPlan(): CourseDeletionPlan? = originalDbIds.takeIf { it.isNotEmpty() }?.let {
@@ -360,6 +377,7 @@ sealed interface UiEvent {
 data class AddEditCourseUiState(
     val isEditing: Boolean = false,
     val isDataLoaded: Boolean = false,
+    val isSaving: Boolean = false,
     val name: String = "",
     val widgetShortName: String = "",
     val schemes: List<CourseScheme> = emptyList(),

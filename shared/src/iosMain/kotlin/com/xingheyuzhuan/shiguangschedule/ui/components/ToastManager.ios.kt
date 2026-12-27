@@ -31,18 +31,14 @@ private var currentToastGeneration = 0L
 private var minimumDisplayElapsed = false
 private var isDismissingToast = false
 
-private fun keyWindow(): UIWindow? {
-    val windowScene = UIApplication.sharedApplication.connectedScenes
-        .firstOrNull { it is UIWindowScene } as? UIWindowScene
-
-    return windowScene?.windows
-        .orEmpty()
-        .map { it as? UIWindow }
-        .firstOrNull { it?.isKeyWindow() == true }
-}
+private fun keyWindow(): UIWindow? =
+    UIApplication.sharedApplication.connectedScenes.asSequence()
+        .filterIsInstance<UIWindowScene>()
+        .flatMap { it.windows.asSequence().filterIsInstance<UIWindow>() }
+        .firstOrNull { it.isKeyWindow() }
 
 actual fun showPlatformToast(message: String) {
-    NSLog(message)
+    NSLog("%@", message)
 
     dispatch_async(dispatch_get_main_queue()) {
         val window = keyWindow() ?: return@dispatch_async
@@ -105,17 +101,20 @@ private fun createToastView(window: UIWindow, message: String): UIView {
     val horizontalPadding = 16.0
     val verticalPadding = 10.0
 
+    val maxTextWidth = (windowWidth - horizontalMargin * 2 - horizontalPadding * 2).coerceAtLeast(1.0)
     val measuringLabel = UILabel().apply {
         text = message
         textColor = UIColor.whiteColor
         textAlignment = NSTextAlignmentCenter
         numberOfLines = 0
         font = platform.UIKit.UIFont.systemFontOfSize(15.0)
-        sizeToFit()
     }
 
-    val measuredWidth = measuringLabel.bounds.useContents { size.width }
-    val measuredHeight = measuringLabel.bounds.useContents { size.height }
+    val measuredSize = measuringLabel.sizeThatFits(
+        platform.CoreGraphics.CGSizeMake(maxTextWidth, Double.MAX_VALUE)
+    )
+    val measuredWidth = measuredSize.useContents { width }
+    val measuredHeight = measuredSize.useContents { height }
     val toastWidth = minOf(windowWidth - horizontalMargin * 2, measuredWidth + horizontalPadding * 2)
     val toastHeight = measuredHeight + verticalPadding * 2
     val toastX = (windowWidth - toastWidth) / 2.0

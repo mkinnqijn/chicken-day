@@ -159,6 +159,7 @@ fun QuickDeleteScreen(
                 Surface(tonalElevation = 8.dp, shadowElevation = 8.dp) {
                     Button(
                         onClick = { showConfirmDialog = true }, // 点击后弹出确认弹窗
+                        enabled = !uiState.isLoading,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
@@ -367,7 +368,7 @@ fun FilterBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                (1..20).forEach { week ->
+                (1..uiState.totalWeeks).forEach { week ->
                     FilterChip(
                         selected = uiState.selectedWeeks.contains(week),
                         onClick = { viewModel.toggleWeek(week) },

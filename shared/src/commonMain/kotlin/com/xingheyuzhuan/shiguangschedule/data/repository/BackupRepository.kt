@@ -1,5 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.data.repository
 
+import androidx.room3.withWriteTransaction
 import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableDao
@@ -159,27 +160,31 @@ class BackupRepository(
     @OptIn(ExperimentalSerializationApi::class)
     suspend fun exportAllCourseTablesCbor(): ByteArray? = withContext(Dispatchers.IO) {
         try {
-            val allTablesFromDb = courseTableRepository.getAllCourseTables().first()
-            if (allTablesFromDb.isEmpty()) return@withContext null
-            val appSettings = appSettingsRepository.getAppSettingsOnce()
+            database.withWriteTransaction {
+                val allTablesFromDb = courseTableRepository.getAllCourseTables().first()
+                if (allTablesFromDb.isEmpty()) return@withWriteTransaction null
+                val appSettings = appSettingsRepository.getAppSettingsOnce()
 
-            val tablePacks = allTablesFromDb.map { table ->
-                val exportModel = courseConversionRepository.exportCourseTableToJson(table.id, includeDependencies = false)
-                    ?: return@withContext null
-                SingleTablePack(table.id, table.name, table.createdAt, exportModel)
-            }
+                val tablePacks = allTablesFromDb.map { table ->
+                    val exportModel = courseConversionRepository.exportCourseTableToJson(table.id, includeDependencies = false)
+                        ?: return@withWriteTransaction null
+                    SingleTablePack(table.id, table.name, table.createdAt, exportModel)
+                }
 
-            val envelope = TotalAppBackupEnvelope(
-                backupTimestamp = Clock.System.now().toEpochMilliseconds(),
-                appVersionCode = CourseImportExport.COURSE_SCHEMA_VERSION,
-                currentCourseTableId = appSettings.currentCourseTableId,
-                allTables = tablePacks,
-                scheduleLibrary = database.exportScheduleLibrary(
-                    tablePacks.mapNotNull { it.tableData.schedule }, tablePacks.map { it.tableId }.toSet()
+                val envelope = TotalAppBackupEnvelope(
+                    backupTimestamp = Clock.System.now().toEpochMilliseconds(),
+                    appVersionCode = CourseImportExport.COURSE_SCHEMA_VERSION,
+                    currentCourseTableId = appSettings.currentCourseTableId,
+                    allTables = tablePacks,
+                    scheduleLibrary = database.exportScheduleLibrary(
+                        tablePacks.mapNotNull { it.tableData.schedule }, tablePacks.map { it.tableId }.toSet()
+                    )
                 )
-            )
 
-            CourseImportExport.cbor.encodeToByteArray(TotalAppBackupEnvelope.serializer(), envelope)
+                CourseImportExport.cbor.encodeToByteArray(TotalAppBackupEnvelope.serializer(), envelope)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             null
         }
@@ -221,7 +226,9 @@ class BackupRepository(
         }.toMap()
         database.restoreSchedules(
             bindings, envelope.scheduleLibrary ?: CourseImportExport.ScheduleLibrary(),
-            envelope.allTables.map { it.tableId }.toSet(), courseConversionRepository::validateTimeSlotsOrThrow
+            envelope.allTables.map { it.tableId }.toSet(),
+            replaceExisting = true,
+            validateSlots = courseConversionRepository::validateTimeSlotsOrThrow
         )
         previousIds.forEach { courseTableDao.deleteUnusedExclusiveTimeTable(it) }
     }

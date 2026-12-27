@@ -1,6 +1,8 @@
 package com.xingheyuzhuan.shiguangschedule.windows
 
 import com.xingheyuzhuan.shiguangschedule.cloud.SupabaseConfig
+import java.nio.file.AccessDeniedException
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -14,10 +16,27 @@ internal val dataRoot: Path by lazy {
 }
 
 internal fun atomicWrite(path: Path, write: (Path) -> Unit) {
-    val temporary = Files.createTempFile(path.parent, ".chickenday-", ".tmp")
+    val target = path.toAbsolutePath()
+    val parent = requireNotNull(target.parent) { "Target path must have a parent directory: $target" }
+    Files.createDirectories(parent)
+    val temporary = Files.createTempFile(parent, ".chickenday-", ".tmp")
     try {
         write(temporary)
-        Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        var attempts = 0
+        while (true) {
+            try {
+                try {
+                    Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
+                }
+                return
+            } catch (error: AccessDeniedException) {
+                attempts++
+                if (attempts >= 3) throw error
+                Thread.sleep(40L)
+            }
+        }
     } finally {
         Files.deleteIfExists(temporary)
     }
@@ -48,8 +67,8 @@ internal object WindowsPrefs {
     }
     fun putBoolean(key: String, value: Boolean) = put(key, value.toString())
     fun cloudConfig(): SupabaseConfig? {
-        val url = get("cloud.url", System.getenv("CHICKEN_SUPABASE_URL").orEmpty())
-        val key = get("cloud.key", System.getenv("CHICKEN_SUPABASE_PUBLISHABLE_KEY").orEmpty())
-        return if (url.isBlank() || key.isBlank()) null else SupabaseConfig(url, key)
+        val url = get("cloud.url", System.getenv("CHICKEN_SUPABASE_URL").orEmpty()).trim()
+        val key = get("cloud.key", System.getenv("CHICKEN_SUPABASE_PUBLISHABLE_KEY").orEmpty()).trim()
+        return if (url.isBlank() || key.isBlank()) null else runCatching { SupabaseConfig(url, key) }.getOrNull()
     }
 }

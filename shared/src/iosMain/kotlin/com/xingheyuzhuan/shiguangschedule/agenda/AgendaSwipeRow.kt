@@ -90,13 +90,16 @@ internal fun AgendaSwipeRow(
             settling?.cancel()
             flying = true
             settling = scope.launch {
-                animate(offset, -width - reveal - with(density) { 8.dp.toPx() },
-                    animationSpec = tween(100, easing = CubicBezierEasing(.2f, 0f, .56f, .48f))) { value, _ -> offset = value }
-                onOpen(null)
-                currentDelete()
-                offset = 0f
-                revealedSide = 0f
-                flying = false
+                try {
+                    animate(offset, -width - reveal - with(density) { 8.dp.toPx() },
+                        animationSpec = tween(100, easing = CubicBezierEasing(.2f, 0f, .56f, .48f))) { value, _ -> offset = value }
+                    onOpen(null)
+                    currentDelete()
+                } finally {
+                    offset = 0f
+                    revealedSide = 0f
+                    flying = false
+                }
             }
         }
     }
