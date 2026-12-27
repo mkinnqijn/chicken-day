@@ -35,7 +35,7 @@ fun RotatingGlow(
     timeMillis: Int = 1000
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "shadow_rotation")
-    val rotation by infiniteTransition.animateFloat(
+    val rotationState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -69,7 +69,7 @@ fun RotatingGlow(
                 }
 
                 onDrawBehind {
-                    gradientMatrix.setRotate(rotation, centerX, centerY)
+                    gradientMatrix.setRotate(rotationState.value, centerX, centerY)
                     sweepGradient.setLocalMatrix(gradientMatrix)
                     paint.shader = sweepGradient
 
@@ -93,7 +93,7 @@ fun RotatingGlowBorder(
     edgeTreatment: BlurredEdgeTreatment = BlurredEdgeTreatment.Unbounded
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "border_glow_rotation")
-    val rotation by infiniteTransition.animateFloat(
+    val rotationState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -141,7 +141,7 @@ fun RotatingGlowBorder(
                 }.asAndroidPath()
 
                 onDrawBehind {
-                    gradientMatrix.setRotate(rotation, centerX, centerY)
+                    gradientMatrix.setRotate(rotationState.value, centerX, centerY)
                     sweepGradient.setLocalMatrix(gradientMatrix)
                     paint.shader = sweepGradient
 

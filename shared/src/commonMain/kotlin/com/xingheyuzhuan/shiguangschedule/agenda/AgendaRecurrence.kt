@@ -5,6 +5,7 @@ import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.number
 import kotlinx.datetime.plus
 
 internal enum class AgendaFrequency { Daily, Weekly, Monthly, Yearly }
@@ -43,19 +44,19 @@ internal data class AgendaRecurrence(
         AgendaFrequency.Monthly -> {
             if (monthDays.isEmpty()) true
             else {
-                val monthStart = LocalDate(anchor.year, anchor.monthNumber, 1)
-                val last = monthStart.plus(1, DateTimeUnit.MONTH).plus(-1, DateTimeUnit.DAY).dayOfMonth
-                monthDays.any { it.coerceIn(1, last) == anchor.dayOfMonth }
+                val monthStart = LocalDate(anchor.year, anchor.month.number, 1)
+                val last = monthStart.plus(1, DateTimeUnit.MONTH).plus(-1, DateTimeUnit.DAY).day
+                monthDays.any { it.coerceIn(1, last) == anchor.day }
             }
         }
         AgendaFrequency.Yearly -> {
-            val monthOk = months.isEmpty() || anchor.monthNumber in months
+            val monthOk = months.isEmpty() || anchor.month.number in months
             if (!monthOk) false
             else if (monthDays.isEmpty()) true
             else {
-                val monthStart = LocalDate(anchor.year, anchor.monthNumber, 1)
-                val last = monthStart.plus(1, DateTimeUnit.MONTH).plus(-1, DateTimeUnit.DAY).dayOfMonth
-                monthDays.any { it.coerceIn(1, last) == anchor.dayOfMonth }
+                val monthStart = LocalDate(anchor.year, anchor.month.number, 1)
+                val last = monthStart.plus(1, DateTimeUnit.MONTH).plus(-1, DateTimeUnit.DAY).day
+                monthDays.any { it.coerceIn(1, last) == anchor.day }
             }
         }
     }
@@ -88,13 +89,13 @@ internal data class AgendaRecurrence(
     }
 
     private fun monthly(after: LocalDate, step: Int): LocalDate {
-        val anchorMonth = LocalDate(anchor.year, anchor.monthNumber, 1)
-        val afterMonth = LocalDate(after.year, after.monthNumber, 1)
+        val anchorMonth = LocalDate(anchor.year, anchor.month.number, 1)
+        val afterMonth = LocalDate(after.year, after.month.number, 1)
         val aligned = if (afterMonth < anchorMonth) {
             anchorMonth
         } else {
             val monthsSinceAnchor = (afterMonth.year - anchorMonth.year) * 12 +
-                afterMonth.monthNumber - anchorMonth.monthNumber
+                afterMonth.month.number - anchorMonth.month.number
             afterMonth.plus((step - monthsSinceAnchor.mod(step)).mod(step), DateTimeUnit.MONTH)
         }
         return firstSelectedDay(aligned, after) ?: firstSelectedDay(aligned.plus(step, DateTimeUnit.MONTH), after)
@@ -102,7 +103,7 @@ internal data class AgendaRecurrence(
     }
 
     private fun yearly(after: LocalDate, step: Int): LocalDate {
-        val selectedMonths = months.ifEmpty { setOf(anchor.monthNumber) }.sorted()
+        val selectedMonths = months.ifEmpty { setOf(anchor.month.number) }.sorted()
         val alignedYear = if (after.year < anchor.year) {
             anchor.year
         } else {
@@ -117,9 +118,9 @@ internal data class AgendaRecurrence(
     }
 
     private fun firstSelectedDay(month: LocalDate, after: LocalDate): LocalDate? {
-        val last = month.plus(1, DateTimeUnit.MONTH).plus(-1, DateTimeUnit.DAY).dayOfMonth
-        return monthDays.ifEmpty { setOf(anchor.dayOfMonth) }.sorted().firstNotNullOfOrNull { day ->
-            val date = LocalDate(month.year, month.monthNumber, day.coerceIn(1, last))
+        val last = month.plus(1, DateTimeUnit.MONTH).plus(-1, DateTimeUnit.DAY).day
+        return monthDays.ifEmpty { setOf(anchor.day) }.sorted().firstNotNullOfOrNull { day ->
+            val date = LocalDate(month.year, month.month.number, day.coerceIn(1, last))
             date.takeIf { it > after }
         }
     }

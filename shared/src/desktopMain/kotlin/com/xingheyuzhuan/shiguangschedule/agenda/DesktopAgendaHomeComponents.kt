@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.datetime.number
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
@@ -432,7 +433,7 @@ private fun agendaDateLabel(item: DesktopTodo, today: LocalDate, now: LocalTime,
     val start = item.dueDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
     val end = item.endDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeIf { it > start } ?: start
     fun dateText(date: LocalDate): String {
-        val datePart = "${date.monthNumber}/${date.dayOfMonth}"
+        val datePart = "${date.month.number}/${date.day}"
         return if (date.year == today.year) datePart else "${date.year}/$datePart"
     }
     val firstTime = item.startTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }

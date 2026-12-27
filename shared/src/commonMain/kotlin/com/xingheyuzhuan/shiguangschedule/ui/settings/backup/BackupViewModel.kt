@@ -119,30 +119,35 @@ class BackupViewModel(
     fun testWebDavConnection(baseUrl: String, username: String, pwd: String, rootPath: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isTesting = true, testResult = TestResult.Idle) }
-            val finalPassword = if (pwd.isEmpty()) cachedConfig?.password ?: "" else pwd.trim()
-            val processedRootPath = rootPath.trim().removeSuffix("/")
+            try {
+                val finalPassword = if (pwd.isEmpty()) cachedConfig?.password ?: "" else pwd.trim()
+                val processedRootPath = rootPath.trim().removeSuffix("/")
 
-            val testConfig = WebDavConfig(baseUrl.trim(), username.trim(), finalPassword, processedRootPath)
-            val testClient = apiConfigRepository.createWebDavClient(testConfig)
-            val isConnected = try {
-                testClient?.ensureRootDirectoryExists() ?: false
+                val testConfig = WebDavConfig(baseUrl.trim(), username.trim(), finalPassword, processedRootPath)
+                val testClient = apiConfigRepository.createWebDavClient(testConfig)
+                val isConnected = try {
+                    testClient?.ensureRootDirectoryExists() ?: false
+                } finally {
+                    testClient?.close()
+                }
+
+                if (isConnected) {
+                    try { apiConfigRepository.saveWebDavConfig(testConfig) } catch (failure: Exception) {
+                        if (failure is kotlinx.coroutines.CancellationException) throw failure
+                        _uiState.update { it.copy(isTesting = false, testResult = TestResult.Error(failure.message.orEmpty())) }; return@launch
+                    }
+                    _uiState.update { it.copy(isTesting = false, testResult = TestResult.Success) }
+                } else {
+                    val errMsg = getString(Res.string.backup_err_connect_failed)
+                    _uiState.update {
+                        it.copy(
+                            isTesting = false,
+                            testResult = TestResult.Error(errMsg)
+                        )
+                    }
+                }
             } finally {
-                testClient?.close()
-            }
-
-            if (isConnected) {
-                try { apiConfigRepository.saveWebDavConfig(testConfig) } catch (failure: Exception) {
-                    _uiState.update { it.copy(isTesting = false, testResult = TestResult.Error(failure.message.orEmpty())) }; return@launch
-                }
-                _uiState.update { it.copy(isTesting = false, testResult = TestResult.Success) }
-            } else {
-                val errMsg = getString(Res.string.backup_err_connect_failed)
-                _uiState.update {
-                    it.copy(
-                        isTesting = false,
-                        testResult = TestResult.Error(errMsg)
-                    )
-                }
+                _uiState.update { it.copy(isTesting = false) }
             }
         }
     }
@@ -172,6 +177,7 @@ class BackupViewModel(
                 backupRepository.createFullSoftwareBackup(BackupModule.entries)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 client.close()
+                _uiState.update { it.copy(isBusy = false) }
                 throw e
             }
             if (backupPackage == null) {
@@ -206,6 +212,7 @@ class BackupViewModel(
                 }
             } finally {
                 client.close()
+                _uiState.update { it.copy(isBusy = false) }
             }
             val resultErrorMsg = getString(if (publishFailed) Res.string.backup_err_move else Res.string.backup_err_upload_failed)
             _uiState.update {
@@ -255,6 +262,7 @@ class BackupViewModel(
                 }
             } finally {
                 client.close()
+                _uiState.update { it.copy(isBusy = false) }
             }
             val exception = result.exceptionOrNull()
             val failPrefix = getString(Res.string.backup_err_restore_failed_prefix, exception?.message ?: "")
@@ -311,6 +319,8 @@ class BackupViewModel(
             val exportFailMsg = getString(Res.string.backup_err_local_export_failed)
             _uiState.update { it.copy(isBusy = false, testResult = TestResult.Error(exportFailMsg)) }
             false
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
         }
     }
 
@@ -356,6 +366,8 @@ class BackupViewModel(
                 )
             }
             false
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
         }
     }
 }

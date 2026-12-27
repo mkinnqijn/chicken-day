@@ -216,7 +216,7 @@ fun BoxScope.HomeTopAppBar(
                         .graphicsLayer {
                             alpha = 1 - topBarAlphaAnimation.value
                             val blurRadius = targetBlurRadius - topBarBlurAnimation.value
-                            renderEffect = if (blurRadius > 0f) {
+                            renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadius > 0f) {
                                 BlurEffect(
                                     radiusX = blurRadius,
                                     radiusY = blurRadius,
@@ -258,7 +258,7 @@ fun BoxScope.HomeTopAppBar(
                                         alpha = 1 - searchBoxAlphaAnimation.value
                                         val blurRadius =
                                             targetBlurRadius - searchBoxBlurAnimation.value
-                                        renderEffect = if (blurRadius > 0f) {
+                                        renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadius > 0f) {
                                             BlurEffect(
                                                 radiusX = blurRadius,
                                                 radiusY = blurRadius,
@@ -307,7 +307,7 @@ fun BoxScope.HomeTopAppBar(
                         .graphicsLayer {
                             alpha = 1 - topBarAlphaAnimation.value
                             val blurRadius = targetBlurRadius - topBarBlurAnimation.value
-                            renderEffect = if (blurRadius > 0f) {
+                            renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadius > 0f) {
                                 BlurEffect(
                                     radiusX = blurRadius,
                                     radiusY = blurRadius,
@@ -340,7 +340,7 @@ fun BoxScope.HomeTopAppBar(
                     modifier = Modifier
                         .graphicsLayer {
                             alpha = topBarAlphaAnimation.value
-                            renderEffect = if (topBarBlurAnimation.value > 0f) {
+                            renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && topBarBlurAnimation.value > 0f) {
                                 BlurEffect(
                                     radiusX = topBarBlurAnimation.value,
                                     radiusY = topBarBlurAnimation.value,
@@ -368,7 +368,7 @@ fun BoxScope.HomeTopAppBar(
                     modifier = Modifier
                         .graphicsLayer {
                             alpha = topBarAlphaAnimation.value
-                            renderEffect = if (topBarBlurAnimation.value > 0f) {
+                            renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && topBarBlurAnimation.value > 0f) {
                                 BlurEffect(
                                     radiusX = topBarBlurAnimation.value,
                                     radiusY = topBarBlurAnimation.value,

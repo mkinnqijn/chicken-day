@@ -163,20 +163,21 @@ private fun ZenCirclesBreathingShader(
     seed: Float = remember { Random.nextFloat() * 1000f }
 ) {
     val shader = remember { RuntimeShader(ZEN_CIRCLES_PLUS_HYBRID_SHADER) }
-    var time by remember { mutableFloatStateOf(0f) }
+    val brush = remember(shader) { ShaderBrush(shader) }
+    val timeState = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
         val startTime = System.nanoTime()
         while (true) {
             withInfiniteAnimationFrameMillis {
-                time = (System.nanoTime() - startTime) / 1_000_000_000f
+                timeState.floatValue = (System.nanoTime() - startTime) / 1_000_000_000f
             }
         }
     }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         shader.setFloatUniform("iResolution", size.width, size.height)
-        shader.setFloatUniform("iTime", time)
+        shader.setFloatUniform("iTime", timeState.floatValue)
         shader.setFloatUniform("iSeed", seed)
 
         shader.setColorUniform("iBackColor", backgroundColor.toArgb())
@@ -191,6 +192,6 @@ private fun ZenCirclesBreathingShader(
         shader.setFloatUniform("layerGap", layerGap)
         shader.setFloatUniform("intensity", intensity)
 
-        drawRect(brush = ShaderBrush(shader))
+        drawRect(brush = brush)
     }
 }

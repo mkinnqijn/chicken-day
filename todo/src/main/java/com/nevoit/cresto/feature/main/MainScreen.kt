@@ -1,5 +1,6 @@
 package com.nevoit.cresto.feature.main
 
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.nevoit.cresto.util.supportsRuntimeShaderEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -355,7 +358,9 @@ fun MainScreen(
         )
         drawContent()
     }
-    val glassModifier = if (!isComposed) Modifier else if (liquidGlass) Modifier.glass(
+    val glassModifier = if (!isComposed) Modifier else if (!supportsRuntimeShaderEffect()) {
+        Modifier.clip(Capsule()).background(floatingBarColor)
+    } else if (liquidGlass) Modifier.glass(
         backdrop = backdrop,
         shape = Capsule(),
         onDrawSurface = { drawRect(color = floatingBarColor) }
@@ -432,7 +437,7 @@ fun MainScreen(
                             .align(Alignment.BottomCenter)
                             .graphicsLayer {
                                 alpha = bottomBarAlphaAnimation.value
-                                renderEffect = if (bottomBarBlurAnimation.value > 0f) {
+                                renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && bottomBarBlurAnimation.value > 0f) {
                                     BlurEffect(
                                         radiusX = bottomBarBlurAnimation.value,
                                         radiusY = bottomBarBlurAnimation.value,
