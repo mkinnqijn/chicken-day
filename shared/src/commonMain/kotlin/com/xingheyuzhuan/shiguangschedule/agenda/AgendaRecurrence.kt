@@ -23,12 +23,42 @@ internal data class AgendaRecurrence(
     fun nextAfterCompletion(after: LocalDate, existingCount: Int): LocalDate? =
         if (createsNextOnCompletion) next(after, existingCount) else null
 
-    fun startsBetween(from: LocalDate, through: LocalDate): Sequence<LocalDate> =
-        generateSequence(anchor to 1) { (previous, position) ->
+    fun startsBetween(from: LocalDate, through: LocalDate): Sequence<LocalDate> {
+        if (count != null && count <= 0) return emptySequence()
+        val first = firstOccurrence() ?: return emptySequence()
+        return generateSequence(first to 1) { (previous, position) ->
             next(previous, position)?.let { it to (position + 1) }
         }.take(count?.coerceIn(0, 100_000) ?: 100_000)
             .map { it.first }
             .takeWhile { it <= through && (end == null || it <= end) }.filter { it >= from }
+    }
+
+    private fun firstOccurrence(): LocalDate? =
+        if (matchesAnchor()) anchor.takeUnless { end != null && it > end }
+        else next(anchor, 0)
+
+    private fun matchesAnchor(): Boolean = when (frequency) {
+        AgendaFrequency.Daily -> true
+        AgendaFrequency.Weekly -> weekdays.isEmpty() || anchor.dayOfWeek in weekdays
+        AgendaFrequency.Monthly -> {
+            if (monthDays.isEmpty()) true
+            else {
+                val monthStart = LocalDate(anchor.year, anchor.monthNumber, 1)
+                val last = monthStart.plus(1, DateTimeUnit.MONTH).plus(-1, DateTimeUnit.DAY).dayOfMonth
+                monthDays.any { it.coerceIn(1, last) == anchor.dayOfMonth }
+            }
+        }
+        AgendaFrequency.Yearly -> {
+            val monthOk = months.isEmpty() || anchor.monthNumber in months
+            if (!monthOk) false
+            else if (monthDays.isEmpty()) true
+            else {
+                val monthStart = LocalDate(anchor.year, anchor.monthNumber, 1)
+                val last = monthStart.plus(1, DateTimeUnit.MONTH).plus(-1, DateTimeUnit.DAY).dayOfMonth
+                monthDays.any { it.coerceIn(1, last) == anchor.dayOfMonth }
+            }
+        }
+    }
 
     private fun next(after: LocalDate, existingCount: Int): LocalDate? {
         if (count != null && existingCount >= count) return null

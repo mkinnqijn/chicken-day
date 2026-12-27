@@ -353,20 +353,25 @@ fun DataStorageScreen() {
             return@rememberLauncherForActivityResult
         }
 
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                ?: error(readBackupFileFailedText)
-        }.onSuccess { json ->
-            pendingImportJson = json
-            viewModel.previewImport(json)
-        }.onFailure { e ->
-            showDialog(
-                items = listOf(
-                    DialogItemData(okText, onClick = { dismissDialog() }, isPrimary = true)
-                ),
-                title = importFailedText,
-                message = e.message
-            )
+        scope.launch {
+            val readResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error(readBackupFileFailedText)
+                }
+            }
+            readResult.onSuccess { json ->
+                pendingImportJson = json
+                viewModel.previewImport(json)
+            }.onFailure { e ->
+                showDialog(
+                    items = listOf(
+                        DialogItemData(okText, onClick = { dismissDialog() }, isPrimary = true)
+                    ),
+                    title = importFailedText,
+                    message = e.message
+                )
+            }
         }
     }
 

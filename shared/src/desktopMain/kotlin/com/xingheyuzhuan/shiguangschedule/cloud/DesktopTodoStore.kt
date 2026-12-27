@@ -207,7 +207,7 @@ internal class DesktopTodoStore(private val path: String) : SyncSql, AutoCloseab
                 sql.execute("UPDATE todo_items SET repeatRuleId=NULL WHERE id=?", listOf(todoId))
             }
         } else {
-            val updated = if (series != null && previousRule != null && row != null) {
+            val updated = if (series != null && previousRule != null) {
                 sql.updateSeriesDraft(todoId, series, row, previousRule, draft, arguments)
             } else draft
             sql.updateRule(todoId, row, updated)

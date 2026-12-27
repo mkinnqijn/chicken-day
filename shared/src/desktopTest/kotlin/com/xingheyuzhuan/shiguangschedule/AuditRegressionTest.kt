@@ -27,6 +27,8 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.Course
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWeek
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseWithWeeks
+import com.xingheyuzhuan.shiguangschedule.data.db.main.MIGRATION_1_2
+import com.xingheyuzhuan.shiguangschedule.data.db.main.MIGRATION_2_3
 import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabaseConstructor
 import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeSlot
@@ -195,6 +197,20 @@ class AuditRegressionTest {
             weekly.startsBetween(LocalDate(2026, 1, 7), LocalDate(2026, 2, 6)).toList()
         )
 
+        val weeklyUnmatchedAnchor = AgendaRecurrence(
+            frequency = AgendaFrequency.Weekly,
+            anchor = LocalDate(2026, 1, 7), // Wednesday
+            interval = 2,
+            weekdays = setOf(DayOfWeek.MONDAY)
+        )
+        assertEquals(
+            listOf(
+                LocalDate(2026, 1, 19),
+                LocalDate(2026, 2, 2)
+            ),
+            weeklyUnmatchedAnchor.startsBetween(LocalDate(2026, 1, 7), LocalDate(2026, 2, 6)).toList()
+        )
+
         val monthly = AgendaRecurrence(
             frequency = AgendaFrequency.Monthly,
             anchor = LocalDate(2026, 1, 31)
@@ -341,6 +357,57 @@ class AuditRegressionTest {
         } finally {
             server.stop(0)
             tempFile.delete()
+        }
+    }
+
+    @Test
+    fun migration1To2SkipsOrphanCurrentCourseTableIdWithForeignKeysEnabled() = runBlocking {
+        BundledSQLiteDriver().open(":memory:").use { conn ->
+            conn.execSQL("PRAGMA foreign_keys=ON")
+            conn.execSQL("CREATE TABLE course_tables (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, createdAt INTEGER NOT NULL)")
+            conn.execSQL(
+                "CREATE TABLE app_settings (id INTEGER NOT NULL PRIMARY KEY, currentCourseTableId TEXT, " +
+                    "showWeekends INTEGER NOT NULL, semesterStartDate TEXT, semesterTotalWeeks INTEGER NOT NULL, " +
+                    "defaultClassDuration INTEGER NOT NULL, defaultBreakDuration INTEGER NOT NULL, " +
+                    "reminderEnabled INTEGER NOT NULL, remindBeforeMinutes INTEGER NOT NULL, skippedDates TEXT)"
+            )
+            conn.execSQL("INSERT INTO app_settings VALUES (1, 'missing-table', 0, NULL, 20, 45, 10, 0, 15, NULL)")
+
+            MIGRATION_1_2.migrate(conn)
+
+            val configCount = conn.prepare("SELECT count(*) FROM course_table_config").use { stmt ->
+                assertTrue(stmt.step())
+                stmt.getLong(0)
+            }
+            assertEquals(0L, configCount)
+        }
+    }
+
+    @Test
+    fun migration2To3PreservesCourseWeeksWithForeignKeysEnabled() = runBlocking {
+        BundledSQLiteDriver().open(":memory:").use { conn ->
+            conn.execSQL("PRAGMA foreign_keys=ON")
+            conn.execSQL("CREATE TABLE course_tables (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, createdAt INTEGER NOT NULL)")
+            conn.execSQL(
+                "CREATE TABLE courses (id TEXT NOT NULL PRIMARY KEY, courseTableId TEXT NOT NULL, name TEXT NOT NULL, " +
+                    "teacher TEXT NOT NULL, position TEXT NOT NULL, day INTEGER NOT NULL, startSection INTEGER NOT NULL, " +
+                    "endSection INTEGER NOT NULL, colorInt INTEGER NOT NULL, " +
+                    "FOREIGN KEY(courseTableId) REFERENCES course_tables(id) ON UPDATE NO ACTION ON DELETE CASCADE)"
+            )
+            conn.execSQL(
+                "CREATE TABLE course_weeks (courseId TEXT NOT NULL, weekNumber INTEGER NOT NULL, PRIMARY KEY(courseId, weekNumber), " +
+                    "FOREIGN KEY(courseId) REFERENCES courses(id) ON UPDATE NO ACTION ON DELETE CASCADE)"
+            )
+            conn.execSQL("INSERT INTO course_tables VALUES ('t1', 'Main', 1)")
+            conn.execSQL("INSERT INTO courses VALUES ('c1', 't1', 'Math', '', '', 1, 1, 2, 0)")
+            conn.execSQL("INSERT INTO course_weeks VALUES ('c1', 1), ('c1', 3), ('c1', 5)")
+
+            MIGRATION_2_3.migrate(conn)
+
+            val weeks = conn.prepare("SELECT weekNumber FROM course_weeks WHERE courseId='c1' ORDER BY weekNumber").use { stmt ->
+                buildList { while (stmt.step()) add(stmt.getLong(0).toInt()) }
+            }
+            assertEquals(listOf(1, 3, 5), weeks)
         }
     }
 }

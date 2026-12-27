@@ -15,7 +15,7 @@ import com.nevoit.cresto.util.NotificationPermissionCompat
 
 object ShareExtractNotifications {
     private const val CHANNEL_ID = "shared_extraction"
-    private const val NOTIFICATION_ID = 260518
+    internal const val NOTIFICATION_ID = 260518
 
     fun createChannel(context: Context) {
         val channel = NotificationChannel(
@@ -30,11 +30,10 @@ object ShareExtractNotifications {
             ?.createNotificationChannel(channel)
     }
 
-    fun showProgress(context: Context, phase: ShareExtractPhase) {
-        if (!canPostNotifications(context)) return
+    fun buildProgressNotification(context: Context, phase: ShareExtractPhase): Notification {
         createChannel(context)
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_sparkle_viewfinder)
             .setContentTitle(context.getString(R.string.share_extract_notification_title))
             .setContentText(context.getString(phase.messageRes))
@@ -44,8 +43,11 @@ object ShareExtractNotifications {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .build()
+    }
 
-        post(context, notification)
+    fun showProgress(context: Context, phase: ShareExtractPhase) {
+        if (!canPostNotifications(context)) return
+        post(context, buildProgressNotification(context, phase))
     }
 
     fun showReadyForReview(context: Context, hadFailure: Boolean) {

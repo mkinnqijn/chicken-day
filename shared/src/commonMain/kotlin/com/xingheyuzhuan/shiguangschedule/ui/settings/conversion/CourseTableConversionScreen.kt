@@ -150,6 +150,9 @@ fun CourseTableConversionScreen(
                     val bytes = withContext(Dispatchers.IO) {
                         event.jsonContent.encodeToByteArray().also { data ->
                             FileSystem.SYSTEM.createDirectories(shareTempDir)
+                            runCatching {
+                                FileSystem.SYSTEM.list(shareTempDir).forEach { FileSystem.SYSTEM.delete(it, mustExist = false) }
+                            }
                             FileSystem.SYSTEM.write(tempFilePath) { write(data) }
                         }
                     }
@@ -165,6 +168,9 @@ fun CourseTableConversionScreen(
                     val tempFilePath = shareTempDir / fileName
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         FileSystem.SYSTEM.createDirectories(shareTempDir)
+                        runCatching {
+                            FileSystem.SYSTEM.list(shareTempDir).forEach { FileSystem.SYSTEM.delete(it, mustExist = false) }
+                        }
                         FileSystem.SYSTEM.write(tempFilePath) {
                             write(bytes)
                         }

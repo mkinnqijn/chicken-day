@@ -369,6 +369,10 @@ class AiTodoExtractor {
         model: String,
         messages: List<BigModelMessage>
     ): String {
+        val uri = java.net.URI.create(endpoint)
+        if (apiKey.isNotBlank() && uri.scheme.equals("http", ignoreCase = true) && !isLocalOrPrivateHttpHost(uri.host)) {
+            throw IllegalArgumentException("为保护 API Key，公网接口请使用 HTTPS 地址（本机或局域网地址仍允许 HTTP）")
+        }
         val requestBody = json.encodeToString(
             BigModelRequest(
                 model = model,
@@ -376,7 +380,7 @@ class AiTodoExtractor {
             )
         )
 
-        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+        val connection = (uri.toURL().openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
             readTimeout = 30_000
@@ -426,8 +430,17 @@ class AiTodoExtractor {
         return if (content is JsonPrimitive) content.content.trim() else content.toString().trim()
     }
 
+    private fun isLocalOrPrivateHttpHost(host: String?): Boolean {
+        val h = host?.lowercase()?.trim() ?: return false
+        if (h == "localhost" || h == "::1" || h == "[::1]" || h.endsWith(".local") || h.endsWith(".lan")) return true
+        if (h.startsWith("127.") || h.startsWith("10.") || h.startsWith("192.168.")) return true
+        val match = PRIVATE_172_REGEX.matchEntire(h) ?: return false
+        return match.groupValues[1].toIntOrNull()?.let { it in 16..31 } == true
+    }
+
     private companion object {
         const val DEFAULT_AI_MODEL = "glm-4-flash"
+        val PRIVATE_172_REGEX = Regex("""^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$""")
 
         val BRACKETED_LOCATION_REGEX = Regex("""[（(]\s*地点\s*[:：]?\s*([^）)]*?)\s*[）)]""")
         val TRAILING_LOCATION_REGEX =

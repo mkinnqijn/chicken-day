@@ -16,6 +16,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -159,11 +160,17 @@ internal fun WeekDaysIndicator() {
     val textMeasurer = rememberTextMeasurer()
     val spacing = 8.dp
     val textColor = AppColors.contentVariant
-    val textStyle = TextStyle(
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Medium,
-        textAlign = TextAlign.Center
-    )
+    val textStyle = remember {
+        TextStyle(
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center
+        )
+    }
+    val measuredDays = remember(daysOfWeek, textStyle, textColor, textMeasurer) {
+        val style = textStyle.copy(color = textColor)
+        daysOfWeek.map { day -> textMeasurer.measure(text = day, style = style) }
+    }
 
     Canvas(
         modifier = Modifier
@@ -174,12 +181,7 @@ internal fun WeekDaysIndicator() {
         val spacingPx = spacing.toPx()
         val cellWidth = (size.width - spacingPx * 6) / 7f
 
-        daysOfWeek.forEachIndexed { col, day ->
-            val textLayoutResult = textMeasurer.measure(
-                text = day,
-                style = textStyle.copy(color = textColor)
-            )
-
+        measuredDays.forEachIndexed { col, textLayoutResult ->
             val x = col * (cellWidth + spacingPx)
             val centerY = size.height / 2f
 
@@ -222,17 +224,32 @@ private fun MonthGrid(
     val currentMonthTextColor = AppColors.content
     val otherMonthTextColor = AppColors.contentVariant
 
-    val textStyle = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 12.sp,
-        fontWeight = FontWeight.Normal
-    )
+    val textStyle = remember {
+        TextStyle(
+            fontSize = 14.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Normal
+        )
+    }
+    val measuredSelectedDays = remember(textMeasurer, textStyle, selectedTextColor) {
+        val style = textStyle.copy(color = selectedTextColor)
+        Array(32) { day -> if (day == 0) null else textMeasurer.measure(text = day.toString(), style = style) }
+    }
+    val measuredCurrentMonthDays = remember(textMeasurer, textStyle, currentMonthTextColor) {
+        val style = textStyle.copy(color = currentMonthTextColor)
+        Array(32) { day -> if (day == 0) null else textMeasurer.measure(text = day.toString(), style = style) }
+    }
+    val measuredOtherMonthDays = remember(textMeasurer, textStyle, otherMonthTextColor) {
+        val style = textStyle.copy(color = otherMonthTextColor)
+        Array(32) { day -> if (day == 0) null else textMeasurer.measure(text = day.toString(), style = style) }
+    }
+    val currentOnDayClick by rememberUpdatedState(onDayClick)
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(7f / 6f)
-            .pointerInput(yearMonth, selectedDate) {
+            .pointerInput(yearMonth) {
                 detectTapGestures { offset ->
                     val spacingPx = spacing.toPx()
                     val cellWidth = (size.width - spacingPx * 6) / 7f
@@ -258,7 +275,7 @@ private fun MonthGrid(
                             nextMonth.atDay(day)
                         }
                     }
-                    onDayClick(date)
+                    currentOnDayClick(date)
                 }
             }
     ) {
@@ -308,17 +325,12 @@ private fun MonthGrid(
                     )
                 }
 
-                val textColor = when {
-                    isSelected -> selectedTextColor
-                    isCurrentMonth -> currentMonthTextColor
-                    else -> otherMonthTextColor
+                val measuredPool = when {
+                    isSelected -> measuredSelectedDays
+                    isCurrentMonth -> measuredCurrentMonthDays
+                    else -> measuredOtherMonthDays
                 }
-
-                val text = date.dayOfMonth.toString()
-                val textLayoutResult = textMeasurer.measure(
-                    text = text,
-                    style = textStyle.copy(color = textColor)
-                )
+                val textLayoutResult = measuredPool[date.dayOfMonth] ?: continue
 
                 drawText(
                     textLayoutResult = textLayoutResult,

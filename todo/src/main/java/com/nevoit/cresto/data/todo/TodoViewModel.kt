@@ -11,6 +11,7 @@ import com.nevoit.cresto.data.todo.calendar.CalendarSyncSummary
 import com.nevoit.cresto.data.todo.reminder.TodoAlarmScheduler
 import com.nevoit.cresto.data.utils.EventItem
 import com.tencent.mmkv.MMKV
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -613,16 +614,19 @@ class TodoViewModel(
             )
         }
 
-        runCatching {
-            repository.exportToJson()
-        }.onSuccess { json ->
+        try {
+            val json = withContext(Dispatchers.Default) {
+                repository.exportToJson()
+            }
             _backupUiState.update {
                 it.copy(
                     isExporting = false,
                     exportedJson = json
                 )
             }
-        }.onFailure { e ->
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
             _backupUiState.update {
                 it.copy(
                     isExporting = false,
@@ -644,18 +648,21 @@ class TodoViewModel(
             )
         }
 
-        runCatching {
-            repository.importFromJson(json, policy).also {
-                repository.getReminderTodosSnapshot().forEach(alarmScheduler::schedule)
+        try {
+            val result = withContext(Dispatchers.Default) {
+                repository.importFromJson(json, policy).also {
+                    repository.getReminderTodosSnapshot().forEach(alarmScheduler::schedule)
+                }
             }
-        }.onSuccess { result ->
             _backupUiState.update {
                 it.copy(
                     isImporting = false,
                     importResult = result
                 )
             }
-        }.onFailure { e ->
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
             _backupUiState.update {
                 it.copy(
                     isImporting = false,

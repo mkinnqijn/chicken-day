@@ -21,6 +21,7 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -57,22 +58,23 @@ class StyleSettingsViewModel(
             initialValue = null
         )
 
+    private val demoTableId = "style-preview-table"
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val demoUiState: StateFlow<WeeklyScheduleUiState> = appSettingsRepository.getAppSettings()
-        .flatMapLatest { settings ->
-            val configFlow = settings.currentCourseTableId.let { tableId ->
-                appSettingsRepository.getCourseTableConfigFlow(tableId)
-            }
+        .map { it.currentCourseTableId }
+        .distinctUntilChanged()
+        .flatMapLatest { tableId ->
+            val configFlow = appSettingsRepository.getCourseTableConfigFlow(tableId)
 
             combine(configFlow, styleRepository.styleFlow) { config, currentStyle ->
-                val dummyTableId = Uuid.random().toString()
                 val is24HourMode = currentStyle.scheduleMode == ScheduleModeProto.TIME_24H_MODE
                 val todayDate = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
 
                 WeeklyScheduleUiState(
                     style = currentStyle,
-                    currentMergedCourses = createDemoCourses(dummyTableId, is24HourMode),
-                    timeSlots = createDemoTimeSlots(dummyTableId),
+                    currentMergedCourses = createDemoCourses(demoTableId, is24HourMode),
+                    timeSlots = createDemoTimeSlots(demoTableId),
                     showWeekends = config?.showWeekends ?: true,
                     totalWeeks = 20,
                     isSemesterSet = true,

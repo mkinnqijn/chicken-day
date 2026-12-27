@@ -124,9 +124,11 @@ class BackupViewModel(
 
             val testConfig = WebDavConfig(baseUrl.trim(), username.trim(), finalPassword, processedRootPath)
             val testClient = apiConfigRepository.createWebDavClient(testConfig)
-
-            val isConnected = testClient?.ensureRootDirectoryExists() ?: false
-            testClient?.close()
+            val isConnected = try {
+                testClient?.ensureRootDirectoryExists() ?: false
+            } finally {
+                testClient?.close()
+            }
 
             if (isConnected) {
                 try { apiConfigRepository.saveWebDavConfig(testConfig) } catch (failure: Exception) {
@@ -166,7 +168,12 @@ class BackupViewModel(
                 return@launch
             }
 
-            val backupPackage = backupRepository.createFullSoftwareBackup(BackupModule.entries)
+            val backupPackage = try {
+                backupRepository.createFullSoftwareBackup(BackupModule.entries)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                client.close()
+                throw e
+            }
             if (backupPackage == null) {
                 client.close()
                 val errMsg = getString(Res.string.backup_err_empty)
@@ -175,29 +182,31 @@ class BackupViewModel(
             }
 
             var publishFailed = false
-            val success = withContext(Dispatchers.IO) {
-                try {
-                    val tempDir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY
+            val success = try {
+                withContext(Dispatchers.IO) {
+                    try {
+                        val tempDir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY
 
-                    publishWebDavBackup(backupPackage, publish = { staged, destination ->
-                        client.publishFile("$FIXED_BACKUP_DIR/$staged", "$FIXED_BACKUP_DIR/$destination").also { publishFailed = !it }
-                    }) { name, bytes ->
-                        val local = tempDir / "publish-${kotlin.uuid.Uuid.random()}"
-                        try {
-                            FileSystem.SYSTEM.write(local) { write(bytes) }
-                            client.uploadFile(local, "$FIXED_BACKUP_DIR/$name")
-                        } finally {
-                            FileSystem.SYSTEM.delete(local, mustExist = false)
+                        publishWebDavBackup(backupPackage, publish = { staged, destination ->
+                            client.publishFile("$FIXED_BACKUP_DIR/$staged", "$FIXED_BACKUP_DIR/$destination").also { publishFailed = !it }
+                        }) { name, bytes ->
+                            val local = tempDir / "publish-${kotlin.uuid.Uuid.random()}"
+                            try {
+                                FileSystem.SYSTEM.write(local) { write(bytes) }
+                                client.uploadFile(local, "$FIXED_BACKUP_DIR/$name")
+                            } finally {
+                                FileSystem.SYSTEM.delete(local, mustExist = false)
+                            }
                         }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        false
                     }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    false
                 }
+            } finally {
+                client.close()
             }
-
-            client.close()
             val resultErrorMsg = getString(if (publishFailed) Res.string.backup_err_move else Res.string.backup_err_upload_failed)
             _uiState.update {
                 it.copy(
@@ -222,29 +231,31 @@ class BackupViewModel(
                 return@launch
             }
 
-            val result = withContext(Dispatchers.IO) {
-                try {
-                    suspend fun download(name: String): ByteArray {
-                        val local = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "restore-${kotlin.uuid.Uuid.random()}"
-                        try {
-                            check(client.downloadFile("$FIXED_BACKUP_DIR/$name", local)) { "Missing or unreadable backup file: $name" }
-                            return FileSystem.SYSTEM.read(local) { readByteArray() }
-                        } finally {
-                            FileSystem.SYSTEM.delete(local, mustExist = false)
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    try {
+                        suspend fun download(name: String): ByteArray {
+                            val local = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "restore-${kotlin.uuid.Uuid.random()}"
+                            try {
+                                check(client.downloadFile("$FIXED_BACKUP_DIR/$name", local)) { "Missing or unreadable backup file: $name" }
+                                return FileSystem.SYSTEM.read(local) { readByteArray() }
+                            } finally {
+                                FileSystem.SYSTEM.delete(local, mustExist = false)
+                            }
                         }
+                        val meta = Json.decodeFromString(BackupMeta.serializer(), download("meta.json").decodeToString())
+                        val payloadMap = meta.modules.associate { it.key to download(meta.remoteModuleName(it.key)) }
+                        val packageObj = AppBackupPackage(meta, payloadMap)
+                        backupRepository.restoreFullSoftwareBackup(packageObj)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
                     }
-                    val meta = Json.decodeFromString(BackupMeta.serializer(), download("meta.json").decodeToString())
-                    val payloadMap = meta.modules.associate { it.key to download(meta.remoteModuleName(it.key)) }
-                    val packageObj = AppBackupPackage(meta, payloadMap)
-                    backupRepository.restoreFullSoftwareBackup(packageObj)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Result.failure(e)
                 }
+            } finally {
+                client.close()
             }
-
-            client.close()
             val exception = result.exceptionOrNull()
             val failPrefix = getString(Res.string.backup_err_restore_failed_prefix, exception?.message ?: "")
             _uiState.update {
@@ -309,6 +320,12 @@ class BackupViewModel(
      * @param source 包含备份 Zip 字节数据的输入流（BufferedSource）
      * @return 恢复成功返回 `true`，失败返回 `false`
      */
+    fun importFromLocalZipAsync(bytes: ByteArray) {
+        viewModelScope.launch {
+            importFromLocalZip(okio.Buffer().write(bytes))
+        }
+    }
+
     suspend fun importFromLocalZip(source: BufferedSource): Boolean = withContext(Dispatchers.IO) {
         _uiState.update { it.copy(isBusy = true, testResult = TestResult.Idle) }
 

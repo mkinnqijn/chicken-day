@@ -1,6 +1,7 @@
 package com.nevoit.cresto.feature.home
 
 import android.graphics.BlurMaskFilter
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -426,12 +427,14 @@ fun BoxScope.HomeTopAppBar(
                     }
                 }
                 .graphicsLayer {
-                    if (searchBoxBlurAnimation.value > 0f) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && searchBoxBlurAnimation.value > 0f) {
                         renderEffect = BlurEffect(
                             radiusX = searchBoxBlurAnimation.value,
                             radiusY = searchBoxBlurAnimation.value,
                             edgeTreatment = TileMode.Decal
                         )
+                    } else {
+                        renderEffect = null
                     }
                     alpha = searchBoxAlphaAnimation.value
                 }

@@ -57,10 +57,10 @@ internal object Hotkeys {
     }
     fun stop() {
         val worker = thread ?: return
-        ready.await()
+        ready.await(1, java.util.concurrent.TimeUnit.SECONDS)
         val id = workerId
         if (id != 0) User32.INSTANCE.PostThreadMessage(id, 0x0012, WinDef.WPARAM(0), WinDef.LPARAM(0))
-        worker.join()
+        worker.join(1000L)
         thread = null
     }
 }

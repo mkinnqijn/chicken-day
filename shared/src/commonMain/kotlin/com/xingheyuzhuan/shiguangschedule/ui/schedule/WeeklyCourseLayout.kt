@@ -76,7 +76,7 @@ internal fun hourToGridTime(hour: Float): LocalTime =
     LocalTime.fromSecondOfDay((hour * 60).roundToInt().coerceIn(0, 1439) * 60)
 
 internal fun CourseTableConfig.courseDate(week: Int, day: Int): LocalDate? =
-    resolveCourseDateForWeek(semesterStartDate?.let { LocalDate.parse(it) }, week, day, firstDayOfWeek)
+    resolveCourseDateForWeek(semesterStartDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }, week, day, firstDayOfWeek)
 
 /**
  * A tap while moving across weeks gives a one-based section number. A drag/resize gives

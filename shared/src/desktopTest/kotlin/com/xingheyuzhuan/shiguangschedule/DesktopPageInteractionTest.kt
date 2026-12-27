@@ -177,6 +177,7 @@ class DesktopPageInteractionTest {
             onNodeWithText(title).performClick()
             assertEquals(Destination.TodaySchedule, dest.value)
         } } finally { runBlocking {
+            cloud.todos.delete(markerId, hard = false)
             cloud.todos.delete(markerId, hard = true)
             settings.insertOrUpdateAppSettings(originalSettings)
             repo.deleteCourseTable(table)
@@ -193,6 +194,14 @@ class DesktopPageInteractionTest {
                 assertEquals(title,cloud.todos.snapshot.value.todos.single { it.id == original.id }.title)
                 assertEquals("Compact",WindowsPrefs.get("widget.mode",""))
             }
-        } finally { file.delete() }
+        } finally {
+            file.delete()
+            runBlocking {
+                cloud.todos.snapshot.value.todos.filter { it.title == title }.forEach {
+                    cloud.todos.delete(it.id, hard = false)
+                    cloud.todos.delete(it.id, hard = true)
+                }
+            }
+        }
     }
 }

@@ -292,11 +292,13 @@ class AddEditCourseViewModel(
     fun onSave() {
         if (isSaving) return
         isSaving = true
+        _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
             try {
                 saveInternal()
             } finally {
                 isSaving = false
+                _uiState.update { it.copy(isSaving = false) }
             }
         }
     }
@@ -375,6 +377,7 @@ sealed interface UiEvent {
 data class AddEditCourseUiState(
     val isEditing: Boolean = false,
     val isDataLoaded: Boolean = false,
+    val isSaving: Boolean = false,
     val name: String = "",
     val widgetShortName: String = "",
     val schemes: List<CourseScheme> = emptyList(),

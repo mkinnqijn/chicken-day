@@ -63,9 +63,13 @@ object TodayTodoWidgetRefresh {
         )
     }
 
-    fun scheduleCompletionExpiry(context: Context, delayMillis: Long) {
-        if (!hasWidgets(context) || delayMillis <= 0L) return
-        WorkManager.getInstance(context).enqueueUniqueWork(
+    fun scheduleCompletionExpiry(context: Context, delayMillis: Long?) {
+        val workManager = WorkManager.getInstance(context)
+        if (!hasWidgets(context) || delayMillis == null || delayMillis <= 0L) {
+            workManager.cancelUniqueWork(COMPLETION_EXPIRY_WORK_NAME)
+            return
+        }
+        workManager.enqueueUniqueWork(
             COMPLETION_EXPIRY_WORK_NAME,
             ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<TodayTodoWidgetRefreshWorker>()
@@ -140,13 +144,14 @@ class TodayTodoWidgetRefreshWorker(context: Context, parameters: WorkerParameter
         val todos = repository.todosForDisplay.first().map { it.todoItem }
         val today = LocalDate.now()
         val now = LocalDateTime.now()
-        nextWidgetCompletionExpiryDelayMillis(
-            todos = todos,
-            today = today,
-            now = now
-        )?.let { delay ->
-            TodayTodoWidgetRefresh.scheduleCompletionExpiry(applicationContext, delay)
-        }
+        TodayTodoWidgetRefresh.scheduleCompletionExpiry(
+            applicationContext,
+            nextWidgetCompletionExpiryDelayMillis(
+                todos = todos,
+                today = today,
+                now = now
+            )
+        )
         TodayTodoWidgetRefresh.scheduleOverdueTransition(
             applicationContext,
             nextWidgetOverdueTransitionDelayMillis(todos, today, now)

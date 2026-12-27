@@ -2,8 +2,11 @@ package com.nevoit.cresto.feature.shareextract
 
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.os.Build
 import android.os.IBinder
+import androidx.core.app.ServiceCompat
 import androidx.core.content.IntentCompat
 import com.nevoit.cresto.R
 import com.nevoit.cresto.data.todo.TodoRepository
@@ -25,6 +28,9 @@ class ShareExtractService : Service() {
     private val todoRepository: TodoRepository by inject()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val queue = ShareExtractQueue<Request>()
+    @Volatile
+    private var finalizedNotification = false
+    private var inForeground = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,6 +50,17 @@ class ShareExtractService : Service() {
     }
 
     private suspend fun drainQueue() {
+        finalizedNotification = false
+        val startNotification = ShareExtractNotifications.buildProgressNotification(this, ShareExtractPhase.Starting)
+        runCatching {
+            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
+            } else 0
+            ServiceCompat.startForeground(this, ShareExtractNotifications.NOTIFICATION_ID, startNotification, fgsType)
+            inForeground = true
+        }.onFailure {
+            ShareExtractNotifications.showProgress(this, ShareExtractPhase.Starting)
+        }
         val repository = ShareExtractRepository(context = this, todoRepository = todoRepository)
         var completedReview = false
         var lastError: String? = null
@@ -68,6 +85,10 @@ class ShareExtractService : Service() {
                 }
             }
 
+            if (inForeground) {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
+                inForeground = false
+            }
             if (completedReview) {
                 if (RecognitionEvents.isMainUiOpen()) {
                     ShareExtractNotifications.cancel(this)
@@ -79,7 +100,12 @@ class ShareExtractService : Service() {
                     ?: ShareExtractNotifications.cancel(this)
             }
             if (RecognitionEvents.isMainUiOpen()) lastError?.let(RecognitionEvents::emitError)
+            finalizedNotification = true
         } finally {
+            if (inForeground) {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                inForeground = false
+            }
             // Do not stop between requests; their temporary URI grants belong to this service.
             stopSelfResult(queue.latestStartId)
         }
@@ -87,7 +113,7 @@ class ShareExtractService : Service() {
 
     override fun onDestroy() {
         serviceScope.cancel()
-        if (!RecognitionEvents.isMainUiOpen()) {
+        if (!finalizedNotification && !RecognitionEvents.isMainUiOpen()) {
             ShareExtractNotifications.cancel(this)
         }
         super.onDestroy()
